@@ -612,6 +612,8 @@ class EvidenceGate(unittest.TestCase):
         self.criterion(head)["checks"][0]["test"] = "e2e.test_cart::total"
         self.add_run(level="e2e", xml=xml(["c01"]))
         self.add_run(level="e2e", label="base", failed=True, xml=xml(["c01", "c02"], True), timed_out=True)
+        self.add_run(level="e2e", xml=xml(["c01", "c02"]), dirty=True)
+        self.add_run(level="e2e", label="mutant", failed=True, xml=xml(["c01", "c02"], True), dirty=True)
         self.add_run(level="e2e", failed=True, xml=xml(["c02"], True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 

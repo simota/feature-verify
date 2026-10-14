@@ -652,10 +652,15 @@ def same_case(left, right, left_root=None, right_root=None, projects=frozenset()
     return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
 
 
-def known_projects(runs, level, invalid=()):
-    """Playwright projects some usable run of LEVEL reports: a case repeated once per project in one
-    run. A run that does not count (timed out, tampered, ...) names nothing."""
-    return frozenset(case["project"] for run in runs.values() if run.get("level") == level and run["id"] not in invalid
+def known_projects(runs, level, meta, invalid=()):
+    """Playwright projects a run of LEVEL that counts reports: a case repeated once per project in
+    one run. Only a clean head run at the pinned head or a base run at the pinned base names them;
+    a run that does not count (dirty, timed out, tampered, ...) or a mutant's changed tree does not."""
+    def counts(run):
+        return run["id"] not in invalid and (
+            (run.get("label") == "head" and run.get("commit") == meta["head"] and not run.get("dirty"))
+            or (run.get("label") == "base" and run.get("commit") == meta.get("base")))
+    return frozenset(case["project"] for run in runs.values() if run.get("level") == level and counts(run)
                      for case in (run.get("junit") or {}).get("cases", []) if case.get("project"))
 
 
@@ -809,7 +814,7 @@ def _check_status(check, record, runs, invalid, mutated=None):
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
 
-    projects = known_projects(runs, check["level"], invalid) if check["level"] == "e2e" else frozenset()
+    projects = known_projects(runs, check["level"], meta, invalid) if check["level"] == "e2e" else frozenset()
     # A citation that names the cited case's suite as its project (chromium::...) makes it one, even
     # when every run held a single project.
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
