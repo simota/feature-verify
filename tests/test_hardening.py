@@ -1512,6 +1512,33 @@ class CaptureAndMerge(unittest.TestCase):
                                     "--", sys.executable, "-c", "pass")
         self.assertEqual(code, 0, text)
 
+    def test_files_changed_inside_nested_submodules_are_the_feature(self):
+        def repo(path, files):
+            path.mkdir()
+            fixtures.git(path, "init", "-q")
+            for name, text in files.items():
+                (path / name).write_text(text)
+            fixtures.git(path, "add", ".")
+            fixtures.git(path, "commit", "-q", "-m", "v1")
+            return path
+        inner = repo(self.scratch / "inner", {"src.py": "x = 1\n", "other.py": "y = 1\n"})
+        outer = repo(self.scratch / "outer", {"readme.txt": "outer\n"})
+        allow = ("-c", "protocol.file.allow=always")
+        fixtures.git(outer, *allow, "submodule", "add", "-q", str(inner), "nested")
+        fixtures.git(outer, "commit", "-q", "-m", "nested")
+        fixtures.git(self.repo, *allow, "submodule", "add", "-q", str(outer), "outer")
+        fixtures.git(self.repo, *allow, "submodule", "update", "-q", "--init", "--recursive")
+        fixtures.git(self.repo, "commit", "-q", "-m", "outer v1")
+        base = vrecord.git(self.repo, "rev-parse", "HEAD")
+        nested = self.repo / "outer/nested"
+        (nested / "src.py").write_text("x = 2\n")
+        fixtures.git(nested, "commit", "-q", "-am", "v2")
+        fixtures.git(self.repo / "outer", "commit", "-q", "-am", "nested v2")
+        fixtures.git(self.repo, "commit", "-q", "-am", "outer v2")
+        head = vrecord.git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(run_capture.feature_files(self.repo, base, head), {"outer/nested/src.py"})
+        self.assertIn("outer/nested/other.py", run_capture.feature_files(self.repo, None, head))
+
     def test_a_mutation_must_stay_inside_the_feature(self):
         # The pinned change modified status.txt only; suite.py is the test runner the command names.
         (self.repo / "suite.py").write_text((self.repo / "suite.py").read_text() + "\nraise SystemExit(1)\n")

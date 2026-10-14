@@ -223,27 +223,30 @@ def mutation_outside_feature(cwd, meta, mutation):
     return None
 
 
-def feature_files(cwd, base, head):
+def feature_files(cwd, base, head, prefix=""):
     """The files the change base..head modifies. A submodule it moves stands for the files changed
-    between its two commits inside it (all of them when the change adds it); when those commits
-    are not available, for none, so no file inside counts as the feature."""
+    between its two commits inside it, recursively (all of them when the change adds it, BASE
+    None); when those commits are not available, for none, so no file inside counts as the feature."""
+    if base:
+        # :old-mode new-mode old-id new-id status NUL path NUL
+        fields = git(cwd, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none",
+                     base, head, "--").split("\0")
+        entries = [(info.split()[1], info.split()[2], info.split()[3], name)
+                   for info, name in zip(fields[0::2], fields[1::2]) if info.startswith(":")]
+    else:
+        # mode type id TAB path NUL
+        entries = [(info.split()[0], None, info.split()[2], name) for info, _, name in
+                   (entry.partition("\t") for entry in git(cwd, "ls-tree", "-r", "-z", head).split("\0") if entry)]
     files = set()
-    for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
-                    base, head, "--").split("\0"):
-        if not name:
+    for mode, old, new, name in entries:
+        if mode != "160000":
+            files.add(prefix + name)
             continue
-        commits = [entry.split()[2] if entry.startswith("160000 ") else None
-                   for entry in (git(cwd, "ls-tree", "-z", commit, "--", name).split("\0")[0] for commit in (base, head))]
-        if commits[1] is None:
-            files.add(name)
-            continue
-        inner = Path(git(cwd, "rev-parse", "--show-toplevel")) / name
+        old = None if not old or set(old) == {"0"} else old
         try:
-            listing = (git(inner, "diff", "--name-only", "-z", "--no-renames", commits[0], commits[1], "--")
-                       if commits[0] else git(inner, "ls-tree", "-r", "--name-only", "-z", commits[1]))
+            files |= feature_files(Path(git(cwd, "rev-parse", "--show-toplevel")) / name, old, new, f"{prefix}{name}/")
         except RecordError:
             continue
-        files.update(f"{name}/{inner_name}" for inner_name in listing.split("\0") if inner_name)
     return files
 
 
