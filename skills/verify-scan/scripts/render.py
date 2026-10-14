@@ -34,13 +34,14 @@ Exit codes: 0 rendered, 2 unreadable record.
 import argparse
 import hashlib
 import html
+import shlex
 from pathlib import Path
 import sys
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LEVELS, RECORD, VERDICTS, RecordError, atomic_write, evaluate, load, locked, run_evidence_problems,
+    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, atomic_write, evaluate, load, locked, run_evidence_problems,
 )
 
 TEXT = {
@@ -57,7 +58,11 @@ TEXT = {
            "cited": "引用元", "uncited": "未引用", "intact": "完全", "cases": "テストケース",
            "video": "動画", "sheet": "コンタクトシート", "open": "原寸で開く", "close": "閉じる",
            "differs": "申告と証拠からの判定が異なります", "estimated": "推定", "rendered": "生成元",
-           "problems": "収集時の問題", "of": "件中", "cited_tag": "観察で引用", "via": "経由"},
+           "problems": "収集時の問題", "cited_tag": "観察で引用", "via": "経由",
+           "tally": "{verdict} {count} 件 / 全 {total} 件",
+           "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
+           "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
+           "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "runs": "Runs", "level": "Level",
@@ -72,8 +77,11 @@ TEXT = {
            "uncited": "not cited", "intact": "intact", "cases": "Test cases", "video": "Video",
            "sheet": "Contact sheet", "open": "Open full size", "close": "Close",
            "differs": "The declared verdict differs from the computed one", "estimated": "estimated",
-           "rendered": "Rendered from", "problems": "Capture problems", "of": "of", "cited_tag": "cited",
-           "via": "via"},
+           "rendered": "Rendered from", "problems": "Capture problems", "cited_tag": "cited",
+           "via": "via", "tally": "{verdict} {count} of {total}",
+           "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
+           "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
+           "cwd": "Working directory", "note": "Note"},
 }
 
 CSS = """
@@ -116,7 +124,8 @@ background:#000}figcaption{font-size:.78rem;color:var(--muted);overflow-wrap:any
 .strip{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}.thumb{width:72px}
 .player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:4px}
-td:first-child a,.chip,code{white-space:nowrap}tr.cited td{background:var(--mark)}
+td:first-child a,.chip,code{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
+.obs>*{min-width:0}.meta,.card p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:4px 0}summary{cursor:pointer}
 .lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.88);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
@@ -237,8 +246,12 @@ def criterion_section(c, result, arts, broken, t):
         art = arts.get(obs["artifact"])
         source = arts.get(art.get("derived_from", "")) if art else None
         source = source if source and source["kind"] == "video" and source["id"] not in broken else None
-        figure = (media(art, t, source) if art and art["id"] not in broken and art["kind"] != "video"
-                  else f'<p class="note">{esc(obs["artifact"])}</p>')
+        # Only images have a preview and a viewer; anything else cited is a plain link.
+        if art and art["id"] not in broken and art["kind"] in IMAGE_KINDS:
+            figure = media(art, t, source)
+        else:
+            usable = art if art and art["id"] not in broken else None
+            figure = f'<p class="note">{link(usable, obs["artifact"])}</p>'
         if source and source["id"] not in videos:
             videos.append(source["id"])
         verdict = t["matches"] if obs["matches"] else t["mismatch"]
@@ -289,13 +302,13 @@ def filmstrip(video, arts, broken, cited, t):
 
 
 def evidence_index(record, arts, broken, cited_arts, t):
-    parts = [f'<h2 id="evidence">{esc(t["index"])}</h2><div class="wrap"><table><thead><tr><th>ID</th><th></th>'
+    parts = [f'<h2 id="evidence">{esc(t["index"])}</h2><div class="wrap"><table><thead><tr><th>ID</th><th>{esc(t["preview"])}</th>'
              f'<th>{esc(t["kind"])}</th><th>{esc(t["run"])}</th><th>{esc(t["size"])}</th><th>{esc(t["dims"])}</th>'
              f'<th>{esc(t["time"])}</th><th>{esc(t["origin"])}</th><th>SHA-256</th><th>{esc(t["cited"])}</th>'
              f'<th>{esc(t["status"])}</th></tr></thead><tbody>']
     for art in record["artifacts"]:
         intact = art["id"] not in broken
-        thumb = (f'<a href="#lb-{esc(art["id"])}"><img class="thumb" loading="lazy" src="{href(art)}" alt=""></a>'
+        thumb = (f'<a href="#lb-{esc(art["id"])}"><img class="thumb" loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
                  if intact and art["kind"] in ("screenshot", "keyframe") else "")
         cited = cited_arts.get(art["id"], [])
         # A video is reviewed through its keyframes; credit it with the criteria citing them.
@@ -317,9 +330,10 @@ def evidence_index(record, arts, broken, cited_arts, t):
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr><td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
                      f'<td>{esc(art["kind"])}</td>'
-                     f'<td>{esc(art.get("run", "manual" if art.get("manual") else ""))}</td>'
+                     f'<td>{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
                      f'<td>{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
-                     f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}</td>'
+                     f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
+                     + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "") + "</td>"
                      f'<td><code>{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
                      f'<td>{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
@@ -334,11 +348,11 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
              f'<th>{esc(t["problem"])}</th></tr></thead><tbody>']
     for run in record["runs"]:
         j = run.get("junit")
-        results = (f'{j["passed"]}/{j["tests"]} passed, {j["failures"] + j["errors"]} failing, {j["skipped"]} skipped'
-                   if j else esc(run.get("junit_problem", "—")))
+        results = (esc(t["junit"].format(passed=j["passed"], tests=j["tests"], failing=j["failures"] + j["errors"],
+                                         skipped=j["skipped"])) if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{href(log)}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
-        overlays = "".join(f'<br><span class="note">overlay {link(arts.get(run.get("overlay_artifact")), Path(o).name)} '
+        overlays = "".join(f'<br><span class="note">{esc(t["overlay"])} {link(arts.get(run.get("overlay_artifact")), Path(o).name)} '
                            f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
                            for o in run.get("overlay", []))
         if run.get("mutation"):
@@ -347,19 +361,20 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
             overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
         parts.append(f'<tr id="{esc(run["id"])}"><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
                      f'<td>{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
-                     f'{" (dirty)" if run.get("dirty") else ""}{overlays}</td>'
-                     f'<td>{esc(run.get("exit_code"))}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
+                     + (f' ({esc(t["dirty"])})' if run.get("dirty") else "") + overlays + "</td>"
+                     f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
                      f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")
     for run in record["runs"]:
         cases = (run.get("junit") or {}).get("cases", [])
         problems = run.get("capture_problems", []) + ([run["checkout_problem"]] if run.get("checkout_problem") else [])
-        if not cases and not problems:
-            continue
+        command = " ".join(shlex.quote(arg) for arg in run.get("command", []))
         cited_here = {test: ids for (rid, test), ids in cited_tests.items() if rid == run["id"]}
         parts.append(f'<details{" open" if run.get("label") == "head" and any(c["status"] != "passed" for c in cases) else ""}>'
                      f'<summary>{esc(run["id"])} · {esc(t["cases"])} {len(cases)}'
-                     + (f' · {esc(t["problems"])} {len(problems)}' if problems else "") + "</summary>")
+                     + (f' · {esc(t["problems"])} {len(problems)}' if problems else "") + "</summary>"
+                     f'<p class="note">{esc(t["command"])}: <code class="cmd">{esc(command)}</code><br>'
+                     f'{esc(t["cwd"])}: <code class="cmd">{esc(run.get("cwd", ""))}</code></p>')
         if problems:
             parts.append("<ul>" + "".join(f'<li class="note">{esc(p)}</li>' for p in problems) + "</ul>")
         if cases:
@@ -433,11 +448,12 @@ def render_locked(out, lang):
         parts.append('<div class="bar" role="img" aria-label="' + esc(", ".join(
             f"{v} {n}" for v, n in tally.items() if n)) + '">' + "".join(
             f'<span class="{v}" style="width:{100 * n / total:.2f}%"></span>' for v, n in tally.items() if n) + "</div>")
-    parts.append('<div class="tally">' + "".join(f'<span class="{esc(v)}">{esc(v)} {n} {esc(t["of"])} {total}</span>'
-                                                 for v, n in tally.items() if n) + "</div>")
+    parts.append('<div class="tally">' + "".join(
+        f'<span class="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</span>'
+        for v, n in tally.items() if n) + "</div>")
     parts.append(f'<nav><a href="#criteria">{esc(t["criteria"])}</a><a href="#evidence">{esc(t["index"])}</a>'
                  f'<a href="#runs">{esc(t["runs"])}</a><a href="#limitations">{esc(t["limitations"])}</a>'
-                 f'<a href="#decisions">{esc(t["decisions"])}</a></nav>')
+                 f'<a href="#decisions">{esc(t["decisions"])}</a><a href="#next_steps">{esc(t["next_steps"])}</a></nav>')
     parts.append(f'<h2 id="criteria">{esc(t["criteria"])}</h2><div class="wrap"><table><thead><tr><th>ID</th>'
                  f'<th>{esc(t["computed"])}</th><th>{esc(t["declared"])}</th>'
                  + "".join(f"<th>{esc(lvl)}</th>" for lvl in LEVELS) + f'<th>{esc(t["reason"])}</th></tr></thead><tbody>')
@@ -447,7 +463,7 @@ def render_locked(out, lang):
             f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
             if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
         reason = (c.get("rationale", "") if result["computed"] == "NotApplicable"
-                  else next((f"{lvl}: {n}" for lvl, (s, n) in result["levels"].items() if s != "ok"), ""))
+                  else verdict_reason(c, result))
         parts.append(f'<tr><td><a href="#{esc(c["id"])}">{esc(c["id"])}</a></td>'
                      f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')

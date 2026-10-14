@@ -179,6 +179,26 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("<script", page)
         self.assertIn("Verified 1", text)
 
+    def test_localized_labels_long_text_non_image_citations_and_run_commands(self):
+        self.full_run()
+        long = "x" * 400
+        self.merge({"criteria": [{"id": "AC-001", "statement": long, "levels": ["unit", "e2e", "visual"],
+                                  "expected": {"visual": "total"}}], "limitations": [long]})
+        self.merge({"criteria": [{"id": "AC-001", "verdict": "Partial", "observations": [
+            {"artifact": "ART-001", "level": "visual", "expected": "total", "observed": "a log", "matches": True}]}]})
+        code, _ = fixtures.quiet(render.main, str(self.out))       # the record's language, ja
+        self.assertEqual(code, 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("件 / 全 1 件", page)
+        self.assertIn("件成功", page)
+        self.assertNotIn(" passed, ", page)
+        self.assertNotIn('<img loading="lazy" src="evidence/log/', page)   # a cited log is a link, not an image
+        self.assertIn('<a href="evidence/log/ART-001-output.log">ART-001</a>', page)
+        self.assertIn('<code class="cmd">', page)
+        self.assertIn("suite.py", page)
+        self.assertIn(".obs>*{min-width:0}", page)
+        self.assertIn('href="#next_steps"', page)
+
     def test_summary_names_each_criterion_that_is_not_verified(self):
         self.run_suite("unit", "head")
         self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit", "e2e"],
