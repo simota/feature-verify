@@ -619,7 +619,10 @@ def run_evidence_problems(out, record, broken):
                 run["junit"] = captured
             if run.get("label") == "mutant":
                 art = arts.get(run.get("mutation", ""))
-                if not art or art["kind"] != "other" or art.get("run") != run["id"] or art["id"] in broken:
+                # The run's own captured diff: not another of its files (the overlay copy).
+                if (not art or art["kind"] != "other" or art.get("run") != run["id"] or art["id"] in broken
+                        or art["id"] == run.get("overlay_artifact")
+                        or not art["path"].endswith(("-mutation.diff", "-mutation.diff.txt"))):
                     problems[run["id"]] = f"{run['id']}: a mutant run without its captured mutation diff breaks nothing provable"
         except (RecordError, OSError) as exc:
             problems[run["id"]] = f"{run['id']}: {exc}"
@@ -669,27 +672,63 @@ def mutated_files(out, record, invalid):
     return result
 
 
+GIT_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def unquote_git_path(text):
+    """A path as git prints it in a diff: C-quoted ("caf\\303\\251.py") when it holds non-ASCII
+    or control characters, else verbatim."""
+    if not (len(text) >= 2 and text[0] == text[-1] == '"'):
+        return text
+    out, body, index = bytearray(), text[1:-1], 0
+    while index < len(body):
+        char = body[index]
+        if char == "\\" and index + 1 < len(body):
+            escape = body[index + 1]
+            if escape in "01234567":
+                out.append(int(body[index + 1:index + 4], 8) & 0xFF)
+                index += 4
+                continue
+            out.append(GIT_ESCAPES.get(escape, ord(escape)))
+            index += 2
+            continue
+        out.extend(char.encode("utf-8", "surrogateescape"))
+        index += 1
+    return out.decode("utf-8", "surrogateescape")
+
+
+def diff_side(text):
+    """`a/path` or `b/path` (quoted or not) without its prefix; None for /dev/null."""
+    path = unquote_git_path(text.rstrip("\t") if not text.startswith('"') else text.strip())
+    return path[2:] if path[:2] in ("a/", "b/") else None
+
+
 def diff_paths(diff):
     """Every path a tracked_diff changes: both sides of a modification, rename or copy."""
     paths = set()
-    # A submodule moved to another commit shows only its two commit IDs: what changed inside is
-    # unknown, so it is never a mutation of the feature alone. (`-dirty` marks content changes,
-    # which tracked_diff spells out file by file.)
-    commits = {sign: line.split()[-1].removesuffix("-dirty") for line in diff.splitlines()
-               for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
-    if commits.get("-") != commits.get("+"):
-        paths.add(OPAQUE_SUBMODULE_CHANGE)
-    for line in diff.splitlines():
-        if line.startswith(("--- a/", "+++ b/")):
-            paths.add(line[6:].rstrip("\t"))
-        elif line.startswith(('--- "a/', '+++ "b/')):
-            paths.add(line[7:].rstrip('"'))
-        elif line.startswith("diff --git a/") and " b/" in line:
-            old, _, new = line[len("diff --git a/"):].partition(" b/")
-            paths.update((old, new))
-        elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
-            # A pure rename or copy has no ---/+++ lines; these name both sides exactly.
-            paths.add(line.split(" ", 2)[2].strip('"'))
+    for block in re.split(r"(?m)^(?=diff --git )", diff):
+        # A submodule moved to another commit shows only its two commit IDs: what changed inside
+        # is unknown, so it is never a mutation of the feature alone. (`-dirty` marks content
+        # changes, which tracked_diff spells out file by file.) Each submodule has its own block.
+        commits = {sign: line.split()[-1].removesuffix("-dirty") for line in block.splitlines()
+                   for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
+        if commits.get("-") != commits.get("+"):
+            paths.add(OPAQUE_SUBMODULE_CHANGE)
+        for line in block.splitlines():
+            if line.startswith(("--- ", "+++ ")):
+                side = diff_side(line[4:])
+                if side:
+                    paths.add(side)
+            elif line.startswith("diff --git "):
+                header = line[len("diff --git "):]
+                sides = QUOTED.findall(header) if header.startswith('"') else header.partition(" b/")[::2]
+                if not header.startswith('"'):
+                    sides = (sides[0], "b/" + sides[1])
+                paths.update(side for side in map(diff_side, sides) if side)
+            elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
+                # A pure rename or copy has no ---/+++ lines; these name both sides exactly.
+                paths.add(unquote_git_path(line.split(" ", 2)[2]))
     return paths
 
 
@@ -723,7 +762,9 @@ def mutates_test(file, classname, paths, command=()):
     if any(is_test_path(path) for path in paths):
         return True
     named = {arg.removeprefix("./") for arg in command if arg and not arg.startswith("-")}
-    if any(path == arg or path.endswith("/" + arg) for path in paths for arg in named):
+    # Paths are relative to the repository; a command may name its script relative to its cwd or
+    # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
+    if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for path in paths for arg in named):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class

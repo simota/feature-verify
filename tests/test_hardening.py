@@ -566,6 +566,15 @@ class EvidenceGate(unittest.TestCase):
         mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
         del mutant["mutation"]
         self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        # Another file of the run (its overlay copy) is no mutation diff.
+        config = self.out / "playwright.verify.config.ts"
+        config.write_text("export default {}\n")
+        mutant["overlay_artifact"] = mutant["mutation"] = vrecord.register_artifact(
+            self.out, self.data, config, "other", run=mutant["id"], commit=mutant["commit"])["id"]
+        config.unlink()
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        del mutant["overlay_artifact"]
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
         mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
         self.assertEqual(self.result()["computed"], "Verified", self.result())
         diff = next(a for a in self.data["artifacts"] if a["id"] == mutant["mutation"])
@@ -634,6 +643,16 @@ class EvidenceGate(unittest.TestCase):
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "/work/repo/suite.py"]))
+        quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
+                  '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')
+        self.assertEqual(vrecord.diff_paths(quoted), {"src/café.py"})
+        # Each submodule's commits are compared on their own: a later merely dirty one hides nothing.
+        two = ("diff --git a/vendor b/vendor\n-Subproject commit 1111111\n+Subproject commit 2222222\n"
+               "diff --git a/lib b/lib\n-Subproject commit 3333333\n+Subproject commit 3333333-dirty\n")
+        self.assertIn(vrecord.OPAQUE_SUBMODULE_CHANGE, vrecord.diff_paths(two))
+        self.assertNotIn(vrecord.OPAQUE_SUBMODULE_CHANGE, vrecord.diff_paths(two.split("diff --git a/lib")[0].replace(
+            "+Subproject commit 2222222", "+Subproject commit 1111111-dirty")))
         for file, classname, paths, expected in cases:
             with self.subTest(classname=classname, paths=paths):
                 self.assertEqual(vrecord.mutates_test(file, classname, paths), expected)
