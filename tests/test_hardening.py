@@ -404,7 +404,9 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("AC-001 is Partial; name it", text)
         for entry in ("AC-002, AC-001 (Partial): the empty-cart message was not reviewed",
                       "- AC-001 (Partial): not reviewed", "`AC-001` partial", "**AC-001**: partial",
-                      "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認"):
+                      "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認",
+                      "1. AC-001 (Partial): not reviewed", "2) AC-001: partial", "+ AC-001: partial",
+                      "・AC-001: 未確認"):
             with self.subTest(entry=entry):
                 self.data["decisions"] = [entry]
                 vrecord.save(self.out, self.data)
@@ -448,6 +450,18 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("1/2 passed, 1 failing, 0 skipped", page)
         self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
                       '<td><code>chromium::cart.spec.ts::total</code></td>', page)
+
+    def test_a_proof_check_is_called_falsified_only_once_it_is(self):
+        self.criterion(self.add_run(), proof=True)
+
+        def page():
+            vrecord.save(self.out, self.data)
+            self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+            return (self.out / "dashboard.html").read_text()
+        self.assertIn("· falsification required", page())
+        self.assertNotIn("· falsified<", page())
+        self.add_run(label="base", failed=True)
+        self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
@@ -941,8 +955,14 @@ class CaptureAndMerge(unittest.TestCase):
                                  "--kind", "screenshot", "--max-age", age, str(source))[0], 1)
         future = time.time() + 600
         os.utime(source, (future, future))
-        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out),
-                         "--kind", "screenshot", str(source))[0], 1)
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(source))
+        self.assertEqual(code, 1)
+        self.assertIn("in the future", text)
+        past = time.time() - 7200
+        os.utime(source, (past, past))
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(source))
+        self.assertEqual(code, 1)
+        self.assertIn("ago, more than --max-age 3600", text)
         self.assertEqual(self.saved()["artifacts"], [])
 
 
@@ -964,8 +984,16 @@ class CaptureAndMerge(unittest.TestCase):
         shot.write_bytes(fixtures.PNG)
         code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))
         self.assertEqual(code, 0, text)
+        self.assertIn("shot.png is an untracked file in the checkout; delete it now", text)
+        shot.unlink()
+        (self.repo / "out").mkdir()
+        ignored = self.repo / "out/shot.png"                   # out/ is ignored: nothing to warn about
+        ignored.write_bytes(fixtures.PNG + b"2")
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(ignored))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("warning", text)
         (self.repo / "other.txt").write_text("uncommitted")
-        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))[0], 1)
+        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(ignored))[0], 1)
 
     def test_init_refuses_base_equal_to_head_and_output_inside_the_repo(self):
         for out, base in ((self.tmp / "fresh", "HEAD"), (self.repo / "out" / "report", "HEAD~1")):

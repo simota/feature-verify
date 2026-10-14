@@ -68,7 +68,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Visual review | Each criterion's `expected` text is merged in PLAN, before any image exists or is opened, and `record.py` refuses an observation whose `expected` differs. The agent opens every image before citing it, cites only usable ones, and records what it sees (`reference/visual-evidence.md`) |
 | Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger, and the more cautious one is the *effective verdict* the report counts. Every criterion declares a `verdict`. Every non-`Verified` criterion, `NotApplicable` included, is named in `limitations` or `decisions` by an entry that starts with its literal ID, as `AC-003 (Partial): e2e not run — no Chromium here; run: <command>` |
 | Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`) |
-| Gate | `scripts/contract_check.py <out>` runs before the chat summary, and its result is part of it |
+| Gate | `scripts/contract_check.py <out>` runs before the chat summary, and its result is part of it. It checks each criterion's effective verdict (the declared one when it is more cautious) against the evidence |
 
 | Verdict | Means |
 |---|---|

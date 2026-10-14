@@ -53,7 +53,7 @@ TEXT = {
            "expected": "期待", "observed": "観察", "evidence": "証拠", "none": "なし", "summary": "判定の内訳",
            "commit": "コミット", "problem": "証拠にならない理由", "reason": "理由", "checks": "テスト",
            "observations": "観察", "test": "テスト", "run": "実行", "status": "状態", "matches": "一致",
-           "mismatch": "不一致", "reviewer": "レビュー", "proof": "反証済み", "index": "証拠一覧",
+           "mismatch": "不一致", "reviewer": "レビュー", "proof": "反証済み", "proof_needed": "反証が必要", "index": "証拠一覧",
            "kind": "種類", "size": "サイズ", "dims": "寸法", "time": "時刻", "origin": "元の場所",
            "cited": "引用元", "uncited": "未引用", "intact": "完全", "cases": "テストケース",
            "video": "動画", "sheet": "コンタクトシート", "open": "原寸で開く", "close": "閉じる",
@@ -73,7 +73,7 @@ TEXT = {
            "none": "None", "summary": "Verdicts", "commit": "Commit", "problem": "Why it does not count",
            "reason": "Reason", "checks": "Tests", "observations": "Observations", "test": "Test", "run": "Run",
            "status": "Status", "matches": "matches", "mismatch": "does not match", "reviewer": "Reviewer",
-           "proof": "falsified", "index": "Evidence index", "kind": "Kind", "size": "Size",
+           "proof": "falsified", "proof_needed": "falsification required", "index": "Evidence index", "kind": "Kind", "size": "Size",
            "dims": "Dimensions", "time": "Time", "origin": "Original location", "cited": "Cited by",
            "uncited": "not cited", "intact": "intact", "cases": "Test cases", "video": "Video",
            "sheet": "Contact sheet", "open": "Open full size", "close": "Close",
@@ -112,7 +112,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 white-space:nowrap}
 .ok,.Verified{color:var(--ok)}.weak,.Partial,.Unverified{color:var(--weak)}.failed,.Failed{color:var(--failed)}
 .missing{color:var(--missing)}.NotApplicable{color:var(--na)}
-.passed{color:var(--ok)}.skipped{color:var(--weak)}.error{color:var(--failed)}
+.passed{color:var(--ok)}.skipped,.flaky{color:var(--weak)}.error{color:var(--failed)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:14px 0}
 .alert{border-left:3px solid var(--failed);padding-left:8px}
 .note{color:var(--muted);font-size:.85rem}.levels{margin:6px 0;padding-left:18px}
@@ -233,7 +233,9 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
                      f'<th>{esc(t["level"])}</th><th>{esc(t["run"])}</th><th>{esc(t["status"])}</th>'
                      f'<th>{esc(t["reason"])}</th></tr></thead><tbody>')
         for check, (status, note) in zip(c["checks"], result["checks"]):
-            proof = f' <span class="note">· {esc(t["proof"])}</span>' if check.get("proof") else ""
+            # A proof check is "falsified" only once a counterexample shows it failing.
+            tag = t["proof"] if status == "ok" else t["proof_needed"]
+            proof = f' <span class="note">· {esc(tag)}</span>' if check.get("proof") else ""
             parts.append(f'<tr><td><code>{esc(check["test"])}</code>{proof}</td><td>{esc(check["level"])}</td>'
                          f'<td>{run_link(check["run"], run_ids)}</td><td>{chip(status)}</td>'
                          f'<td class="note">{esc(note)}</td></tr>')
@@ -331,8 +333,8 @@ def evidence_index(record, arts, broken, cited_arts, t):
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr><td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
                      f'<td class="nw">{esc(art["kind"])}</td>'
-                     f'<td>{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
-                     f'<td>{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
+                     f'<td class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
+                     f'<td class="nw">{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
                      f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
                      + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "") + "</td>"
                      f'<td><code>{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
@@ -366,7 +368,7 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
                      f'<td class="nw">{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
                      + (f' ({esc(state)})' if state else "") + overlays + "</td>"
                      f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
-                     f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
+                     f'<td class="nw">{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")
     for run in record["runs"]:
         cases = (run.get("junit") or {}).get("cases", [])

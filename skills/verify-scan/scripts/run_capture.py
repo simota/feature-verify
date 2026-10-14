@@ -206,6 +206,8 @@ def execute(command, cwd, log, timeout, lock_fd=None):
         process.wait()
         if lock_fd is not None:
             os.ftruncate(lock_fd, 0)
+        # Recording the group may have failed before the mask was restored; it is stopped now.
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
 
 
 def mutation_outside_feature(cwd, meta, mutation):
@@ -419,7 +421,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                                                                 commit=commit, origin=str(overlay[0]))["id"]
                 if mutation:
                     run["mutation"] = register_artifact(out, record, scratch / "mutation.diff", "other",
-                                                        run=run_id, commit=commit)["id"]
+                                                        run=run_id, commit=commit, origin="mutation.diff")["id"]
                 if checkout_problem:
                     run["checkout_problem"] = checkout_problem
                 run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]

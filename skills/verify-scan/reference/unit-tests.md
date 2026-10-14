@@ -25,7 +25,7 @@ start over in a new output directory with `record.py init --head <that commit>`
 | Framework | Flag |
 |---|---|
 | pytest | `--junitxml=<ignored>/junit.xml` |
-| unittest | run through `pytest`, or `python -m xmlrunner` if the repo already uses it |
+| unittest | run through `pytest` (`python -m pytest --junitxml=…` collects `unittest.TestCase` classes); if pytest is not installed and the repository does not use `xmlrunner`, the unit level stops there: name it in `limitations`, never install a runner |
 | Jest | `jest-junit` reporter (`JEST_JUNIT_OUTPUT_FILE=<ignored>/junit.xml`) |
 | Vitest | `--reporter=junit --outputFile=<ignored>/junit.xml` |
 | Go | `gotestsum --junitfile <ignored>/junit.xml` |

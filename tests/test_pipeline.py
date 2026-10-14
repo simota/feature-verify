@@ -208,6 +208,17 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cannot change", output)
 
+    def test_merge_warns_about_a_cited_id_nothing_recorded(self):
+        code, output = self.merge({"criteria": [self.criterion(
+            levels=["unit"], checks=[{"run": "RUN-099", "test": "cart::test_total", "level": "unit"}],
+            observations=[])]})
+        self.assertEqual(code, 0, output)
+        self.assertIn("warning: AC-001 cites RUN-099, which is not a recorded run", output)
+        self.assertEqual(quiet(record.main, "init", str(self.tmp / "en"), "--feature", "f", "--repo", str(self.repo),
+                               "--head", "HEAD", "--lang", "en")[1].count("no --lang given"), 0)
+        self.assertIn("no --lang given", quiet(record.main, "init", str(self.tmp / "ja"), "--feature", "f",
+                                               "--repo", str(self.repo), "--head", "HEAD")[1])
+
     def test_no_render_tolerates_existing_dashboard(self):
         self.full_run()
         self.merge_criterion()

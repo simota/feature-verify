@@ -77,7 +77,12 @@ require an intact, pinned source video. Manual captures are explicitly marked
 `manual`, not inferred solely from their commit field.
 
 `expected` text cannot be removed or replaced after the first merge; nor can
-`statement` or `source`, and `levels` can only grow. An observation must repeat
+`statement` or `source`, and `levels` can only grow: a fragment's `levels`
+replaces the list, so it repeats every recorded level and adds the new one.
+`limitations`, `decisions` and `next_steps` are append-only: a fragment adds
+entries that are not there yet and never removes one, so a corrected entry is
+a new one. A cited run or artifact ID nothing has recorded is merged with a
+warning and counts as missing evidence. An observation must repeat
 `expected` text from an earlier merge call, even if several fragments are
 supplied together. Start a new output directory to correct a planned
 expectation rather than rewriting the evidence contract. A cited check or

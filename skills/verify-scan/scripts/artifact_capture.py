@@ -141,14 +141,25 @@ def main(argv=None):
                     raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
                                       "in the repository is not a capture of the running feature")
                 age = time.time() - path.stat().st_mtime
-                if age > args.max_age or age < -1:
-                    raise RecordError(f"{path}: stale or future-dated; capture it again")
+                if age < -1:
+                    raise RecordError(f"{path}: modified {-age:.0f}s in the future; check the clock and capture it again")
+                if age > args.max_age:
+                    raise RecordError(f"{path}: modified {age:.0f}s ago, more than --max-age {args.max_age:g}; "
+                                      "capture it again")
             with registering(args.out, record):
                 entries = [register_artifact(args.out, record, path, args.kind, commit=commit,
                                              manual=True, note=args.note) for path in paths]
                 save(args.out, record)
             for entry in entries:
                 print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
+            # Excused for this capture only: left behind, it makes every later run dirty.
+            inside = [str(path.resolve()) for path in paths if Path(top).resolve() in path.resolve().parents]
+            ignored = set(git(top, "check-ignore", "-z", "--stdin", stdin="\0".join(inside) + "\0",
+                              ok_codes=(0, 1)).split("\0")) if inside else set()
+            for name in inside:
+                if name not in ignored:
+                    print(f"warning: {name} is an untracked file in the checkout; delete it now, or every "
+                          "later run there is dirty", file=sys.stderr)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code
