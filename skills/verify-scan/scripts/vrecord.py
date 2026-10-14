@@ -525,11 +525,14 @@ def run_evidence_problems(out, record, broken):
 
 def case_identity(case, root=None):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
-    so the same test in a head checkout and a base worktree is still the same case."""
+    so the same test in a head checkout and a base worktree is still the same case. The run's cwd
+    is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
     file = case.get("file", "")
     if root and PurePosixPath(file).is_absolute():
-        with contextlib.suppress(ValueError):
-            file = PurePosixPath(file).relative_to(root).as_posix()
+        for candidate in (file, os.path.realpath(file)):
+            with contextlib.suppress(ValueError):
+                file = PurePosixPath(candidate).relative_to(root).as_posix()
+                break
     return case.get("project", ""), case.get("classname", ""), case["name"], file
 
 
@@ -638,13 +641,10 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
 
 def failed_evidence(out, record):
     """Each criterion's cited checks and observations whose evidence shows a failure."""
-    runs = {r["id"]: r for r in record["runs"]}
-    arts = {a["id"]: a for a in record["artifacts"]}
-    broken = artifact_problems(out, record)
-    invalid = run_evidence_problems(out, record, broken)
-    return {c["id"]: [ch for ch in c.get("checks", []) if _check_status(ch, record, runs, invalid)[0] == "failed"]
-            + [o for o in c.get("observations", [])
-               if _observation_status(o, record, arts, broken, runs, invalid)[0] == "failed"]
+    evaluation = evaluate(out, record)[0]
+    return {c["id"]: [item for section in ("checks", "observations")
+                      for item, (status, _) in zip(c.get(section, []), evaluation[c["id"]][section])
+                      if status == "failed"]
             for c in record["criteria"]}
 
 
@@ -660,7 +660,13 @@ def effective_verdict(criterion, computed):
 
 
 def evaluate(out, record):
-    """Compute each criterion's level statuses and verdict from the evidence alone.
+    """(evaluation, broken): `evaluate_all` without the per-run problems."""
+    return evaluate_all(out, record)[:2]
+
+
+def evaluate_all(out, record):
+    """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
+    parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
     Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
     hold one (status, note) per cited item, in the criterion's order, for the report."""
@@ -702,4 +708,4 @@ def evaluate(out, record):
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
                            "checks": checks, "observations": observations}
-    return result, broken
+    return result, broken, invalid

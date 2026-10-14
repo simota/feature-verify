@@ -41,7 +41,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, case_matches, atomic_write, evaluate, load, locked, run_evidence_problems,
+    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
 )
 
 TEXT = {
@@ -155,11 +155,9 @@ def link(art, label):
 
 
 def human_bytes(count):
-    for unit in ("B", "KB", "MB"):
-        if count < 1024 or unit == "MB":
-            return f"{count:.0f} {unit}" if unit == "B" else f"{count:.1f} {unit}"
-        count /= 1024
-    return f"{count} B"
+    if count < 1024:
+        return f"{count} B"
+    return f"{count / 1024:.1f} KB" if count < 1024 * 1024 else f"{count / 1024 / 1024:.1f} MB"
 
 
 def when(art, t):
@@ -312,7 +310,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
     for art in record["artifacts"]:
         intact = art["id"] not in broken
         thumb = (f'<a href="#lb-{esc(art["id"])}"><img class="thumb" loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
-                 if intact and art["kind"] in ("screenshot", "keyframe") else "")
+                 if intact and art["kind"] in IMAGE_KINDS else "")
         cited = cited_arts.get(art["id"], [])
         # A video is reviewed through its keyframes; credit it with the criteria citing them.
         via = [(cid, a["id"]) for a in record["artifacts"] if a.get("derived_from") == art["id"]
@@ -412,10 +410,15 @@ def verdict_reason(c, result):
     return "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
 
 
-def summary_lines(record, evaluation):
+def verdict_tally(evaluation):
     tally = {v: 0 for v in VERDICTS}
     for result in evaluation.values():
         tally[result["effective"]] += 1
+    return tally
+
+
+def summary_lines(record, evaluation):
+    tally = verdict_tally(evaluation)
     lines = [" · ".join(f"{verdict} {count}" for verdict, count in tally.items() if count)
              or "no acceptance criteria"]
     for c in record["criteria"]:
@@ -430,15 +433,12 @@ def render_locked(out, lang):
     record = load(out)
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
-    evaluation, broken = evaluate(out, record)
-    invalid = run_evidence_problems(out, record, broken)
+    evaluation, broken, invalid = evaluate_all(out, record)
     arts = {a["id"]: a for a in record["artifacts"]}
     meta = record["meta"]
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
     cited_arts, cited_tests = citations(record)
-    tally = {v: 0 for v in VERDICTS}
-    for result in evaluation.values():
-        tally[result["effective"]] += 1
+    tally = verdict_tally(evaluation)
     total = sum(tally.values())
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
@@ -471,8 +471,7 @@ def render_locked(out, lang):
         cells = "".join(
             f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
             if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
-        reason = (c.get("rationale", "") if result["computed"] == "NotApplicable"
-                  else verdict_reason(c, result))
+        reason = verdict_reason(c, result)
         parts.append(f'<tr><td><a href="#{esc(c["id"])}">{esc(c["id"])}</a></td>'
                      f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')
@@ -487,7 +486,7 @@ def render_locked(out, lang):
                         else f'<p class="note">{esc(t["none"])}</p>'))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}</footer></main>')
     parts.extend(lightbox(art, t) for art in record["artifacts"]
-                 if art["kind"] in ("screenshot", "keyframe") and art["id"] not in broken)
+                 if art["kind"] in IMAGE_KINDS and art["id"] not in broken)
     parts.append("</body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
     print(f"rendered {out / 'dashboard.html'}")

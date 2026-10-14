@@ -412,6 +412,95 @@ class EvidenceGate(unittest.TestCase):
         self.data["criteria"][0]["checks"] = [{"run": run["id"], "test": "total", "level": "unit"}]
         self.assertIn("matches 2 cases", self.result()["levels"]["unit"][1])
 
+    def test_runs_that_cannot_count(self):
+        cases = (({"exit_code": -9}, "did not finish with a normal exit code"),
+                 ({"xml": "<testsuite/>"}, "has no test cases"))
+        for fields, reason in cases:
+            with self.subTest(reason=reason):
+                run = self.add_run(**fields)
+                self.assertIn(reason, vrecord.run_evidence_problems(self.out, self.data, {})[run["id"]])
+        first, second = self.add_run(), self.add_run()
+        second["log"] = first["log"]
+        self.assertIn("does not identify its own captured log",
+                      vrecord.run_evidence_problems(self.out, self.data, {})[second["id"]])
+
+    def test_check_statuses_for_wrong_citations(self):
+        head = self.add_run()
+        base = self.add_run(label="base", failed=True)
+        skipped = self.add_run(xml="<testsuite><testcase classname='cart' name='total'><skipped/></testcase></testsuite>")
+        criterion = self.criterion(head)
+        for check, expected in (({"run": "RUN-099"}, ("missing", "unknown run")),
+                                ({"run": base["id"]}, ("weak", "not a clean run at the pinned head")),
+                                ({"run": head["id"], "level": "e2e"}, ("weak", "cited as e2e")),
+                                ({"run": skipped["id"]}, ("weak", "skipped is not a pass"))):
+            with self.subTest(check=check):
+                criterion["levels"] = [check.get("level", "unit")]
+                criterion["checks"] = [{"run": head["id"], "test": "cart::total", "level": "unit", **check}]
+                status, note = self.result()["levels"][criterion["levels"][0]]
+                self.assertEqual(status, expected[0], note)
+                self.assertIn(expected[1], note)
+
+    def test_observation_statuses_for_wrong_or_unprovable_media(self):
+        head = self.add_run()
+        timed_out = self.add_run(timed_out=True, exit_code=None)
+        criterion = self.criterion(head)
+        criterion["levels"] = ["unit", "visual", "video"]
+        criterion["expected"] = {"visual": "total", "video": "toast"}
+        image = self.out / "shot.png"
+        image.write_bytes(fixtures.PNG)
+        commit = self.data["meta"]["head"]
+        old = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit="c" * 40, manual=True)
+        bare = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit=commit)
+        from_bad_run = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit=commit,
+                                                 run=timed_out["id"])
+        not_video = vrecord.register_artifact(self.out, self.data, image, "keyframe", commit=commit,
+                                              derived_from=bare["id"])
+        video_source = self.out / "clip.webm"
+        video_source.write_bytes(b"video")
+        video = vrecord.register_artifact(self.out, self.data, video_source, "video", commit=commit, manual=True)
+        frame = vrecord.register_artifact(self.out, self.data, image, "keyframe", commit=commit,
+                                          derived_from=video["id"])
+        (self.out / video["path"]).write_bytes(b"tampered")
+        broken = vrecord.artifact_problems(self.out, self.data)
+        for level, art, expected in (("visual", "ART-099", ("missing", "unknown artifact")),
+                                     ("visual", old["id"], ("weak", "not captured at the pinned head")),
+                                     ("visual", bare["id"], ("weak", "no captured run or manual provenance")),
+                                     ("visual", from_bad_run["id"], ("weak", "timed out")),
+                                     ("video", not_video["id"], ("weak", "not a keyframe extracted from a captured video")),
+                                     ("video", frame["id"], ("weak", broken[video["id"]]))):
+            with self.subTest(art=art):
+                criterion["observations"] = [{"artifact": art, "level": level, "expected": criterion["expected"][level],
+                                              "observed": "x", "matches": True}]
+                status, note = self.result()["levels"][level]
+                self.assertEqual(status, expected[0], note)
+                self.assertIn(expected[1], note)
+
+    def test_gate_reports_incomplete_criteria(self):
+        run = self.add_run()
+        self.data["criteria"] = [
+            {"id": "AC-001", "levels": ["unit"], "checks": [{"run": run["id"], "test": "cart::total", "level": "unit"}]},
+            {"id": "AC-002", "statement": "out of scope", "levels": ["unit"], "verdict": "NotApplicable"},
+            {"id": "AC-003", "statement": "picture only", "levels": ["visual"], "verdict": "Unverified"}]
+        self.data["decisions"] = ["AC-002 and AC-003 are listed"]
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        for message in ("AC-001 has no acceptance statement", "AC-001 has no declared verdict",
+                        "AC-002 is NotApplicable without a rationale", "AC-003 requires no automated level"):
+            self.assertIn(message, text)
+        self.data["criteria"] = []
+        vrecord.save(self.out, self.data)
+        self.assertIn("no acceptance criteria recorded",
+                      fixtures.quiet(contract_check.main, str(self.out), "--no-render")[1])
+
+    def test_symlinked_spelling_of_the_checkout_is_the_same_case(self):
+        real = self.out / "real"
+        real.mkdir()
+        alias = self.out / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        case = {"name": "t", "file": f"{alias}/tests/a.py"}
+        self.assertTrue(vrecord.same_case(case, {"name": "t", "file": "tests/a.py"}, str(real), None))
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -455,6 +544,25 @@ class EvidenceGate(unittest.TestCase):
                 (self.out / "process.log").open("wb") as log:
             status, timed_out = run_capture.execute([sys.executable, "-c", "pass"], self.out, log, 10)
         self.assertEqual((status, timed_out), (0, False))
+
+    def test_a_busy_checkout_refuses_a_second_capture(self):
+        repo = self.out / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        with run_capture.capture_lock(repo, 1):
+            with self.assertRaises(vrecord.RecordError):
+                with run_capture.capture_lock(repo, 0.2):
+                    pass
+
+    def test_ffmpeg_timeout_leaves_no_keyframes(self):
+        source = self.out / "video.mp4"
+        source.write_bytes(b"video")
+        vrecord.register_artifact(self.out, self.data, source, "video", commit=self.data["meta"]["head"], manual=True)
+        vrecord.save(self.out, self.data)
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 1)):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001")
+        self.assertEqual(code, 3, text)
+        self.assertEqual([a["kind"] for a in vrecord.load(self.out)["artifacts"]], ["video"])
 
     def test_timeout_terminates_nondetached_children(self):
         marker = self.out / "late-child-output"

@@ -26,7 +26,8 @@ after the command started and differ from their pre-run filesystem snapshot.
 Unchanged recent files are not reused. A per-checkout lock serializes captures;
 JUnit and media are copied before the record lock so their parsed and hashed
 bytes agree. The checkout and explicit overlays are checked again after the
-command, and timeout cleanup terminates its non-detached process group. `--collect` registers
+command, and after every run, finished or timed out, its non-detached process group
+is killed, so no background child outlives the capture. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
 

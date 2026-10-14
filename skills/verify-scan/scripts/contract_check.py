@@ -59,7 +59,10 @@ def violations_locked(out, allow, render):
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
-    named = " ".join(record.get("limitations", []) + record.get("decisions", []))
+    listed = " ".join(record.get("limitations", []) + record.get("decisions", []))
+
+    def named(cid):
+        return re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", listed) is not None
     for c in record["criteria"]:
         cid, computed = c["id"], evaluation[c["id"]]["computed"]
         if not c.get("statement", "").strip():
@@ -72,19 +75,19 @@ def violations_locked(out, allow, render):
             yield f"{cid} is NotApplicable without a rationale"
         if computed == "NotApplicable":
             # Declaring a criterion out of scope is a decision a human should see, like any gap.
-            if not re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", named):
+            if not named(cid):
                 yield f"{cid} is NotApplicable; name it in limitations or decisions"
             continue
         if not set(AUTOMATED_LEVELS) & set(c.get("levels", [])):
             yield f"{cid} requires no automated level; every criterion needs unit or e2e evidence"
         if computed == "Failed" and declared != "Failed":
             yield f"{cid} declares {declared} but its evidence shows a failure"
-        elif declared in RANK and RANK[declared] > RANK.get(computed, -1):
+        elif declared in RANK and RANK[declared] > RANK[computed]:
             reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
                                 if status != "ok")
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
         # A more cautious declared verdict is what the report counts, so it is named like any gap.
-        if evaluation[cid]["effective"] != "Verified" and not re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", named):
+        if evaluation[cid]["effective"] != "Verified" and not named(cid):
             yield f"{cid} is {evaluation[cid]['effective']}; name it in limitations or decisions"
 
     if render and (out / "dashboard.html").is_file() and not (out / "dashboard.html").is_symlink():
