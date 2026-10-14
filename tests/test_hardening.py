@@ -742,6 +742,19 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("+fail", (self.out / diff["path"]).read_text())
         self.assertIn("tracked change", run["dirty_reason"])
 
+    def test_copy_of_a_filtered_committed_image_is_refused(self):
+        (self.repo / ".gitattributes").write_text("*.png text eol=crlf\n")
+        (self.repo / "mock.png").write_bytes(b"fake image\r\nline two\r\n")
+        fixtures.git(self.repo, "add", ".gitattributes", "mock.png")
+        fixtures.git(self.repo, "commit", "-q", "-m", "filtered mock")
+        out = self.tmp / "filtered"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy = self.scratch / "capture.png"
+        copy.write_bytes((self.repo / "mock.png").read_bytes())
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+
     def test_manual_capture_must_be_media_of_its_kind_and_not_a_committed_copy(self):
         source = self.repo / "feature2.js"
         source.write_text("uncommitted source")

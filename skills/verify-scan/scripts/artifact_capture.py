@@ -25,7 +25,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, locked, register_artifact, registering, save,
+    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, sha256_file, locked, register_artifact, registering, save,
 )
 
 
@@ -60,8 +60,15 @@ def main(argv=None):
             committed = {line.split()[2] for line in git(repo, "ls-tree", "-r", "HEAD").splitlines()
                          if len(line.split()) > 2 and line.split()[1] == "blob"}
             hashes = git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()
+            # Filtered files (Git LFS, text normalization) are stored as other blobs than the bytes a
+            # checkout writes; the clean checkout's own media files are those bytes.
+            top = Path(git(repo, "rev-parse", "--show-toplevel"))
+            checked_out = {sha256_file(top / name) for name in git(
+                repo, "ls-files", "-z", "--full-name", "--",
+                *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0")
+                if name and (top / name).is_file() and not (top / name).is_symlink()}
             for path, blob in zip(paths, hashes):
-                if blob in committed:
+                if blob in committed or sha256_file(path) in checked_out:
                     raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
                                       "in the repository is not a capture of the running feature")
                 age = time.time() - path.stat().st_mtime
