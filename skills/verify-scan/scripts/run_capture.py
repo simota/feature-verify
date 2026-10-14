@@ -297,7 +297,8 @@ def capture_in_checkout(args, out, meta, cwd):
                 record["runs"].append(run)
                 save(out, record)
     summary = run.get("junit")
-    unusable = run_problem(run, {}) if args.label == "head" else None
+    # A dirty head run is already left out of every check, so it cannot block a level.
+    unusable = run_problem(run, {}) if args.label == "head" and not run.get("dirty") else None
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else

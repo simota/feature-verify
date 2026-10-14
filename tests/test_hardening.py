@@ -501,6 +501,13 @@ class EvidenceGate(unittest.TestCase):
         case = {"name": "t", "file": f"{alias}/tests/a.py"}
         self.assertTrue(vrecord.same_case(case, {"name": "t", "file": "tests/a.py"}, str(real), None))
 
+    def test_a_record_written_before_failure_messages_still_verifies(self):
+        self.criterion(self.add_run(), proof=True)
+        base = self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                            "<failure message='boom'/></testcase></testsuite>")
+        base["junit"] = vrecord.without_messages(base["junit"])   # as the earlier version stored it
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -952,6 +959,29 @@ class CaptureAndMerge(unittest.TestCase):
             if marker:
                 (directory / marker).write_text("")
         self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_generated_directories_the_repository_ignores_stay_clean_and_planted_markers_do_not(self):
+        (self.repo / ".gitignore").write_text("out/\nhtmlcov/\n")
+        fixtures.git(self.repo, "commit", "-q", "-am", "ignore htmlcov")
+        for directory in ("htmlcov", ".idea"):                   # coverage.py and JetBrains write these
+            (self.repo / directory).mkdir()
+            (self.repo / directory / ".gitignore").write_text("*\n")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests/test_old.py").write_text("# committed\n")
+        fixtures.git(self.repo, "add", "tests")
+        fixtures.git(self.repo, "commit", "-q", "-m", "tests")
+        (self.repo / "tests/test_new.py").write_text("# uncommitted\n")
+        (self.repo / "tests/CACHEDIR.TAG").write_text("")
+        (self.repo / "tests/.gitignore").write_text("*\n")
+        self.assertIn("tests/.gitignore", vrecord.dirty_reason(self.repo) or "")
+
+    def test_dirty_head_run_is_not_called_unusable(self):
+        (self.repo / "notes.txt").write_text("uncommitted")
+        (self.repo / "out").mkdir(exist_ok=True)
+        code, text = self.capture_command("pass")
+        self.assertIn("DIRTY", text)
+        self.assertNotIn("UNUSABLE", text)
 
     def test_coloured_local_diff_config_does_not_reach_the_mutation_diff(self):
         fixtures.git(self.repo, "config", "color.diff", "always")
