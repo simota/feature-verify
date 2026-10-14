@@ -465,6 +465,9 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(failed=True)                     # an unstable head run: still falsified
         self.assertNotEqual(self.result()["checks"][0][0], "ok")
         self.assertIn("· falsified<", page())
+        self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][-1]["id"]   # cite the failing run
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)

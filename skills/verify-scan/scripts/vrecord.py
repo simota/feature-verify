@@ -867,10 +867,6 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
             return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
         return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
-    if case["status"] in HEAD_FAILING:
-        return "failed", f"{check['test']} {case['status']} in {run['id']}"
-    if case["status"] != "passed":
-        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
@@ -916,6 +912,13 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
                for r, failed in failing if r["id"] not in tampered]
         if shown is not None:
             shown["falsified"] = bool(red)
+
+    # The cited case's own status counts only after the counterexample is known, so a bad head run
+    # does not read as a missing falsification.
+    if case["status"] in HEAD_FAILING:
+        return "failed", f"{check['test']} {case['status']} in {run['id']}"
+    if case["status"] != "passed":
+        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
 
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]
