@@ -704,6 +704,8 @@ class EvidenceGate(unittest.TestCase):
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/my runner.py"], ["python3", "tools/my runner.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["env", "RUNNER=tools/suite.py", "make", "e2e"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["sh", "-c", "RUNNER=./tools/suite.py make e2e"]))
+        for shell in ("python suite.py; echo done", "python suite.py|tee log", "python suite.py&&true", "(python suite.py)"):
+            self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", shell]), shell)
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
                   '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')
@@ -1332,6 +1334,15 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(self.run_suite("unit", "head")[0], 0)
         lock.write_text(f"{unrelated.pid} {run_capture.process_start(unrelated.pid)}")
         self.assertEqual(self.run_suite("unit", "head")[0], 1)
+
+    def test_a_group_this_user_may_not_signal_is_judged_by_its_start_time(self):
+        with mock.patch.object(run_capture.os, "killpg", side_effect=PermissionError), \
+                mock.patch.object(run_capture, "process_start", return_value="4242"):
+            self.assertTrue(run_capture.group_alive(99999, "4242"))       # our tests, now running as root
+            self.assertTrue(run_capture.group_alive(99999, ""))
+            self.assertFalse(run_capture.group_alive(99999, "17"))        # the ID was reused since
+        with mock.patch.object(run_capture.os, "killpg", side_effect=ProcessLookupError):
+            self.assertFalse(run_capture.group_alive(99999, "4242"))
 
     def test_the_tests_can_receive_sigterm(self):
         script = ("import signal, sys; "

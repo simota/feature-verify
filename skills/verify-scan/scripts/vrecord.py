@@ -770,11 +770,13 @@ def is_test_path(path):
 
 def command_words(command):
     """Each argument of COMMAND as given (`tools/my runner.py`), and also split as a shell would split
-    it (sh -c 'python suite.py'; an unbalanced quote: on whitespace)."""
+    it, its operators apart (sh -c 'python suite.py; echo done'; an unbalanced quote: on whitespace)."""
     for arg in command:
         yield arg
         try:
-            yield from shlex.split(arg)
+            lexer = shlex.shlex(arg, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            yield from list(lexer)
         except ValueError:
             yield from (word.strip("'\"") for word in arg.split())
 

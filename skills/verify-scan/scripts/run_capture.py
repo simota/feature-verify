@@ -136,13 +136,15 @@ def capture_lock(cwd, timeout):
 
 def group_alive(pgid, started=""):
     """Whether the test group a killed capture recorded still runs. Its ID may since have been
-    reused: by another user's process (the tests ran as this user), or by a new process whose start
-    time differs. While any member of the group lives, its ID is not reused, so a missing leader
-    with a live group is still the test run."""
+    reused by a new process, whose start time differs. While any member of the group lives, its ID
+    is not reused, so a missing leader with a live group is still the test run. A group this user
+    may not signal exists all the same (tests run through sudo), so only the start time decides."""
     try:
         os.killpg(pgid, 0)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError:
         return False
+    except PermissionError:
+        pass
     now = process_start(pgid)
     return not (started and now and now != started)
 
