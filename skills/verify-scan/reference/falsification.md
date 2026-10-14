@@ -51,7 +51,9 @@ file, and may break only those files (`git diff --name-only <base> <head>`):
 the runner's configuration or a submodule's commit. Which files a test command
 reads cannot be told from the command, but the feature's own files are known.
 Without a pinned base, or for a change that only adds tests, no mutant can prove
-anything: use a base run, or name the criterion in `limitations` with why.
+anything: use a base run, or name the criterion in `limitations` with why. The
+mutation is the checkout's only change: an untracked file beside it (a new
+`conftest.py`) is refused too.
 One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`, then remove the worktree. Never leave a mutation in the

@@ -286,6 +286,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
     if args.label == "mutant":
+        # The mutation is the whole change: a new conftest.py or runner beside it is not in the diff
+        # the report keeps, and could make the test fail by itself.
+        besides = dirty_reason(cwd, overlay, tracked=False)
+        if besides:
+            raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
         outside = mutation_outside_feature(cwd, meta, mutation)
         if outside:
             raise RecordError(f"a mutant run cannot prove anything here: {outside}. Break only the feature's own "

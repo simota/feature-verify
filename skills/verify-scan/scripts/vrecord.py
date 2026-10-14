@@ -202,7 +202,7 @@ def workstation_file(name):
             or any(part in WORKSTATION_DIRS for part in parts[:-1]))
 
 
-def dirty_reason(repo, allow=()):
+def dirty_reason(repo, allow=(), tracked=True):
     """Why the checkout differs from its commit, or None when it is clean.
 
     Dirty: a tracked file differs from the commit, or a file that is neither tracked nor
@@ -220,7 +220,8 @@ def dirty_reason(repo, allow=()):
     # A submodule's commit and its modified files count here, whatever `submodule.*.ignore` says; files
     # untracked inside it are left to the recursive check below, which honours ALLOW.
     changed = git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked")
-    if changed:
+    # TRACKED=False excuses the tracked changes alone (a mutant run's mutation): everything else counts.
+    if changed and tracked:
         lines = [line.strip() for line in changed.splitlines()]
         return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
@@ -229,7 +230,7 @@ def dirty_reason(repo, allow=()):
         # Untracked files inside a submodule are invisible to the parent's status; an uninitialized
         # one (no .git) is an empty directory, and git commands there would run in the parent.
         if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
-            reason = dirty_reason(top / name, allow)
+            reason = dirty_reason(top / name, allow, tracked)
             if reason:
                 return f"submodule {name}: {reason}"
     attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))

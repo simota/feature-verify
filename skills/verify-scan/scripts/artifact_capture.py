@@ -49,7 +49,9 @@ FILTER_ATTRIBUTES = ("filter", "text", "eol", "crlf", "ident", "working-tree-enc
 
 
 def representative_media_paths(repo):
-    """One tracked media path per distinct set of attributes that change how git stores it."""
+    """One tracked media path per distinct set of attributes that change how git stores it, and
+    every path whose clean filter is given its name (%f), since that filter may store each one
+    differently."""
     names = [n for n in git(repo, "ls-files", "-z", "--full-name", "--",
                             *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0") if n]
     if not names:
@@ -62,12 +64,26 @@ def representative_media_paths(repo):
     attributes = {}
     for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3]):
         attributes.setdefault(name, []).append((attribute, value))
+    per_path = path_dependent_filters(repo)
     groups = {}
     for name in names:
         key = tuple(attributes.get(name, ()))
+        if dict(key).get("filter") in per_path:
+            key += (name,)
         if any(value != "unspecified" for _, value in key):
             groups.setdefault(key, name)
     return list(groups.values())
+
+
+def path_dependent_filters(repo):
+    """Filter drivers whose clean command receives the file's path (%f)."""
+    config = git(repo, "config", "-z", "--get-regexp", r"^filter\..*\.clean$", ok_codes=(0, 1))
+    drivers = set()
+    for entry in config.split("\0"):
+        key, _, command = entry.partition("\n")
+        if "%f" in command:
+            drivers.add(key[len("filter."):-len(".clean")])
+    return drivers
 
 
 def main(argv=None):

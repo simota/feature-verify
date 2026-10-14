@@ -1494,6 +1494,33 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "status.txt").write_text("fail\n")
         self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
 
+    def test_a_mutant_run_changes_nothing_but_tracked_feature_code(self):
+        (self.repo / "status.txt").write_text("fail\n")
+        (self.repo / "conftest.py").write_text("raise SystemExit(1)\n")   # untracked, beside the mutation
+        code, text = self.run_suite("unit", "mutant")
+        self.assertEqual(code, 1, text)
+        self.assertIn("untracked file conftest.py", text)
+        (self.repo / "conftest.py").unlink()
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+
+    def test_a_copy_through_a_path_dependent_filter_is_refused(self):
+        # A clean filter given the path (%f) stores the same bytes differently at each path.
+        fixtures.git(self.repo, "config", "filter.pathy.clean", "sh -c 'cat; printf %s \"$1\"' - %f")
+        fixtures.git(self.repo, "config", "filter.pathy.smudge", "cat")
+        (self.repo / ".gitattributes").write_text("*.png filter=pathy\n")
+        (self.repo / "docs").mkdir()
+        (self.repo / "a.png").write_bytes(fixtures.PNG + b"first")
+        (self.repo / "docs/mock.png").write_bytes(fixtures.PNG + b"mock")
+        fixtures.git(self.repo, "add", ".gitattributes", "a.png", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "filtered mocks")
+        out = self.tmp / "pathy"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy = self.scratch / "capture.png"
+        copy.write_bytes((self.repo / "docs/mock.png").read_bytes())
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+
     def test_a_change_that_only_adds_tests_cannot_be_proven_by_a_mutant(self):
         (self.repo / "tests").mkdir()
         (self.repo / "tests/test_status.py").write_text("# new test for existing behaviour\n")
