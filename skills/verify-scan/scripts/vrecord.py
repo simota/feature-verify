@@ -15,6 +15,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -762,14 +763,24 @@ def is_test_path(path):
     return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
 
+def command_words(command):
+    """Each argument of COMMAND split as a shell would split it (an unbalanced quote: on whitespace)."""
+    for arg in command:
+        try:
+            yield from shlex.split(arg)
+        except ValueError:
+            yield from (word.strip("'\"") for word in arg.split())
+
+
 def mutates_test(file, classname, paths, command=()):
     """True when a mutation diff changes test code, the file the case is defined in, or a file the
     run's COMMAND names (`python suite.py`): a test broken by editing a test or its runner shows
     nothing about the feature."""
     if any(is_test_path(path) for path in paths):
         return True
-    # A runner file may also be an option's value (--config=suite.py).
-    values = (arg.partition("=")[2] if arg.startswith("-") else arg for arg in command)
+    # A runner file may also be an option's value (--config=suite.py), or a word of a shell string
+    # (sh -c 'python suite.py').
+    values = (word.partition("=")[2] if word.startswith("-") else word for word in command_words(command))
     named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
     # Paths are relative to the repository; a command may name its script relative to its cwd or
     # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
