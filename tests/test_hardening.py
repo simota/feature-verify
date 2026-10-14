@@ -702,6 +702,8 @@ class EvidenceGate(unittest.TestCase):
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["bash", "-lc", "cd app && ./run --config=suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", "python 'suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/my runner.py"], ["python3", "tools/my runner.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["env", "RUNNER=tools/suite.py", "make", "e2e"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["sh", "-c", "RUNNER=./tools/suite.py make e2e"]))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
                   '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')

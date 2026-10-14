@@ -783,9 +783,9 @@ def mutates_test(file, classname, paths, command=()):
     nothing about the feature."""
     if any(is_test_path(path) for path in paths):
         return True
-    # A runner file may also be an option's value (--config=suite.py), or a word of a shell string
-    # (sh -c 'python suite.py').
-    values = (word.partition("=")[2] if word.startswith("-") else word for word in command_words(command))
+    # A runner file may also be the value of an option or assignment (--config=suite.py,
+    # RUNNER=tools/suite.py), or a word of a shell string (sh -c 'python suite.py').
+    values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
     named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
     # Paths are relative to the repository; a command may name its script relative to its cwd or
     # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
