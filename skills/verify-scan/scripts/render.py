@@ -62,7 +62,8 @@ TEXT = {
            "tally": "{verdict} {count} 件 / 全 {total} 件",
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
            "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
-           "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ"},
+           "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ",
+           "counter": "反証用の変更あり"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "runs": "Runs", "level": "Level",
@@ -81,7 +82,7 @@ TEXT = {
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
-           "cwd": "Working directory", "note": "Note"},
+           "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose"},
 }
 
 CSS = """
@@ -124,7 +125,7 @@ background:#000}figcaption{font-size:.78rem;color:var(--muted);overflow-wrap:any
 .strip{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}.thumb{width:72px}
 .player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:4px}
-td:first-child a,.chip,code{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
+td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.card p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:4px 0}summary{cursor:pointer}
 .lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.88);
@@ -331,7 +332,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr><td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
-                     f'<td>{esc(art["kind"])}</td>'
+                     f'<td class="nw">{esc(art["kind"])}</td>'
                      f'<td>{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
                      f'<td>{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
                      f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
@@ -361,9 +362,11 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
             overlays += f'<br><span class="note">{link(arts.get(run["mutation"]), "mutation.diff")}</span>'
         if run.get("dirty_reason"):
             overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
-        parts.append(f'<tr id="{esc(run["id"])}"><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
-                     f'<td>{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
-                     + (f' ({esc(t["dirty"])})' if run.get("dirty") else "") + overlays + "</td>"
+        # A base or mutant run is a counterexample: changed on purpose, so "dirty" is expected there.
+        state = (t["counter"] if run["label"] != "head" else t["dirty"]) if run.get("dirty") else ""
+        parts.append(f'<tr id="{esc(run["id"])}"><td class="nw">{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
+                     f'<td class="nw">{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
+                     + (f' ({esc(state)})' if state else "") + overlays + "</td>"
                      f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
                      f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")

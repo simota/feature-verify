@@ -131,7 +131,7 @@ def validate_junit(junit):
         object_value(case, "junit case")
         text(case.get("name"), "junit case.name")
         text(case.get("classname", ""), "junit case.classname", empty=True)
-        for key in ("file", "project"):
+        for key in ("file", "project", "message"):
             if key in case:
                 text(case[key], f"junit case.{key}")
         require(isinstance(case.get("status"), str) and case["status"] in counts, "junit case: invalid status")

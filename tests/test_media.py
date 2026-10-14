@@ -158,6 +158,21 @@ class Keyframes(unittest.TestCase):
         frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
         self.assertEqual([(f["at_s"], f["at_s_estimated"]) for f in frames], [(0, True), (2, True)])
 
+    def test_scene_threshold_that_lets_almost_nothing_through_warns(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+
+        def one_frame(command, **kwargs):
+            (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
+            return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=one_frame):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", "0.3", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        self.assertIn("only 1 frame(s) passed --scene 0.3", text)
+
     def test_video_changed_during_extraction_is_refused(self):
         source = self.scratch / "clip.webm"
         source.write_bytes(b"video")

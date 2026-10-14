@@ -36,7 +36,7 @@ S=skills/verify-scan/scripts
 python3 $S/record.py init out --feature "cart total" --repo ../app --head HEAD --base main
 python3 $S/run_capture.py out --level unit --label head --junit .pytest-out/junit.xml -- pytest --junitxml=.pytest-out/junit.xml  # a path ../app ignores
 # e2e: see skills/verify-scan/reference/e2e.md (overlay config, --reporter=junit, --retries=0, ignored paths)
-python3 $S/keyframes.py out ART-012 --scene 0.3   # or --every 0.5; adds a contact sheet
+python3 $S/keyframes.py out ART-012 --scene 0.02  # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input

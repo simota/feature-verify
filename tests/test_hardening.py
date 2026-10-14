@@ -400,6 +400,18 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
                       '<td><code>chromium::cart.spec.ts::total</code></td>', page)
 
+    def test_counterexample_reason_and_case_lookup_messages(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                     "<failure message=\"AttributeError: 'Cart' has no attribute 'apply_code'\"/></testcase></testsuite>")
+        note = self.result()["levels"]["unit"][1]
+        self.assertIn("failed in RUN-002 (AttributeError: 'Cart' has no attribute 'apply_code')", note)
+        self.data["criteria"][0]["checks"][0]["test"] = "cart::nope"
+        self.assertIn("is not in RUN-001's results", self.result()["levels"]["unit"][1])
+        run = self.add_run(xml="<testsuite><testcase classname='a' name='total'/><testcase classname='b' name='total'/></testsuite>")
+        self.data["criteria"][0]["checks"] = [{"run": run["id"], "test": "total", "level": "unit"}]
+        self.assertIn("matches 2 cases", self.result()["levels"]["unit"][1])
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -855,6 +867,21 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
         self.assertEqual(code, 1, text)
         self.assertIn("same bytes are committed", text)
+
+    def test_capture_output_names_artifacts_missing_junit_and_unusable_head_runs(self):
+        code, text = self.run_suite("unit", "head")
+        self.assertIn("  ART-003 screenshot ", text)
+        (self.repo / "out/junit.xml").unlink()
+        code, text = self.capture_command("pass")                 # writes no JUnit
+        self.assertEqual(code, 0, text)
+        self.assertIn("was not created by this run", self.saved()["runs"][-1]["junit_problem"])
+        self.assertIn("UNUSABLE (", text)
+        self.assertIn("no unit check can be ok in this output directory", text)
+
+    def test_dirty_reason_counts_every_tracked_change(self):
+        (self.repo / "status.txt").write_text("edited\n")
+        (self.repo / "suite.py").write_text("# edited\n")
+        self.assertIn("(+1 more)", vrecord.dirty_reason(self.repo))
 
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")

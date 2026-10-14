@@ -51,8 +51,10 @@ file. Rules `run_capture.py` enforces:
   so the exemption covers what the run actually reads
 - recorded with its hash and copied into the evidence
 
-Create it just before the e2e runs and delete it after them: while it exists,
-every other run (the unit suite) sees an untracked file and is dirty.
+Create it just before the e2e runs and delete it after the last run that uses
+it — the base or mutant run in FALSIFY copies it too (or copy it back from the
+run's `overlay_artifact`). While it exists, every other run (the unit suite)
+sees an untracked file and is dirty, so run the unit suite first.
 
 ```ts
 // playwright.verify.config.ts — untracked, created before the e2e runs, removed after
@@ -69,9 +71,12 @@ export default defineConfig(base, {
 assertions. Playwright records video at a reduced size unless `size` is set;
 the setting above keeps keyframes at the viewport's size.
 
-With several projects (`chromium`, `firefox`, …), each case appears once per
-project; cite it with the project first (`chromium::cart.spec.ts::total`), or
-run one project with `--project`.
+A check cites one head run; the gate finds the other head runs of the same
+test itself and requires every one to pass. Cite a case as
+`<classname>::<name>` as the JUnit file names it (Playwright's classname is the
+spec file). With several projects (`chromium`, `firefox`, …), each case
+appears once per project; then, and only then, cite it with the project first
+(`chromium::cart.spec.ts::total`), or run one project with `--project`.
 
 For Cypress, `--config video=true` needs no file change, but a JUnit reporter
 does unless the repository already has one installed (`mocha-junit-reporter`):

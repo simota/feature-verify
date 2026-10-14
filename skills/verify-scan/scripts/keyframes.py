@@ -10,9 +10,11 @@ artifact with `derived_from` pointing at the video, so a `video` observation
 cites frames whose origin is checkable.
 
 - `--every SECONDS` (default 1): one frame per interval
-- `--scene THRESHOLD` (0 < THRESHOLD < 1, e.g. 0.3): the first frame, then a
-  frame wherever the picture changes by more than THRESHOLD, so a short
-  toast or a page transition is not skipped between two interval samples
+- `--scene THRESHOLD` (0 < THRESHOLD < 1): the first frame, then a frame
+  wherever the picture changes by more than THRESHOLD, so a short toast or a
+  page transition is not skipped between two interval samples. UI changes
+  score about 0.01-0.05 (full-screen cuts near 1); start at 0.02. Fewer than
+  three frames prints a warning
 
 Each frame records `at_s`, its presentation time read from ffmpeg (not
 inferred from its index), its `width`/`height`, and `video_duration_s`. When
@@ -102,7 +104,11 @@ def extract(binary, source, scratch, args):
 
 
 def coverage_warning(frames, duration, args):
-    """Frames that stop well before the end of the video, because --max was reached."""
+    """Frames that stop well before the end of the video, or a scene threshold that let almost
+    nothing through (UI changes score far below full-screen cuts)."""
+    if args.scene is not None and len(frames) < 3:
+        return (f"warning: only {len(frames)} frame(s) passed --scene {args.scene:g}; a page change, toast or "
+                "spinner scores about 0.01-0.05, so lower it (e.g. --scene 0.02) or use --every 0.25")
     last = frames[-1][1]
     step = args.every if args.scene is None else 0.5
     if duration is None or last is None or len(frames) < args.max or last + step >= duration:

@@ -198,7 +198,8 @@ def dirty_reason(repo, allow=()):
     counts too, unless it is skip-worktree in a sparse checkout."""
     changed = git(repo, "status", "--porcelain", "--untracked-files=no")
     if changed:
-        return f"tracked change: {changed.splitlines()[0].strip()}"
+        lines = [line.strip() for line in changed.splitlines()]
+        return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
     attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
     attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
@@ -550,7 +551,12 @@ def _check_status(check, record, runs, invalid):
         return "weak", invalid[run["id"]]
     case = find_case(run, check["test"])
     if case is None:
-        return "missing", f"{check['test']} is not uniquely identified in {run['id']}'s results"
+        found = [c for c in run["junit"]["cases"] if case_matches(check["test"], c)] if "junit" in run else []
+        if found:
+            projects = sorted({c["project"] for c in found if c.get("project")})
+            hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
+            return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
+        return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
     if case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
     if case["status"] != "passed":
@@ -585,11 +591,12 @@ def _check_status(check, record, runs, invalid):
                    if r.get("level") == check["level"] and r["id"] not in invalid
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")))]
-        red = [r["id"] for r in counter for cases in [same_test(r)]
+        red = [r["id"] + (f" ({cases[0]['message']})" if cases[0].get("message") else "")
+               for r in counter for cases in [same_test(r)]
                if len(cases) == 1 and cases[0]["status"] in FAILING]
         if not red:
             return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
-        return "ok", f"passed at head, failed in {', '.join(red)}"
+        return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 

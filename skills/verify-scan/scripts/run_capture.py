@@ -59,14 +59,13 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, dirty_reason, git, git_commit, git_tree_digest, load, locked,
+    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
     next_id, register_artifact, registering, save, sha256_file, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
-MEDIA = MEDIA_SUFFIXES
 
 
 def file_state(path):
@@ -90,7 +89,7 @@ def media_files(directory):
         directories[:] = sorted(d for d in directories if not (Path(parent) / d).is_symlink())
         for name in sorted(files):
             path = Path(parent) / name
-            if path.suffix.lower() in MEDIA and file_state(path) is not None:
+            if path.suffix.lower() in MEDIA_SUFFIXES and file_state(path) is not None:
                 yield path
 
 
@@ -231,8 +230,10 @@ def capture_in_checkout(args, out, meta, cwd):
         if junit:
             try:
                 state = file_state(junit)
-                if state is None or state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
-                    raise RecordError(f"{junit} was not written by this run (unchanged, stale or non-regular)")
+                if state is None:
+                    raise RecordError(f"{junit} was not created by this run (missing or not a regular file)")
+                if state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    raise RecordError(f"{junit} was not written by this run (unchanged or stale)")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
             except (RecordError, OSError) as exc:
@@ -284,17 +285,18 @@ def capture_in_checkout(args, out, meta, cwd):
                 collected = []
                 for path, frozen in media:
                     try:
-                        collected.append(register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
-                                                           run=run_id, commit=commit, origin=str(path))["id"])
+                        collected.append(register_artifact(out, record, frozen, MEDIA_SUFFIXES[path.suffix.lower()],
+                                                           run=run_id, commit=commit, origin=str(path)))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
                         capture_problems.append(str(exc))
                 if capture_problems:
                     run["capture_problems"] = capture_problems
-                run["artifacts"] = collected
+                run["artifacts"] = [entry["id"] for entry in collected]
                 record["runs"].append(run)
                 save(out, record)
     summary = run.get("junit")
+    unusable = run_problem(run, {}) if args.label == "head" else None
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
@@ -302,6 +304,12 @@ def capture_in_checkout(args, out, meta, cwd):
           + f" artifacts={len(collected)}"
           + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
              if run.get("dirty") and args.label == "head" else ""))
+    for entry in collected:
+        print(f"  {entry['id']} {entry['kind']} {entry.get('origin', '')}")
+    if unusable:
+        # Every clean head run of a level counts against that level's checks (record-schema.md).
+        print(f"UNUSABLE ({unusable}): no {args.level} check can be ok in this output directory; fix the "
+              "cause and start over in a new one (record-schema.md, Resolving violations)")
 
 
 def main(argv=None):
@@ -322,7 +330,7 @@ def main(argv=None):
     try:
         capture(args)
     except RecordError as exc:
-        print(f"refused: {exc}", file=sys.stderr)
+        print(f"{'unreadable' if exc.code == 2 else 'refused'}: {exc}", file=sys.stderr)
         return exc.code
     except OSError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)

@@ -4,6 +4,9 @@ import xml.etree.ElementTree as ET
 from vrecord import RecordError
 
 
+FAILURE_TAGS = ("failure", "error", "rerunFailure", "rerunError", "flakyFailure", "flakyError")
+
+
 def local_name(tag):
     return tag.rsplit("}", 1)[-1]
 
@@ -26,6 +29,13 @@ def parse_junit(path):
                   else "flaky" if tags & {"flakyFailure", "flakyError"}
                   else "skipped" if "skipped" in tags else "passed")
         entry = {"name": case.get("name"), "classname": case.get("classname", ""), "status": status}
+        if status != "passed" and status != "skipped":
+            # Why it failed, so a reader can tell an assertion from a missing symbol or a crash.
+            detail = next((child for child in case if local_name(child.tag) in FAILURE_TAGS), None)
+            message = (detail.get("message") or detail.get("type") or (detail.text or "")) if detail is not None else ""
+            message = " ".join(message.split())[:200]
+            if message:
+                entry["message"] = message
         if case.get("file"):
             entry["file"] = case.get("file")
         entry["_suite"] = suite.get("hostname", "") if suite is not None else ""
