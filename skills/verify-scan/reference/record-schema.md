@@ -31,7 +31,7 @@ Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 | Status | Meaning |
 |---|---|
 | `ok` | Evidence present, fresh, intact, passing (and proven, when `proof`) |
-| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact, a timed-out run, an exit code that disagrees with its JUnit, or another head run of that level that failed without readable JUnit |
+| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact, a timed-out run, an exit code that disagrees with its JUnit, an ambiguous test name, or another head run of that level whose results cannot be read (no or unreadable JUnit, timed out, tampered) |
 | `failed` | A cited test failed or errored at head, failed in another head run (flaky), or an observation does not match |
 | `missing` | Nothing cited, an unknown run or artifact, or the test is not in the run's results |
 
@@ -52,7 +52,19 @@ Visual/video evidence from a run requires a valid clean head run; keyframes also
 require an intact, pinned source video. Manual captures are explicitly marked
 `manual`, not inferred solely from their commit field.
 
-`expected` text cannot be removed or replaced after the first merge. An
+`expected` text cannot be removed or replaced after the first merge; nor can
+`statement` or `source`, and `levels` can only grow. A cited check or
+observation whose evidence shows a failure cannot be dropped or edited by a
+later fragment — declare `Failed` instead. A case that is skipped in another
+head run makes the check `weak`; only a failure or error there makes it
+`failed`. A `mutant` run counts as a counterexample only when its checkout was
+changed (`dirty`).
+
+Dirty ignores local git settings: only the repository's `.gitignore` files hide
+an untracked file (`.git/info/exclude` and `core.excludesFile` do not), and an
+index entry marked assume-unchanged, or skip-worktree while present, is dirty.
+
+ An
 observation must repeat text from an earlier merge call, even if several
 fragments are supplied together. Start a new output directory to correct a
 planned expectation rather than rewriting the evidence contract.
@@ -60,6 +72,12 @@ planned expectation rather than rewriting the evidence contract.
 Capture may add `checkout_problem`, `capture_problems`, and `overlay_sha256` to
 a run, and `origin` to an artifact. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
+A case's absolute `file` attribute is compared relative to its run's `cwd`, so
+the same test in the head checkout and a base worktree is one identity.
+`record.py init` refuses an output directory inside the repository and a
+`--base` that resolves to the head commit. A capture whose record write fails
+removes the evidence files it copied. The dashboard's run table states why a
+run does not count.
 The record and dashboard use one shared lock and atomic writes. The internal
 `.verification.lock` is the only implicitly allowed hidden output.
 

@@ -25,7 +25,8 @@ next to the repository's own config (same directory, so relative paths such as
 `testDir` resolve the same way). It adds no assertion and changes no tracked
 file; name it with `--overlay` on every run so it is recorded and does not make
 the run dirty (any other untracked, unignored file does), and delete it after
-the runs:
+the runs. `run_capture.py` accepts only a runner-config name (`*.config.ts`,
+`*.config.json`, …) as an overlay, never a test or source file:
 
 ```ts
 // playwright.verify.config.ts — untracked, removed after the runs

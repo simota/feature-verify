@@ -4,9 +4,10 @@
     python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT]
     python3 record.py merge OUT FRAGMENT [FRAGMENT ...]
 
-`init` creates OUT (which must be absent or empty) and its verification.json,
-pinning `meta.head` (and `meta.base` when given) to full commit SHAs resolved
-in REPO. Pins come only from `init`; no fragment can change them.
+`init` creates OUT (which must be absent or empty, and outside REPO's work
+tree) and its verification.json, pinning `meta.head` (and `meta.base` when
+given; it must be a different commit) to full commit SHAs resolved in REPO.
+Pins come only from `init`; no fragment can change them.
 
 A fragment is a JSON file written with the host's file-write tool (never a
 shell heredoc or a generated script). It may hold:
@@ -16,8 +17,11 @@ shell heredoc or a generated script). It may hold:
   recorded list whole, so send the full list. `expected` ({"visual": text,
   "video": text}) states what each image must show; it must be recorded in an
   earlier merge than any observation of that level, each observation's
-  `expected` must repeat it verbatim, and it cannot change after it is first recorded
-- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`
+  `expected` must repeat it verbatim, and it cannot change after it is first recorded.
+  Likewise `statement` and `source` cannot change and `levels` cannot shrink once
+  recorded, and a cited check or observation whose evidence shows a failure
+  cannot be removed or edited
+- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`, `created`
 - `limitations`, `decisions`, `next_steps`: appended without duplicates
 
 `runs` and `artifacts` are written only by run_capture.py, artifact_capture.py
@@ -27,13 +31,12 @@ most five new criteria, so a refused write loses at most that batch.
 Exit codes: 0 written, 1 fragment refused (reason on stderr), 2 unreadable input.
 """
 import argparse
-import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, RecordError, git_commit, json_constant, json_object, load, locked, save, utc_now,
+    LOCK, RecordError, failed_evidence, git, git_commit, load, locked, parse_json, save, utc_now,
 )
 
 from validation import (  # noqa: E402
@@ -49,6 +52,11 @@ def init(args):
     if out.exists() and any(out.iterdir()):
         raise RecordError(f"{out} is not empty; every run starts in a new, empty output directory")
     repo = Path(args.repo).resolve()
+    top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
+    target = out.resolve()
+    if target == top or top in target.parents:
+        # Evidence inside the checkout would make runs dirty and lets the tests under review touch it.
+        raise RecordError(f"{out} is inside the repository under test ({top}); use a directory outside it")
     meta = {
         "feature": args.feature,
         "repo": str(repo),
@@ -59,6 +67,9 @@ def init(args):
     }
     if args.base:
         meta["base"] = git_commit(repo, args.base)
+        if meta["base"] == meta["head"]:
+            raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
+                              "(omit --base and use a mutant run instead)")
     out.mkdir(parents=True, exist_ok=True)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}
@@ -90,6 +101,25 @@ def check_expected_first(c, prior, earlier):
             raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{obs['level']}] verbatim")
 
 
+def check_scope_kept(c, prior, failed):
+    """What a criterion requires cannot be narrowed once recorded, and evidence of a failure
+    cannot be dropped or rewritten: either would turn a computed Failed or Partial into Verified."""
+    if not prior:
+        return
+    for key in ("statement", "source"):
+        if key in prior and key in c and c[key] != prior[key]:
+            raise RecordError(f"{c['id']}: {key} is recorded and cannot change; "
+                              "correct a criterion in a new output directory")
+    dropped = set(prior.get("levels", [])) - set(c.get("levels", prior.get("levels", [])))
+    if dropped:
+        raise RecordError(f"{c['id']}: levels {sorted(dropped)} are recorded and cannot be removed")
+    for item in failed:
+        section = "checks" if "run" in item else "observations"
+        if section in c and item not in c[section]:
+            cited = item.get("test") or item.get("artifact")
+            raise RecordError(f"{c['id']}: {cited} shows a failure and stays cited; declare Failed instead")
+
+
 def merge(args):
     out = Path(args.out)
     with locked(out):
@@ -100,10 +130,10 @@ def merge(args):
 def merge_locked(out, fragments):
     record = load(out)
     earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
+    failed = failed_evidence(out, record)
     for path in fragments:
         try:
-            fragment = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=json_object,
-                                  parse_constant=json_constant)
+            fragment = parse_json(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError) as exc:
             raise RecordError(f"{path}: unreadable fragment ({exc})", code=2)
         if not isinstance(fragment, dict):
@@ -133,6 +163,7 @@ def merge_locked(out, fragments):
         for c in fragment.get("criteria", []):
             check_criterion(c)
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
+            check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []))
             candidate = {**known.get(c["id"], {}), **c}
             validate_criterion(candidate)
             if c["id"] in known:

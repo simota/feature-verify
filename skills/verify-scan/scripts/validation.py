@@ -163,6 +163,9 @@ def validate_record(record):
         require(run.get("level") in AUTOMATED_LEVELS and run.get("label") in RUN_LABELS,
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
+        text(run.get("cwd"), f"{run['id']}.cwd")
+        list_value(run.get("command"), f"{run['id']}.command")
+        require(all(isinstance(arg, str) for arg in run["command"]), f"{run['id']}.command: expected strings")
         require(type(run.get("dirty")) is bool and type(run.get("timed_out")) is bool,
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
@@ -181,6 +184,12 @@ def validate_record(record):
             validate_junit(run["junit"])
         if "artifacts" in run:
             string_list(run["artifacts"], f"{run['id']}.artifacts")
+        if "overlay" in run:
+            string_list(run["overlay"], f"{run['id']}.overlay")
+        if "overlay_sha256" in run:
+            object_value(run["overlay_sha256"], f"{run['id']}.overlay_sha256")
+            for value in run["overlay_sha256"].values():
+                text(value, f"{run['id']}.overlay_sha256")
     paths = set()
     for artifact in record["artifacts"]:
         require(artifact.get("kind") in ARTIFACT_KINDS, f"{artifact['id']}: invalid artifact kind")
