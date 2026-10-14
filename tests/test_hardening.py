@@ -349,6 +349,15 @@ class EvidenceGate(unittest.TestCase):
         self.data["criteria"][0]["checks"][0]["test"] = "cart::other"
         self.assertEqual(self.result()["computed"], "Verified")
 
+    def test_fail_on_flake_build_is_a_consistent_run(self):
+        flaky = "<testsuite><testcase classname='cart' name='total'><flakyFailure/></testcase></testsuite>"
+        run = self.add_run(xml=flaky, exit_code=1)              # failOnFlakeCount fails the build
+        self.assertNotIn(run["id"], vrecord.run_evidence_problems(self.out, self.data, {}))
+        self.criterion(run)
+        self.assertEqual(self.result()["computed"], "Failed")
+        clean = self.add_run(xml="<testsuite><testcase classname='cart' name='x'/></testsuite>", exit_code=1)
+        self.assertIn("disagrees", vrecord.run_evidence_problems(self.out, self.data, {})[clean["id"]])
+
     def test_playwright_projects_are_told_apart_by_their_suite(self):
         xml = ("<testsuites>" + "".join(
             f"<testsuite name='cart.spec.ts' hostname='{project}'><testcase classname='cart.spec.ts' name='total'"

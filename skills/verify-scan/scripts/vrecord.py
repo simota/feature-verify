@@ -461,7 +461,10 @@ def run_problem(run, broken):
     junit = run["junit"]
     if junit["tests"] == 0:
         return f"{run['id']} has no test cases"
-    if (run["exit_code"] == 0) != (junit["failures"] + junit["errors"] == 0):
+    # Flaky cases pass in the end, so the build may exit 0 with them, or fail on them alone
+    # (Surefire's failOnFlakeCount); failures and errors always fail it.
+    failing = junit["failures"] + junit["errors"]
+    if (run["exit_code"] == 0 and failing) or (run["exit_code"] != 0 and not failing and not junit.get("flaky")):
         return f"{run['id']} exit code {run['exit_code']} disagrees with its JUnit"
     return None
 
