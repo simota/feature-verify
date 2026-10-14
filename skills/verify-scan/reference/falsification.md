@@ -45,7 +45,8 @@ refuses a mutant run at any other commit, and on a checkout with no change to
 tracked files: a failure there is a head failure, not proof; the diff is kept
 as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call — in the feature's code, never in the test (a
-mutation that changes a test file is not counted). One mutation per run,
+mutation that changes test code, a test helper or the runner's configuration
+is not counted). One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`, then remove the worktree. Never leave a mutation in the
 requester's tree.

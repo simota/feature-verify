@@ -54,10 +54,10 @@ passed). A flaky case at head fails its check; it never counts as a
 counterexample. When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
-keeps its suite's hostname as `suite` instead, and e2e checks compare it, so a
-run of one project is still told from a run of another (unit checks ignore it,
-and so does any check when it equals the run's `host`, the machine it ran on:
-pytest and vitest write the machine's name there): a failing chromium-only rerun fails a check citing
+keeps its suite's hostname as `suite` instead. An e2e check reads a `suite` as
+the project only when some e2e run in the record reports a project of that name
+(pytest and vitest write the machine's name there, which a container changes
+from run to run), so a run of one project is still told from a run of another: a failing chromium-only rerun fails a check citing
 the chromium case, and a firefox-only base run is no counterexample for it.
 
 Every reader validates record shape, field types, enum values, unique IDs and
@@ -83,9 +83,12 @@ head run makes the check `weak`; only a failure or error there makes it
 `failed`. A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
-changes no test file (`test_*.py`, `*_test.go`, `*.spec.ts`, `CartTest.java`, …)
+changes no test code — nothing under a test directory (`tests/`, `spec/`,
+`__tests__/`, `e2e/`, `fixtures/`, …), no test, spec or helper file
+(`test_*.py`, `*_test.go`, `*_spec.rb`, `*.spec.ts`, `CartTest.java`,
+`conftest.py`), no runner configuration (`playwright.config.ts`, `pytest.ini`) —
 and not the file the cited test is defined in (its `file`, or what its classname
-names): a test broken by editing a test shows nothing.
+names): a test broken by editing test code shows nothing.
 
 Dirty ignores local git settings: only the repository's `.gitignore` files hide
 an untracked file (`.git/info/exclude` and `core.excludesFile` do not), apart
@@ -105,7 +108,7 @@ hashes still cannot prove the workspace was not prepared to deceive (README,
 *Evidence integrity and limits*).
 
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
-`overlay_sha256`, `overlay_artifact` (a copy of the overlay), `mutation` and `host` to a
+`overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header; keyframes carry `at_s` (and
 `at_s_estimated` when ffmpeg reported no time), and a contact sheet carries

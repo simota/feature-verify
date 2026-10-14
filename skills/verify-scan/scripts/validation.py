@@ -177,8 +177,6 @@ def validate_record(record):
         for key in ("log", "junit_artifact", "overlay_artifact", "mutation"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
-        if "host" in run:
-            require(isinstance(run["host"], str), f"{run['id']}.host: expected a string")
         for key in ("junit_problem", "checkout_problem", "dirty_reason"):
             if key in run:
                 text(run[key], f"{run['id']}.{key}")

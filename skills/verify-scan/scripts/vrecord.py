@@ -626,7 +626,7 @@ def run_evidence_problems(out, record, broken):
     return problems
 
 
-def case_identity(case, root=None, host=None):
+def case_identity(case, root=None, projects=frozenset()):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
     so the same test in a head checkout and a base worktree is still the same case. The run's cwd
     is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
@@ -636,16 +636,22 @@ def case_identity(case, root=None, host=None):
             with contextlib.suppress(ValueError):
                 file = PurePosixPath(candidate).relative_to(root).as_posix()
                 break
-    # A suite's hostname names the Playwright project; pytest and vitest write the machine's name
-    # there, which a container may change from run to run. HOST is the run's machine (None: ignore
-    # suites), and a suite equal to it names no project.
-    suite = case.get("suite", "") if host is not None and case.get("suite") != host else ""
-    project = case.get("project") or suite
+    # A suite's hostname is a Playwright project only when it is one of PROJECTS, the names some run
+    # reports as projects; pytest and vitest write the machine's name there, which a container or a
+    # remote worker may change from run to run.
+    suite = case.get("suite", "")
+    project = case.get("project") or (suite if suite in projects else "")
     return project, case.get("classname", ""), case["name"], file
 
 
-def same_case(left, right, left_root=None, right_root=None, left_host=None, right_host=None):
-    return case_identity(left, left_root, left_host) == case_identity(right, right_root, right_host)
+def same_case(left, right, left_root=None, right_root=None, projects=frozenset()):
+    return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
+
+
+def known_projects(runs, level):
+    """Playwright projects some run of LEVEL reports: a case repeated once per project in one run."""
+    return frozenset(case["project"] for run in runs.values() if run.get("level") == level
+                     for case in (run.get("junit") or {}).get("cases", []) if case.get("project"))
 
 
 def mutated_files(out, record, invalid):
@@ -671,15 +677,24 @@ def mutated_files(out, record, invalid):
     return result
 
 
-# File names test runners collect: test_cart.py, cart_test.go, cart.spec.ts, CartTest.java, ...
-TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test)\.[cm]?[jt]sx?"
-                       r"|[^/]*(?:Test|Tests|Spec)\.(?:java|kt|scala|cs|swift))$")
+# Test code by the conventions of common runners: a test directory, a test or spec file, a test
+# helper or a runner's configuration. A mutation is meant to break the feature, never these.
+TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
+             "testdata", "cypress", "playwright"}
+TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
+                       r"|.*(?:Test|Tests|Spec|IT)\.[^.]+|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
+                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*)$")
+
+
+def is_test_path(path):
+    parts = PurePosixPath(path).parts
+    return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
 
 def mutates_test(file, classname, paths):
     """True when a mutation diff changes a test file or the file the case is defined in: a test
     broken by editing a test shows nothing about the feature."""
-    if any(TEST_FILE.search(path) for path in paths):
+    if any(is_test_path(path) for path in paths):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -717,11 +732,10 @@ def _check_status(check, record, runs, invalid, mutated=None):
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
-        # Unit checks never use suites, nor does a pair where either run predates hosts (no `host`).
-        hosts = ((run["host"], other["host"]) if check["level"] == "e2e" and "host" in run and "host" in other
-                 else (None, None))
         return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run.get("cwd"), other.get("cwd"), *hosts)]
+                if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
+
+    projects = known_projects(runs, check["level"]) if check["level"] == "e2e" else frozenset()
 
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]

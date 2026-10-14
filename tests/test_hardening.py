@@ -40,7 +40,7 @@ class EvidenceGate(unittest.TestCase):
         run = {"id": rid, "level": level, "label": label, "commit": commit,
                "dirty": False, "exit_code": int(failed), "timed_out": False,
                "started": vrecord.utc_now(), "duration_s": 0.1,
-               "cwd": str(self.out), "command": ["fixture"], "artifacts": [], "host": "buildbox"}
+               "cwd": str(self.out), "command": ["fixture"], "artifacts": []}
         log = self.out / "fixture.log"
         log.write_text("fixture output\n")
         source = self.out / "fixture.xml"
@@ -585,23 +585,26 @@ class EvidenceGate(unittest.TestCase):
         def xml(host, failed=False):
             return (f"<testsuite hostname='{host}'><testcase classname='e2e.test_cart' name='total'>"
                     + ("<failure/>" if failed else "") + "</testcase></testsuite>")
-        head = self.add_run(level="e2e", xml=xml("c01"), host="c01")
+        head = self.add_run(level="e2e", xml=xml("c01"))
         self.criterion(head, proof=True)["checks"][0]["test"] = "e2e.test_cart::total"
-        self.add_run(level="e2e", xml=xml("c02"), host="c02")
-        self.add_run(level="e2e", label="base", failed=True, xml=xml("c03", True), host="c03")
+        self.add_run(level="e2e", xml=xml("c02"))
+        self.add_run(level="e2e", label="base", failed=True, xml=xml("c03", True))
         self.assertEqual(self.result()["computed"], "Verified", self.result())
-        self.add_run(level="e2e", failed=True, xml=xml("c04", True), host="c04")
+        self.add_run(level="e2e", failed=True, xml=xml("c04", True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
-    def test_runs_recorded_before_hosts_still_match_new_ones(self):
-        xml = "<testsuite hostname='chromium'><testcase classname='cart.spec.ts' name='total'>{}</testcase></testsuite>"
-        head = self.add_run(level="e2e", xml=xml.format(""))
+    def test_hostnames_are_projects_only_where_a_run_reports_projects(self):
+        def xml(projects, failing=False):
+            return "<testsuites>" + "".join(
+                f"<testsuite hostname='{p}'><testcase classname='cart.spec.ts' name='total'>"
+                + ("<failure/>" if failing else "") + "</testcase></testsuite>" for p in projects) + "</testsuites>"
+        # Head runs of one project, cited without a prefix; a base run of both projects names them.
+        head = self.add_run(level="e2e", xml=xml(["chromium"]))
         self.criterion(head, proof=True)["checks"][0]["test"] = "cart.spec.ts::total"
-        second = self.add_run(level="e2e", xml=xml.format(""))
-        for run in (head, second):
-            del run["host"]                                  # captured before runs recorded their machine
-        self.add_run(level="e2e", label="base", failed=True, xml=xml.format("<failure/>"))
+        self.add_run(level="e2e", xml=xml(["chromium"]))
+        self.add_run(level="e2e", label="base", failed=True, xml=xml(["chromium", "firefox"], True))
         self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.assertIn("failed in RUN-003", self.result()["checks"][0][1])
 
     def test_a_mutation_of_any_test_is_recognised(self):
         cases = [("", "github.com/acme/shop/cart", ["cart/cart_test.go"], True),
@@ -612,8 +615,14 @@ class EvidenceGate(unittest.TestCase):
                  ("", "com.acme.cart.CartTest", ["src/test/kotlin/com/acme/cart/CartTest.kt"], True),
                  ("", "com.acme.cart.CartTest", ["src/main/kotlin/com/acme/cart.kt"], False),
                  ("", "cart.spec.ts", ["src/cart/spec.ts"], False),
-                 ("", "tests.test_cart", ["src/tests/cart.py"], False),
-                 ("", "cart", ["src/cart.py"], False)]
+                 ("", "tests.test_cart", ["src/tests/cart.py"], True),       # under a test directory
+                 ("", "cart", ["src/cart.py"], False),
+                 ("", "tests.test_cart", ["tests/conftest.py"], True),
+                 ("", "checkout", ["spec/checkout_spec.rb"], True),
+                 ("", "CartTest", ["tests/cart_test.cc"], True),
+                 ("", "cart", ["src/testing/helpers.py"], True),
+                 ("", "cart.spec.ts", ["playwright.config.ts"], True),
+                 ("", "cart", ["src/contest.py", "src/latest.py"], False)]
         for file, classname, paths, expected in cases:
             with self.subTest(classname=classname, paths=paths):
                 self.assertEqual(vrecord.mutates_test(file, classname, paths), expected)

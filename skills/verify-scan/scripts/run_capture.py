@@ -52,7 +52,6 @@ import re
 from pathlib import Path
 import shutil
 import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -332,9 +331,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 run_id = next_id("RUN", record["runs"])
                 run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
                        "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
-                       "timed_out": timed_out, "started": started, "duration_s": duration,
-                       # Tells a Playwright project in a suite's hostname from the machine's name.
-                       "host": socket.gethostname()}
+                       "timed_out": timed_out, "started": started, "duration_s": duration}
                 if dirty:
                     run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"
                 if overlay:
