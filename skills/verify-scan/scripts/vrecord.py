@@ -652,9 +652,10 @@ def same_case(left, right, left_root=None, right_root=None, projects=frozenset()
     return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
 
 
-def known_projects(runs, level):
-    """Playwright projects some run of LEVEL reports: a case repeated once per project in one run."""
-    return frozenset(case["project"] for run in runs.values() if run.get("level") == level
+def known_projects(runs, level, invalid=()):
+    """Playwright projects some usable run of LEVEL reports: a case repeated once per project in one
+    run. A run that does not count (timed out, tampered, ...) names nothing."""
+    return frozenset(case["project"] for run in runs.values() if run.get("level") == level and run["id"] not in invalid
                      for case in (run.get("junit") or {}).get("cases", []) if case.get("project"))
 
 
@@ -808,7 +809,7 @@ def _check_status(check, record, runs, invalid, mutated=None):
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
 
-    projects = known_projects(runs, check["level"]) if check["level"] == "e2e" else frozenset()
+    projects = known_projects(runs, check["level"], invalid) if check["level"] == "e2e" else frozenset()
     # A citation that names the cited case's suite as its project (chromium::...) makes it one, even
     # when every run held a single project.
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):

@@ -603,6 +603,18 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", failed=True, xml=xml("c04", True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
+    def test_a_run_that_does_not_count_names_no_projects(self):
+        def xml(hosts, failed=False):
+            return "<testsuites>" + "".join(
+                f"<testsuite hostname='{h}'><testcase classname='e2e.test_cart' name='total'>"
+                + ("<failure/>" if failed else "") + "</testcase></testsuite>" for h in hosts) + "</testsuites>"
+        head = self.add_run(level="e2e", xml=xml(["c01"]))
+        self.criterion(head)["checks"][0]["test"] = "e2e.test_cart::total"
+        self.add_run(level="e2e", xml=xml(["c01"]))
+        self.add_run(level="e2e", label="base", failed=True, xml=xml(["c01", "c02"], True), timed_out=True)
+        self.add_run(level="e2e", failed=True, xml=xml(["c02"], True))
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
+
     def test_a_cited_project_is_kept_when_every_run_holds_one(self):
         def xml(project, failing=False):
             return (f"<testsuite hostname='{project}'><testcase classname='cart.spec.ts' name='total'>"
