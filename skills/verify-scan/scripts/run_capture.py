@@ -209,9 +209,7 @@ def mutation_outside_feature(cwd, meta, mutation):
     only adds tests, no file is known to be the feature, so a mutant run proves nothing."""
     if "base" not in meta:
         return "no feature files: no base is pinned (use record.py init --base, or a base run)"
-    feature = {name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
-                                    meta["base"], meta["head"], "--").split("\0")
-               if name and not is_test_path(name)}
+    feature = {name for name in feature_files(cwd, meta["base"], meta["head"]) if not is_test_path(name)}
     if not feature:
         return ("no feature files: the pinned change modifies only tests; name the criterion in limitations "
                 "with why no test could be falsified")
@@ -220,10 +218,33 @@ def mutation_outside_feature(cwd, meta, mutation):
             return "a submodule's commit"
         if is_test_path(path):
             return f"{path} (test code)"
-        # A file inside a submodule the feature moved belongs to the feature.
-        if not any(path == name or path.startswith(name + "/") for name in feature):
+        if path not in feature:
             return f"{path} (not part of the feature)"
     return None
+
+
+def feature_files(cwd, base, head):
+    """The files the change base..head modifies. A submodule it moves stands for the files changed
+    between its two commits inside it (all of them when the change adds it); when those commits
+    are not available, for none, so no file inside counts as the feature."""
+    files = set()
+    for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
+                    base, head, "--").split("\0"):
+        if not name:
+            continue
+        commits = [entry.split()[2] if entry.startswith("160000 ") else None
+                   for entry in (git(cwd, "ls-tree", "-z", commit, "--", name).split("\0")[0] for commit in (base, head))]
+        if commits[1] is None:
+            files.add(name)
+            continue
+        inner = Path(git(cwd, "rev-parse", "--show-toplevel")) / name
+        try:
+            listing = (git(inner, "diff", "--name-only", "-z", "--no-renames", commits[0], commits[1], "--")
+                       if commits[0] else git(inner, "ls-tree", "-r", "--name-only", "-z", commits[1]))
+        except RecordError:
+            continue
+        files.update(f"{name}/{inner_name}" for inner_name in listing.split("\0") if inner_name)
+    return files
 
 
 def snapshot(source, destination):

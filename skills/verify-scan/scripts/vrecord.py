@@ -729,6 +729,9 @@ def diff_paths(diff):
                    for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
         if commits.get("-") != commits.get("+"):
             paths.add(OPAQUE_SUBMODULE_CHANGE)
+        if commits:
+            # A submodule's commit line names no file of its own; its files are diffed on their own.
+            continue
         for line in block.splitlines():
             if line.startswith(("--- ", "+++ ")):
                 side = diff_side(line[4:])

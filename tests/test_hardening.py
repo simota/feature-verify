@@ -1484,6 +1484,34 @@ class CaptureAndMerge(unittest.TestCase):
         diff = next(a for a in saved["artifacts"] if a["id"] == saved["runs"][-1]["mutation"])
         self.assertIn("+++ b/vendor/lib.py", (out / diff["path"]).read_text())
 
+    def test_inside_a_moved_submodule_only_the_files_it_changed_are_the_feature(self):
+        module = self.scratch / "lib"
+        module.mkdir()
+        fixtures.git(module, "init", "-q")
+        (module / "lib.py").write_text("x = 1\n")
+        (module / "harness.py").write_text("ok = True\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "v1")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor v1")
+        (module / "lib.py").write_text("x = 2\n")
+        fixtures.git(module, "commit", "-q", "-am", "v2")
+        fixtures.git(self.repo / "vendor", "-c", "protocol.file.allow=always", "pull", "-q", "origin", "HEAD")
+        fixtures.git(self.repo, "commit", "-q", "-am", "vendor v2")             # the feature: lib.py inside
+        out = self.tmp / "moved-submodule"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~1")
+        (self.repo / "vendor/harness.py").write_text("ok = False\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 1, text)
+        self.assertIn("vendor/harness.py (not part of the feature)", text)
+        fixtures.git(self.repo / "vendor", "checkout", "--", "harness.py")
+        (self.repo / "vendor/lib.py").write_text("x = 0\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 0, text)
+
     def test_a_mutation_must_stay_inside_the_feature(self):
         # The pinned change modified status.txt only; suite.py is the test runner the command names.
         (self.repo / "suite.py").write_text((self.repo / "suite.py").read_text() + "\nraise SystemExit(1)\n")
