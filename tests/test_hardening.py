@@ -749,6 +749,8 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(vrecord.runner_paths(["src/runner.py", "tools/runner.py"], ["python", "../runner.py"],
                                               "tools/sub"), ["tools/runner.py"])
         self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "../suite.py"], "."), [])
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "cd pkg/sub && python ../suite.py"], "."),
+                         ["pkg/suite.py"])
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/runner.py"], ["python", "../runner.py"], "tools/sub"))
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"

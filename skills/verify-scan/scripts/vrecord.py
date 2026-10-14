@@ -803,16 +803,21 @@ def runner_paths(paths, command, cwd_in_repo=None):
     $RUNNER, a script calling another) cannot be told from it; run_capture.py also confines a
     mutation to the files the pinned change modified. CWD_IN_REPO, the run's directory relative
     to the top of its repository, resolves a path that climbs out of it (../suite.py)."""
-    values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
+    words = list(command_words(command))
+    values = [part for word in words for part in (word, word.partition("=")[2])]
+    # A shell that changes directory first (sh -c 'cd pkg/sub && python ../suite.py') climbs from
+    # somewhere the record does not know.
+    moves = any(word in ("cd", "pushd") for word in words)
     named, exact = set(), set()
     for value in values:
         if not value or value.startswith("-"):
             continue
         norm = posixpath.normpath(value)
         if norm == ".." or norm.startswith("../"):
-            if cwd_in_repo is None:
-                # A record from before the run's directory was kept: compare what follows the
-                # climb by its tail (looser, so it can only refuse more).
+            if cwd_in_repo is None or moves:
+                # Where the climb starts is not known (a record from before the run's directory
+                # was kept, or a shell cd): compare what follows it by its tail, which is looser
+                # and so can only refuse more.
                 named.add(re.sub(r"^(?:\.\./)+", "", norm))
             else:
                 exact.add(posixpath.normpath(posixpath.join(cwd_in_repo, norm)))
