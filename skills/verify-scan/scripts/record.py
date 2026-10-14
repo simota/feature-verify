@@ -89,7 +89,10 @@ def check_criterion(c):
 def check_expected_first(c, prior, earlier):
     """Freeze PLAN text, including across deletion/replacement of observations."""
     current = (prior or {}).get("expected", {})
-    proposed = c.get("expected", current)
+    # Merged level by level: a fragment adds expectations, it never has to repeat earlier ones.
+    proposed = {**current, **c.get("expected", {})}
+    if "expected" in c:
+        c["expected"] = proposed
     for level, text in current.items():
         if proposed.get(level) != text:
             raise RecordError(f"{c['id']}: expected[{level}] is recorded and cannot change or be removed")

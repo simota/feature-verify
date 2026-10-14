@@ -46,7 +46,8 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
    position relative to its neighbours. `record.py` refuses an observation
    whose level has no `expected` recorded in an earlier merge, refuses an
    observation whose `expected` differs from it, and refuses changing it once
-   observed
+   merged. Fragments add levels one at a time; a later fragment never has to
+   repeat an earlier level's text
    ```json
    {"criteria": [{"id": "AC-001", "expected": {"visual": "Cart total shows ¥1,200 under the item list"}}]}
    ```

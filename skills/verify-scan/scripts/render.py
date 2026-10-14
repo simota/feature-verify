@@ -397,23 +397,26 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
 
 
 def verdict_reason(c, result):
-    """Why a criterion is not Verified: its rationale when declared out of scope, else the first gaps."""
+    """Why a criterion is not Verified: its rationale when declared out of scope or more cautious than
+    the evidence, else its evidence gaps."""
     if result["computed"] == "NotApplicable":
         return c.get("rationale", "")
+    if result["effective"] != result["computed"]:
+        return f"declared {result['effective']} (evidence: {result['computed']}); {c.get('rationale', '')}".rstrip("; ")
     return "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
 
 
 def summary_lines(record, evaluation):
     tally = {v: 0 for v in VERDICTS}
     for result in evaluation.values():
-        tally[result["computed"]] += 1
+        tally[result["effective"]] += 1
     lines = [" · ".join(f"{verdict} {count}" for verdict, count in tally.items() if count)
              or "no acceptance criteria"]
     for c in record["criteria"]:
         result = evaluation[c["id"]]
-        if result["computed"] == "Verified":
+        if result["effective"] == "Verified":
             continue
-        lines.append(f"{c['id']} {result['computed']}: {verdict_reason(c, result)}")
+        lines.append(f"{c['id']} {result['effective']}: {verdict_reason(c, result)}")
     return lines
 
 
@@ -429,7 +432,7 @@ def render_locked(out, lang):
     cited_arts, cited_tests = citations(record)
     tally = {v: 0 for v in VERDICTS}
     for result in evaluation.values():
-        tally[result["computed"]] += 1
+        tally[result["effective"]] += 1
     total = sum(tally.values())
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',

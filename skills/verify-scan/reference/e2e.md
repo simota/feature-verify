@@ -57,9 +57,12 @@ directory before any run.
 ## Run twice
 
 Two passing head runs are required for every e2e check; one failure in any
-head run makes the check flaky, and the criterion `Failed` until the flake is
-explained. Do not retry until green: retries hide flakiness, so every run has
-retries off and writes JUnit to the path given to `--junit`:
+clean head run makes the check flaky and the criterion `Failed` for good in
+this output directory — the record keeps every run. A failure caused by the
+environment (the app was not up yet, a port in use) is still recorded: fix the
+environment and start over in a new output directory, naming the discarded
+directory in `decisions`. Do not retry until green: retries hide flakiness, so
+every run has retries off and writes JUnit to the path given to `--junit`:
 
 ```sh
 python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0

@@ -36,6 +36,9 @@ MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screensh
                   ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
+# A head case that failed before passing on a rerun (Surefire's flakyFailure) is a failure of the
+# feature at head; it never counts as a counterexample, where the test must stay red.
+HEAD_FAILING = FAILING + ("flaky",)
 
 
 class RecordError(Exception):
@@ -373,7 +376,11 @@ def register_artifact(out, record, src, kind, **fields):
 
 def case_matches(test, case):
     name, cls = case.get("name", ""), case.get("classname", "")
-    return test in (name, f"{cls}::{name}", f"{cls}.{name}", f"{case.get('file', '')}::{name}")
+    selectors = (name, f"{cls}::{name}", f"{cls}.{name}", f"{case.get('file', '')}::{name}")
+    if case.get("project"):
+        # Playwright projects: `chromium::cart.spec.ts::total` (or any selector above, prefixed).
+        return test in tuple(f"{case['project']}::{selector}" for selector in selectors)
+    return test in selectors
 
 
 def find_case(run, test):
@@ -471,7 +478,7 @@ def case_identity(case, root=None):
     if root and PurePosixPath(file).is_absolute():
         with contextlib.suppress(ValueError):
             file = PurePosixPath(file).relative_to(root).as_posix()
-    return case.get("classname", ""), case["name"], file
+    return case.get("project", ""), case.get("classname", ""), case["name"], file
 
 
 def same_case(left, right, left_root=None, right_root=None):
@@ -493,7 +500,7 @@ def _check_status(check, record, runs, invalid):
     case = find_case(run, check["test"])
     if case is None:
         return "missing", f"{check['test']} is not uniquely identified in {run['id']}'s results"
-    if case["status"] in FAILING:
+    if case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
     if case["status"] != "passed":
         return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
@@ -507,7 +514,7 @@ def _check_status(check, record, runs, invalid):
     found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
     ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
     statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
-    flaky = [rid for rid, status in statuses if status in FAILING]
+    flaky = [rid for rid, status in statuses if status in HEAD_FAILING]
     if flaky:
         return "failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}"
     if ambiguous:
@@ -549,9 +556,6 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         source = arts.get(art.get("derived_from", ""))
         if art["kind"] != "keyframe" or not source or source["kind"] != "video":
             return "weak", f"{art['id']} is not a keyframe extracted from a captured video"
-        if art.get("sheet"):
-            # A downscaled overview; the review cites the single frames before, during and after.
-            return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
         if source["id"] in broken:
             return "weak", broken[source["id"]]
     origin = source if obs["level"] == "video" else art
@@ -567,6 +571,10 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         return "weak", f"{origin['id']} has no captured run or manual provenance"
     if not obs["matches"]:
         return "failed", f"{art['id']}: observed {obs['observed']!r}, expected {obs['expected']!r}"
+    if art.get("sheet"):
+        # A downscaled overview may show a mismatch, never a match: the review cites the single
+        # frames before, during and after.
+        return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
     return "ok", f"{art['id']} reviewed{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}"
 
 
@@ -580,6 +588,17 @@ def failed_evidence(out, record):
             + [o for o in c.get("observations", [])
                if _observation_status(o, record, arts, broken, runs, invalid)[0] == "failed"]
             for c in record["criteria"]}
+
+
+def effective_verdict(criterion, computed):
+    """The verdict the report counts: the computed one, or the declared one when it is more cautious
+    (an agent may hold back a verdict the evidence would allow, e.g. for a wrong-reason failure)."""
+    declared = criterion.get("verdict")
+    if computed in ("Failed", "NotApplicable") or declared is None:
+        return computed
+    if declared == "Failed" or (declared in RANK and RANK[declared] < RANK.get(computed, 0)):
+        return declared
+    return computed
 
 
 def evaluate(out, record):
@@ -623,5 +642,6 @@ def evaluate(out, record):
             computed = "Partial"
         else:
             computed = "Unverified"
-        result[c["id"]] = {"levels": levels, "computed": computed, "checks": checks, "observations": observations}
+        result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
+                           "checks": checks, "observations": observations}
     return result, broken

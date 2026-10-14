@@ -40,6 +40,18 @@ A level takes `failed` if any item failed. Otherwise **all cited items** must be
 verdict follows the table in `SKILL.md`. This deliberately replaces the former
 "any passing item" rule, which could hide missing checks or observations.
 
+The report counts each criterion's *effective* verdict: the computed one, or
+the declared one when it is more cautious (declared `Failed` always counts).
+A criterion whose effective verdict is not `Verified` is named in
+`limitations` or `decisions`, with the reason in its `rationale`.
+
+A JUnit case is `passed`, `failed`, `error`, `skipped` or `flaky` (Surefire's
+`flakyFailure`/`flakyError`: it failed, then passed on a rerun, so the build
+passed). A flaky case at head fails its check; it never counts as a
+counterexample. When a file repeats a case — Playwright writes it once per
+project — the case records `project` from its enclosing testsuite, and a check
+cites it as `chromium::cart.spec.ts::total`.
+
 Every reader validates record shape, field types, enum values, unique IDs and
 JUnit counts. Duplicate JSON keys and non-finite numbers are refused. A check
 must identify one case uniquely, including across repetitions. Parsed results
@@ -98,6 +110,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 |---|---|
 | declares X but the evidence supports Y | Gathering the missing evidence, or declaring Y with a rationale |
 | evidence shows a failure | Declaring `Failed`; fixing the feature is a separate request |
+| a head run failed because of the environment, not the feature | Fixing the environment and starting over in a new output directory; the failed run stays in this record |
 | no longer matches its captured SHA-256 | Capturing again; never re-hashing a changed file |
 | exit code disagrees with its JUnit | Pointing `--junit` at the file this command writes |
 | not rendered from the current verification.json | Running `render.py` after the last merge (JUDGE's `--no-render` skips this check) |

@@ -340,6 +340,43 @@ class EvidenceGate(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(vrecord.evidence_name(name), expected)
 
+    def test_surefire_flaky_rerun_is_a_head_failure_not_an_unusable_run(self):
+        run = self.add_run(xml="<testsuite><testcase classname='cart' name='total'><flakyFailure/></testcase>"
+                               "<testcase classname='cart' name='other'/></testsuite>")   # the build exited 0
+        self.assertNotIn(run["id"], vrecord.run_evidence_problems(self.out, self.data, {}))
+        self.criterion(run)
+        self.assertEqual(self.result()["computed"], "Failed")
+        self.data["criteria"][0]["checks"][0]["test"] = "cart::other"
+        self.assertEqual(self.result()["computed"], "Verified")
+
+    def test_playwright_projects_are_told_apart_by_their_suite(self):
+        xml = ("<testsuites>" + "".join(
+            f"<testsuite name='cart.spec.ts' hostname='{project}'><testcase classname='cart.spec.ts' name='total'"
+            + ("><failure/></testcase>" if project == "firefox" else "/>") + "</testsuite>"
+            for project in ("chromium", "firefox")) + "</testsuites>")
+        run = self.add_run(level="e2e", failed=True, xml=xml)
+        self.add_run(level="e2e", failed=True, xml=xml)
+        criterion = self.criterion(run)
+        criterion["checks"][0]["test"] = "cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "missing")
+        criterion["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "ok", self.result())
+        criterion["checks"][0]["test"] = "firefox::cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "failed")
+
+    def test_pytest_hostname_is_not_recorded_for_unique_cases(self):
+        run = self.add_run(xml="<testsuites><testsuite hostname='buildbox'>"
+                               "<testcase classname='cart' name='total'/></testsuite></testsuites>")
+        self.assertNotIn("project", run["junit"]["cases"][0])
+
+    def test_a_more_cautious_declared_verdict_must_be_named(self):
+        self.criterion(self.add_run(), verdict="Partial", rationale="fails for the wrong reason in the base run")
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 is Partial; name it", text)
+        self.assertEqual(self.result()["effective"], "Partial")
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -367,8 +404,8 @@ class EvidenceGate(unittest.TestCase):
                           "<testcase name='pass'/><testcase name='retry'><flakyFailure/></testcase>"
                           "<testcase name='skip'><skipped/></testcase></testsuite>")
         results = run_capture.parse_junit(source)
-        self.assertEqual((results["tests"], results["passed"], results["failures"], results["skipped"]),
-                         (3, 1, 1, 1))
+        self.assertEqual((results["tests"], results["passed"], results["failures"], results["skipped"],
+                          results["flaky"]), (3, 1, 0, 1, 1))
 
     def test_invalid_junit_roots_or_unnamed_cases_are_rejected(self):
         source = self.out / "invalid.xml"
@@ -451,9 +488,11 @@ class CaptureAndMerge(unittest.TestCase):
 
     def test_expected_cannot_be_removed_or_replaced(self):
         self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "before"}}]})[0], 0)
-        for expected in ({}, {"visual": "after"}):
-            with self.subTest(expected=expected):
-                self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": expected}]})[0], 1)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "after"}}]})[0], 1)
+        # Level by level: a later fragment adds video without repeating visual, and {} removes nothing.
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"video": "toast"}}]})[0], 0)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {}}]})[0], 0)
+        self.assertEqual(self.saved()["criteria"][0]["expected"], {"visual": "before", "video": "toast"})
 
     def test_expected_change_cannot_accompany_an_old_observation(self):
         self.merge({"criteria": [{"id": "AC-001", "levels": ["unit", "visual"],

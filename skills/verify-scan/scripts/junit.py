@@ -16,20 +16,47 @@ def parse_junit(path):
     if local_name(root.tag) not in ("testsuite", "testsuites"):
         raise RecordError(f"{path}: not readable JUnit XML (expected testsuite or testsuites)")
     cases = []
-    for case in root.iter():
-        if local_name(case.tag) != "testcase":
-            continue
+    for suite, case in testcases(root):
         if not case.get("name", "").strip():
             raise RecordError(f"{path}: not readable JUnit XML (testcase has no name)")
         tags = {local_name(child.tag) for child in case}
-        status = ("failed" if tags & {"failure", "flakyFailure", "rerunFailure"}
-                  else "error" if tags & {"error", "flakyError", "rerunError"}
+        # Surefire's flakyFailure/flakyError: failed, then passed on a rerun, so the build passed.
+        status = ("failed" if tags & {"failure", "rerunFailure"}
+                  else "error" if tags & {"error", "rerunError"}
+                  else "flaky" if tags & {"flakyFailure", "flakyError"}
                   else "skipped" if "skipped" in tags else "passed")
         entry = {"name": case.get("name"), "classname": case.get("classname", ""), "status": status}
         if case.get("file"):
             entry["file"] = case.get("file")
+        entry["_suite"] = suite.get("hostname", "") if suite is not None else ""
         cases.append(entry)
+    # Playwright repeats each case once per project and names the project only in the enclosing
+    # testsuite's hostname; record it where a case would otherwise be ambiguous.
+    seen = {}
+    for entry in cases:
+        key = (entry["classname"], entry["name"], entry.get("file", ""))
+        seen[key] = seen.get(key, 0) + 1
+    for entry in cases:
+        suite = entry.pop("_suite")
+        if suite and seen[(entry["classname"], entry["name"], entry.get("file", ""))] > 1:
+            entry["project"] = suite
     counts = {status: sum(case["status"] == status for case in cases)
-              for status in ("passed", "failed", "error", "skipped")}
-    return {"tests": len(cases), "passed": counts["passed"], "failures": counts["failed"],
-            "errors": counts["error"], "skipped": counts["skipped"], "cases": cases}
+              for status in ("passed", "failed", "error", "skipped", "flaky")}
+    results = {"tests": len(cases), "passed": counts["passed"], "failures": counts["failed"],
+               "errors": counts["error"], "skipped": counts["skipped"], "cases": cases}
+    if counts["flaky"]:
+        results["flaky"] = counts["flaky"]
+    return results
+
+
+def testcases(root):
+    """Each testcase with its nearest enclosing testsuite, in document order (iterative: deep
+    nesting must not exhaust the recursion limit)."""
+    stack = [(root, None)]
+    while stack:
+        element, suite = stack.pop()
+        if local_name(element.tag) == "testcase":
+            yield suite, element
+            continue
+        suite = element if local_name(element.tag) == "testsuite" else suite
+        stack.extend((child, suite) for child in reversed(list(element)))

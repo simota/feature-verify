@@ -177,7 +177,8 @@ class Dashboard(unittest.TestCase):
         self.assertIn("The declared verdict differs from the computed one", page)
         self.assertIn("Content-Security-Policy", page)
         self.assertNotIn("<script", page)
-        self.assertIn("Verified 1", text)
+        self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
+        self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
 
     def test_localized_labels_long_text_non_image_citations_and_run_commands(self):
         self.full_run()
@@ -264,13 +265,26 @@ class Dashboard(unittest.TestCase):
                                   "expected": {"video": "toast appears"}}]})
 
         def observe(artifact):
-            self.merge({"criteria": [{"id": "AC-001", "observations": [
+            code, text = self.merge({"criteria": [{"id": "AC-001", "observations": [
                 {"artifact": artifact, "level": "video", "expected": "toast appears", "observed": "toast appears",
                  "matches": True}]}]})
+            if code:
+                return code, "refused"
             return vrecord.evaluate(self.out, json.loads((self.out / vrecord.RECORD).read_text()))[0]["AC-001"]
 
         self.assertEqual(observe("ART-004")["levels"]["video"][0], "weak")
-        self.assertEqual(observe("ART-003")["levels"]["video"][0], "ok")
+        mismatch = self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-004", "level": "video", "expected": "toast appears", "observed": "no toast",
+             "matches": False}]}]})
+        self.assertEqual(mismatch[0], 0, mismatch[1])
+        evaluated = vrecord.evaluate(self.out, json.loads((self.out / vrecord.RECORD).read_text()))[0]["AC-001"]
+        self.assertEqual(evaluated["levels"]["video"][0], "failed")    # a mismatch seen on a sheet counts
+        self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-004", "level": "video", "expected": "toast appears", "observed": "no toast",
+             "matches": False},
+            {"artifact": "ART-003", "level": "video", "expected": "toast appears", "observed": "toast appears",
+             "matches": True}]}]})
+        self.assertEqual(observe("ART-003")[1], "refused")                 # the failure stays cited
         page, _ = self.page()
         sheet = page.split("<details><summary>Contact sheet", 1)[1].split("</details>", 1)[0]
         self.assertIn("ART-004", sheet)
