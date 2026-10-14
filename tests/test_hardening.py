@@ -3,7 +3,6 @@ import copy
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
@@ -253,7 +252,6 @@ class EvidenceGate(unittest.TestCase):
                 self.assertEqual(code, 1, text)
                 execute.assert_not_called()
 
-
     def test_absolute_junit_file_paths_match_across_checkouts(self):
         def xml(root, failed):
             return (f"<testsuite><testcase classname='cart' name='total' file='{root}/tests/cart.test.js'>"
@@ -442,7 +440,6 @@ class CaptureAndMerge(unittest.TestCase):
                     "Path('out/executed').touch()", "--timeout", value)
                 self.assertEqual(code, 1, text)
                 self.assertFalse(marker.exists())
-
 
     def test_media_directory_replaced_by_command_keeps_run_diagnostics(self):
         code, output = self.capture_command(

@@ -315,11 +315,11 @@ class Pipeline(unittest.TestCase):
         code, output = quiet(record.main, "merge", str(self.out), str(first), str(second))
         self.assertEqual(code, 1)
         self.assertIn("observations in a later merge", output)
+
     def test_mutant_run_must_be_at_the_pinned_head(self):
         code, output = self.run_suite("unit", "mutant", cwd=self.base_worktree())
         self.assertEqual(code, 1)
         self.assertIn("not the pinned head", output)
-
 
 
 class Vocabulary(unittest.TestCase):
