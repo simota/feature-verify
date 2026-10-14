@@ -754,6 +754,19 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
         self.assertEqual(code, 1, text)
         self.assertIn("same bytes are committed", text)
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/mock2.png").write_bytes(b"second mock\r\n")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "second mock")
+        fixtures.git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/")
+        self.assertFalse((self.repo / "docs/mock2.png").exists())
+        sparse = self.tmp / "sparse"
+        fixtures.quiet(record.main, "init", str(sparse), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy.write_bytes(b"second mock\r\n")
+        os.utime(copy)
+        code, text = fixtures.quiet(artifact_capture.main, str(sparse), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
 
     def test_manual_capture_must_be_media_of_its_kind_and_not_a_committed_copy(self):
         source = self.repo / "feature2.js"

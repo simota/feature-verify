@@ -25,8 +25,31 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, sha256_file, locked, register_artifact, registering, save,
+    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, locked, register_artifact, registering, save,
 )
+
+
+FILTER_ATTRIBUTES = ("filter", "text", "eol", "crlf", "ident", "working-tree-encoding")
+
+
+def representative_media_paths(repo):
+    """One tracked media path per distinct set of attributes that change how git stores it."""
+    names = [n for n in git(repo, "ls-files", "-z", "--full-name", "--",
+                            *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0") if n]
+    if not names:
+        return []
+    # check-attr takes path names relative to the working directory, not pathspecs.
+    top = git(repo, "rev-parse", "--show-toplevel")
+    fields = git(top, "check-attr", "-z", "--cached", *FILTER_ATTRIBUTES, "--", *names).split("\0")
+    attributes = {}
+    for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3]):
+        attributes.setdefault(name, []).append((attribute, value))
+    groups = {}
+    for name in names:
+        key = tuple(attributes.get(name, ()))
+        if any(value != "unspecified" for _, value in key):
+            groups.setdefault(key, name)
+    return list(groups.values())
 
 
 def main(argv=None):
@@ -59,16 +82,20 @@ def main(argv=None):
             # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
             committed = {line.split()[2] for line in git(repo, "ls-tree", "-r", "HEAD").splitlines()
                          if len(line.split()) > 2 and line.split()[1] == "blob"}
-            hashes = git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()
+            hashes = [{blob} for blob in
+                      git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()]
             # Filtered files (Git LFS, text normalization) are stored as other blobs than the bytes a
-            # checkout writes; the clean checkout's own media files are those bytes.
-            top = Path(git(repo, "rev-parse", "--show-toplevel"))
-            checked_out = {sha256_file(top / name) for name in git(
-                repo, "ls-files", "-z", "--full-name", "--",
-                *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0")
-                if name and (top / name).is_file() and not (top / name).is_symlink()}
-            for path, blob in zip(paths, hashes):
-                if blob in committed or sha256_file(path) in checked_out:
+            # checkout writes. Hash each capture as git would store it at a tracked media path; the
+            # filters depend only on attributes, so one path per distinct attribute set suffices, and
+            # a path need not be checked out (a sparse checkout).
+            top = git(repo, "rev-parse", "--show-toplevel")
+            for path_spec in representative_media_paths(repo):
+                filtered = git(top, "hash-object", f"--path={path_spec}", "--",
+                               *[str(p.resolve()) for p in paths]).split()
+                for known, blob in zip(hashes, filtered):
+                    known.add(blob)
+            for path, blobs in zip(paths, hashes):
+                if blobs & committed:
                     raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
                                       "in the repository is not a capture of the running feature")
                 age = time.time() - path.stat().st_mtime
