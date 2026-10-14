@@ -26,7 +26,8 @@ shell heredoc or a generated script). It may hold:
 
 `runs` and `artifacts` are written only by run_capture.py, artifact_capture.py
 and keyframes.py; a fragment that names them is refused. A fragment adds at
-most five new criteria, so a refused write loses at most that batch.
+most five new criteria. One merge call writes all of its fragments or none, so
+a refused call loses only the fragments passed with it.
 
 Exit codes: 0 written, 1 fragment refused (reason on stderr), 2 unreadable input.
 """

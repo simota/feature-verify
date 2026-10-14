@@ -46,7 +46,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 |---|---|
 | `record.py` | Creating the record and pinning commits; merging criteria fragments |
 | `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media |
-| `artifact_capture.py` | Screenshots from a manual browser session at a clean head |
+| `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `render.py` | `dashboard.html` from the record (observations beside their images, video filmstrips, evidence index), and the chat summary on stdout |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings |

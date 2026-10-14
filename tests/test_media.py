@@ -129,7 +129,12 @@ class Keyframes(unittest.TestCase):
             '<Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000" width="160" '
             f'height="120"><BaseURL>file://{secret}</BaseURL></Representation></AdaptationSet></Period></MPD>')
         code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(manifest))
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 1, text)
+        self.assertIn("content is not a video", text)
+        # Registered by other means (a test run's media), ffmpeg still reads only the file itself.
+        record = vrecord.load(self.out)
+        vrecord.register_artifact(self.out, record, manifest, "video", commit=record["meta"]["head"], manual=True)
+        vrecord.save(self.out, record)
         code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--max", "2")
         self.assertEqual(code, 3, text)
         self.assertEqual([a["kind"] for a in self.artifacts()], ["video"])
@@ -142,7 +147,7 @@ class Keyframes(unittest.TestCase):
 
     def test_frames_without_reported_times_are_marked_estimated(self):
         source = self.scratch / "clip.webm"
-        source.write_bytes(b"video")
+        source.write_bytes(fixtures.WEBM)
         fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
 
         def fake_ffmpeg(command, **kwargs):
@@ -160,7 +165,7 @@ class Keyframes(unittest.TestCase):
 
     def test_scene_threshold_that_lets_almost_nothing_through_warns(self):
         source = self.scratch / "clip.webm"
-        source.write_bytes(b"video")
+        source.write_bytes(fixtures.WEBM)
         fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
 
         def one_frame(command, **kwargs):
@@ -175,7 +180,7 @@ class Keyframes(unittest.TestCase):
 
     def test_video_changed_during_extraction_is_refused(self):
         source = self.scratch / "clip.webm"
-        source.write_bytes(b"video")
+        source.write_bytes(fixtures.WEBM)
         fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
         evidence = self.out / self.artifacts()[0]["path"]
 
@@ -261,7 +266,7 @@ class Dashboard(unittest.TestCase):
 
     def test_keyframes_link_into_their_video_and_credit_it(self):
         video = self.scratch / "clip.webm"
-        video.write_bytes(b"video")
+        video.write_bytes(fixtures.WEBM)
         fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
         record = json.loads((self.out / vrecord.RECORD).read_text())
         frame = self.scratch / "frame-001.png"
@@ -287,7 +292,7 @@ class Dashboard(unittest.TestCase):
 
     def test_contact_sheet_is_an_overview_not_evidence_and_matches_the_cited_extraction(self):
         video = self.scratch / "clip.webm"
-        video.write_bytes(b"video")
+        video.write_bytes(fixtures.WEBM)
         fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
         record = json.loads((self.out / vrecord.RECORD).read_text())
         frame = self.scratch / "frame-001.png"

@@ -41,7 +41,8 @@ def parse_junit(path):
         entry["_suite"] = suite.get("hostname", "") if suite is not None else ""
         cases.append(entry)
     # Playwright repeats each case once per project and names the project only in the enclosing
-    # testsuite's hostname; record it where a case would otherwise be ambiguous.
+    # testsuite's hostname: it is the case's `project` where the case would otherwise be ambiguous,
+    # and its `suite` otherwise, so a run of one project still tells chromium from firefox.
     seen = {}
     for entry in cases:
         key = (entry["classname"], entry["name"], entry.get("file", ""))
@@ -50,6 +51,8 @@ def parse_junit(path):
         suite = entry.pop("_suite")
         if suite and seen[(entry["classname"], entry["name"], entry.get("file", ""))] > 1:
             entry["project"] = suite
+        elif suite:
+            entry["suite"] = suite
     counts = {status: sum(case["status"] == status for case in cases)
               for status in ("passed", "failed", "error", "skipped", "flaky")}
     results = {"tests": len(cases), "passed": counts["passed"], "failures": counts["failed"],

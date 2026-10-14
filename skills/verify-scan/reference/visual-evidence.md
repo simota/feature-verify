@@ -11,7 +11,8 @@ every criterion with the `visual` or `video` level.
    host provides one; it may ask the requester for permission) against the
    locally running head build, registered with
    `scripts/artifact_capture.py <out> --kind screenshot <file>` — tied to a
-   commit only; say so in the observation. Save the file outside the
+   commit only; say so in the observation. Register it within the hour
+   (`--max-age`, default 3600 seconds) of taking it. Save the file outside the
    checkout (in scratch): a capture left in the repository is an untracked
    file that makes every later run dirty. Without such a tool, this source is
    unavailable: say so in `limitations`

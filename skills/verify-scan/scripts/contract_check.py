@@ -60,10 +60,18 @@ def violations_locked(out, allow, render):
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
-    listed = " ".join(record.get("limitations", []) + record.get("decisions", []))
+    # An entry names the criteria it starts with (`AC-003 (Partial): …`, `AC-002, AC-004: …`): an ID
+    # quoted later in an entry, as in issue text, does not tell a reader that criterion has a gap.
+    leading = set()
+    for entry in record.get("limitations", []) + record.get("decisions", []):
+        # A list bullet or emphasis may come first; IDs may be joined as lists or ranges (AC-001〜AC-003
+        # names its two ends).
+        head = re.match(r"\s*(?:[-*•]\s+)?((?:[\[`*(]*AC-[0-9]+(?![0-9])[\]`*)]*[\s,、・/&〜~–-]*(?:and\s+)?)+)",
+                        entry)
+        leading.update(re.findall(r"AC-[0-9]+", head.group(1)) if head else ())
 
     def named(cid):
-        return re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", listed) is not None
+        return cid in leading
     for c in record["criteria"]:
         cid, computed = c["id"], evaluation[c["id"]]["computed"]
         if not c.get("statement", "").strip():

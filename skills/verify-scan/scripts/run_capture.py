@@ -61,7 +61,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    next_id, register_artifact, registering, save, sha256_file, utc_now,
+    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, register_artifact, registering, save, sha256_file,
+    tracked_diff, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -122,24 +123,41 @@ def capture_lock(cwd, timeout):
                 if time.monotonic() >= deadline:
                     raise RecordError(f"{cwd}: another capture still owns the checkout")
                 time.sleep(0.05)
-        left = os.pread(fd, 32, 0).decode("ascii", "replace").strip()
-        if left.isdigit() and group_alive(int(left)):
+        left, _, started = os.pread(fd, 128, 0).decode("ascii", "replace").strip().partition(" ")
+        if left.isdigit() and group_alive(int(left), started):
             raise RecordError(f"{cwd}: a capture that was killed left its test processes running (process "
-                              f"group {left}); stop them (kill -- -{left}) and capture again")
+                              f"group {left}); stop them (kill -- -{left}) and capture again, or, if that "
+                              f"group is not a test run, delete {lock}")
         os.ftruncate(fd, 0)
         yield fd
     finally:
         os.close(fd)
 
 
-def group_alive(pgid):
+def group_alive(pgid, started=""):
+    """Whether the test group a killed capture recorded still runs. Its ID may since have been
+    reused by a new process, whose start time differs. While any member of the group lives, its ID
+    is not reused, so a missing leader with a live group is still the test run. A group this user
+    may not signal exists all the same (tests run through sudo), so only the start time decides."""
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        pass
+    now = process_start(pgid)
+    return not (started and now and now != started)
+
+
+def process_start(pid):
+    """An opaque start time of PID ("" when unknown): /proc on Linux, ps elsewhere."""
+    with contextlib.suppress(OSError, IndexError):
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rpartition(")")[2].split()[19]
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        result = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        return "_".join(result.stdout.split())
+    return ""
 
 
 def filesystem_now(fd):
@@ -152,14 +170,22 @@ def filesystem_now(fd):
 def execute(command, cwd, log, timeout, lock_fd=None):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
     the group's ID is kept in the capture lock while it runs."""
+    # SIGTERM/SIGHUP raise SystemExit; held back until the group is started and recorded, they
+    # cannot leave it running and unrecorded.
+    deferred = (signal.SIGTERM, signal.SIGHUP)
+    signal.pthread_sigmask(signal.SIG_BLOCK, deferred)
     try:
+        # The tests themselves get the usual mask: browsers and servers are stopped with SIGTERM.
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                   env={**os.environ, "CI": "1"}, start_new_session=True)
-    except OSError as exc:
+                                   env={**os.environ, "CI": "1"}, start_new_session=True,
+                                   preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred))
+    except (OSError, subprocess.SubprocessError) as exc:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         raise RecordError(f"cannot start {command[0]!r}: {exc}") from exc
-    if lock_fd is not None:
-        os.pwrite(lock_fd, str(process.pid).encode(), 0)
     try:
+        if lock_fd is not None:
+            os.pwrite(lock_fd, f"{process.pid} {process_start(process.pid)}".encode(), 0)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         try:
             return process.wait(timeout=timeout), False
         except subprocess.TimeoutExpired:
@@ -173,6 +199,56 @@ def execute(command, cwd, log, timeout, lock_fd=None):
         process.wait()
         if lock_fd is not None:
             os.ftruncate(lock_fd, 0)
+
+
+def mutation_outside_feature(cwd, meta, mutation):
+    """Why a mutation does not break the feature alone, or None. It may change only the files the
+    pinned change itself modified (`git diff <base> <head>`), test code excepted: which files a
+    test command reads cannot be told from the command (an inherited $RUNNER, a script calling
+    another), but the feature's own files are known. Without a pinned base, or for a change that
+    only adds tests, no file is known to be the feature, so a mutant run proves nothing."""
+    if "base" not in meta:
+        return "no feature files: no base is pinned (use record.py init --base, or a base run)"
+    feature = {name for name in feature_files(cwd, meta["base"], meta["head"]) if not is_test_path(name)}
+    if not feature:
+        return ("no feature files: the pinned change modifies only tests; name the criterion in limitations "
+                "with why no test could be falsified")
+    for path in sorted(diff_paths(mutation)):
+        if path == OPAQUE_SUBMODULE_CHANGE:
+            return "a submodule's commit"
+        if is_test_path(path):
+            return f"{path} (test code)"
+        if path not in feature:
+            return f"{path} (not part of the feature)"
+    return None
+
+
+def feature_files(cwd, base, head, prefix=""):
+    """The files the change base..head modifies. A submodule it moves stands for the files changed
+    between its two commits inside it, recursively (all of them when the change adds it, BASE
+    None); when those commits are not available, for none, so no file inside counts as the feature."""
+    if base:
+        # :old-mode new-mode old-id new-id status NUL path NUL
+        fields = git(cwd, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none",
+                     base, head, "--").split("\0")
+        # A submodule that replaced a file or directory (old mode not 160000) is new: no old commit.
+        entries = [(info.split()[1], info.split()[2] if info.split()[0] == ":160000" else None, info.split()[3], name)
+                   for info, name in zip(fields[0::2], fields[1::2]) if info.startswith(":")]
+    else:
+        # mode type id TAB path NUL
+        entries = [(info.split()[0], None, info.split()[2], name) for info, _, name in
+                   (entry.partition("\t") for entry in git(cwd, "ls-tree", "-r", "-z", head).split("\0") if entry)]
+    files = set()
+    for mode, old, new, name in entries:
+        if mode != "160000":
+            files.add(prefix + name)
+            continue
+        old = None if not old or set(old) == {"0"} else old
+        try:
+            files |= feature_files(Path(git(cwd, "rev-parse", "--show-toplevel")) / name, old, new, f"{prefix}{name}/")
+        except RecordError:
+            continue
+    return files
 
 
 def snapshot(source, destination):
@@ -229,11 +305,22 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
-                if args.label == "mutant" else "")
+    # A submodule's changes are spelled out file by file, so a test edited inside one is seen.
+    mutation = tracked_diff(cwd) if args.label == "mutant" else ""
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
+    if args.label == "mutant":
+        # The mutation is the whole change: a new conftest.py or runner beside it is not in the diff
+        # the report keeps, and could make the test fail by itself.
+        besides = dirty_reason(cwd, overlay, tracked=False)
+        if besides:
+            raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
+        outside = mutation_outside_feature(cwd, meta, mutation)
+        if outside:
+            raise RecordError(f"a mutant run cannot prove anything here: {outside}. Break only the feature's own "
+                              "code, a file the change itself modified (git diff --name-only <base> <head>), "
+                              "never tests or their runner")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
     directories = []

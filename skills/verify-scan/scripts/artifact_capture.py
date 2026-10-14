@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Register a screenshot, video or trace taken outside a recorded test run.
 
-    python3 artifact_capture.py OUT --kind screenshot|video|trace [--repo DIR] [--note TEXT] FILE [FILE ...]
+    python3 artifact_capture.py OUT --kind screenshot|video|trace [--repo DIR] [--note TEXT]
+                                [--max-age SECONDS] FILE [FILE ...]
 
 For evidence a browser tool produced during a manual walk-through (e.g. a
 DevTools or Playwright MCP screenshot of the running app). Each FILE is copied
 into OUT/evidence/<kind>/, hashed, and stamped with the commit and dirty state
 of DIR (default: `meta.repo`); DIR must be a clean checkout of the pinned
 head, though the FILEs themselves may sit untracked inside it. Each FILE must
-have a suffix of its kind (.png .jpg .jpeg .webp, .webm .mp4 .mov, .zip), and
+have a suffix of its kind (.png .jpg .jpeg .webp, .webm .mp4 .mov, .zip) and
+start like one (an image header, a WebM/MP4/QuickTime container, a zip), and
 a FILE whose bytes are committed at head (a design mock, a fixture image, or a
 copy of one) is refused. The file must have been written within the last
-`--max-age` seconds (default 3600), so an old picture cannot stand in for the
-build under review. Prefer `run_capture.py --collect`: a test run ties the
+`--max-age` seconds (default 3600): that catches a picture left over from an
+earlier session, not a fresh copy of an old one, so the reviewer still compares
+what it shows with the build under review. Prefer `run_capture.py --collect`: a test run ties the
 picture to an assertion, a manual capture only to a commit.
 
 Exit codes: 0 registered, 1 refused (reason on stderr), 2 unreadable record.
@@ -25,15 +28,30 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, locked, register_artifact, registering, save,
+    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
+    registering, save,
 )
+
+
+def looks_like(path, kind):
+    """Whether the file starts as its kind does: a playlist or manifest saved as .webm is no video."""
+    if kind == "screenshot":
+        return image_size(path) is not None
+    with open(path, "rb") as fh:
+        head = fh.read(12)
+    if kind == "video":
+        # WebM/Matroska's EBML header, or an ISO base media (MP4, QuickTime) box.
+        return head.startswith(b"\x1a\x45\xdf\xa3") or head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot", b"uuid")
+    return head.startswith((b"PK\x03\x04", b"PK\x05\x06"))
 
 
 FILTER_ATTRIBUTES = ("filter", "text", "eol", "crlf", "ident", "working-tree-encoding")
 
 
 def representative_media_paths(repo):
-    """One tracked media path per distinct set of attributes that change how git stores it."""
+    """One tracked media path per distinct set of attributes that change how git stores it, and
+    every path whose filter is given its name (%f, or a process filter), since that filter may
+    store each one differently."""
     names = [n for n in git(repo, "ls-files", "-z", "--full-name", "--",
                             *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0") if n]
     if not names:
@@ -46,12 +64,28 @@ def representative_media_paths(repo):
     attributes = {}
     for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3]):
         attributes.setdefault(name, []).append((attribute, value))
+    per_path = path_dependent_filters(repo)
     groups = {}
     for name in names:
         key = tuple(attributes.get(name, ()))
+        if dict(key).get("filter") in per_path:
+            key += (name,)
         if any(value != "unspecified" for _, value in key):
             groups.setdefault(key, name)
     return list(groups.values())
+
+
+def path_dependent_filters(repo):
+    """Filter drivers that are given the file's path: a clean command using %f, or a long-running
+    `process` filter, which receives a pathname with every request."""
+    config = git(repo, "config", "-z", "--get-regexp", r"^filter\..*\.(clean|process)$", ok_codes=(0, 1))
+    drivers = set()
+    for entry in config.split("\0"):
+        key, _, command = entry.partition("\n")
+        driver, _, kind = key[len("filter."):].rpartition(".")
+        if kind == "process" or "%f" in command:
+            drivers.add(driver)
+    return drivers
 
 
 def main(argv=None):
@@ -76,6 +110,8 @@ def main(argv=None):
                 if MEDIA_SUFFIXES.get(path.suffix.lower()) != args.kind:
                     raise RecordError(f"{path}: not a {args.kind} file "
                                       f"({', '.join(s for s, k in MEDIA_SUFFIXES.items() if k == args.kind)})")
+                if not looks_like(path, args.kind):
+                    raise RecordError(f"{path}: its content is not a {args.kind} of that format")
             # A browser tool may save the capture inside the checkout; the capture itself is not a change.
             commit, reason = git_commit(repo), dirty_reason(repo, paths)
             if commit != record["meta"]["head"] or reason:

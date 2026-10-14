@@ -214,7 +214,7 @@ def citations(record):
     return arts, tests
 
 
-def criterion_section(c, result, arts, broken, t):
+def criterion_section(c, result, arts, broken, t, run_ids=()):
     parts = [f'<section class="card" id="{esc(c["id"])}"><h3>{esc(c["id"])} {chip(result["computed"])}</h3>',
              f'<p>{esc(c.get("statement", ""))}</p>']
     if c.get("source"):
@@ -235,7 +235,7 @@ def criterion_section(c, result, arts, broken, t):
         for check, (status, note) in zip(c["checks"], result["checks"]):
             proof = f' <span class="note">· {esc(t["proof"])}</span>' if check.get("proof") else ""
             parts.append(f'<tr><td><code>{esc(check["test"])}</code>{proof}</td><td>{esc(check["level"])}</td>'
-                         f'<td><a href="#{esc(check["run"])}">{esc(check["run"])}</a></td><td>{chip(status)}</td>'
+                         f'<td>{run_link(check["run"], run_ids)}</td><td>{chip(status)}</td>'
                          f'<td class="note">{esc(note)}</td></tr>')
         parts.append("</tbody></table></div>")
     if c.get("observations"):
@@ -400,6 +400,21 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
     return "".join(parts)
 
 
+def run_link(run_id, run_ids):
+    """A link to the run's row, or the bare ID when the record has no such run."""
+    return f'<a href="#{esc(run_id)}">{esc(run_id)}</a>' if run_id in run_ids else f"<code>{esc(run_id)}</code>"
+
+
+# Bidirectional overrides and isolates: text that renders in an order other than it reads.
+BIDI_CONTROLS = dict.fromkeys(list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
+
+
+def one_line(text):
+    """Record text in a printed summary line: one line, displayed as stored, so a rationale or test
+    name cannot add a line of its own or reorder what follows it."""
+    return " ".join(str(text).translate(BIDI_CONTROLS).split())
+
+
 def verdict_reason(c, result):
     """Why a criterion is not Verified: its rationale when declared out of scope or more cautious than
     the evidence, else its evidence gaps."""
@@ -425,7 +440,7 @@ def summary_lines(record, evaluation):
         result = evaluation[c["id"]]
         if result["effective"] == "Verified":
             continue
-        lines.append(f"{c['id']} {result['effective']}: {verdict_reason(c, result)}")
+        lines.append(f"{c['id']} {result['effective']}: {one_line(verdict_reason(c, result))}")
     return lines
 
 
@@ -476,7 +491,8 @@ def render_locked(out, lang):
                      f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')
     parts.append("</tbody></table></div>")
-    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t) for c in record["criteria"])
+    run_ids = {run["id"] for run in record["runs"]}
+    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids) for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
     for section in ("limitations", "decisions", "next_steps"):
