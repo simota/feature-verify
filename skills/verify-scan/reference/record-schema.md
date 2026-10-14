@@ -54,11 +54,15 @@ passed). A flaky case at head fails its check; it never counts as a
 counterexample. When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
-keeps its suite's hostname as `suite` instead. An e2e check reads a `suite` as
-the project only when some e2e run in the record reports a project of that name
-(pytest and vitest write the machine's name there, which a container changes
-from run to run), so a run of one project is still told from a run of another: a failing chromium-only rerun fails a check citing
-the chromium case, and a firefox-only base run is no counterexample for it.
+keeps its suite's hostname as `suite` instead. The two directions are treated
+differently. A failure is never hidden by a guess about projects: a head run
+whose case of the same test failed fails the check unless that run names a
+different `project` explicitly (so a failing chromium-only or firefox-only rerun
+fails it). A pass or a counterexample must be the same project: an e2e check
+reads a `suite` as the project when the citation names it (`chromium::…`) or
+when a run that counts reports that test under a project of that name (pytest
+and vitest write the machine's name there, which a container changes from run
+to run), so a firefox-only base run is no counterexample for a chromium check.
 
 Every reader validates record shape, field types, enum values, unique IDs and
 JUnit counts. Duplicate JSON keys and non-finite numbers are refused. A check

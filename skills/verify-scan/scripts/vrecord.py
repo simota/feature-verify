@@ -653,16 +653,19 @@ def same_case(left, right, left_root=None, right_root=None, projects=frozenset()
     return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
 
 
-def known_projects(runs, level, meta, invalid=()):
-    """Playwright projects a run of LEVEL that counts reports: a case repeated once per project in
-    one run. Only a clean head run at the pinned head or a base run at the pinned base names them;
-    a run that does not count (dirty, timed out, tampered, ...) or a mutant's changed tree does not."""
+def known_projects(runs, level, meta, invalid=(), test=None):
+    """Playwright projects a run of LEVEL that counts reports for TEST (a function telling whether a
+    case of a run is that test, whatever its project): the test repeated once per project in one
+    run. Only a clean head run at the pinned head or a base run at the pinned base names them; a
+    run that does not count (dirty, timed out, tampered, ...) or a mutant's changed tree does not,
+    and neither does another test whose machines happen to carry those names."""
     def counts(run):
         return run["id"] not in invalid and (
             (run.get("label") == "head" and run.get("commit") == meta["head"] and not run.get("dirty"))
             or (run.get("label") == "base" and run.get("commit") == meta.get("base")))
     return frozenset(case["project"] for run in runs.values() if run.get("level") == level and counts(run)
-                     for case in (run.get("junit") or {}).get("cases", []) if case.get("project"))
+                     for case in (run.get("junit") or {}).get("cases", [])
+                     if case.get("project") and (test is None or test(run, case)))
 
 
 def mutated_files(out, record, invalid):
@@ -827,7 +830,21 @@ def _check_status(check, record, runs, invalid, mutated=None):
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
 
-    projects = known_projects(runs, check["level"], meta, invalid) if check["level"] == "e2e" else frozenset()
+    cited = case_identity(case, run.get("cwd"))
+
+    def any_project(other, c):
+        # The cited test in any project but one a run names explicitly as different.
+        return case_identity(c, other.get("cwd"))[1:] == cited[1:]
+
+    def may_be_this_test(other):
+        # A failure is never hidden by a guess about projects: only a project a run names
+        # explicitly (Playwright's repeated case) tells a case apart from the cited one.
+        own = case.get("project")
+        return [c for c in other["junit"]["cases"]
+                if any_project(other, c) and (not c.get("project") or not own or c["project"] == own)]
+
+    projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
+                else frozenset())
     # A citation that names the cited case's suite as its project (chromium::...) makes it one, even
     # when every run held a single project.
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
@@ -838,7 +855,8 @@ def _check_status(check, record, runs, invalid, mutated=None):
     found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
     ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
     statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
-    flaky = [rid for rid, status in statuses if status in HEAD_FAILING]
+    flaky = [r["id"] for r in head_runs if r["id"] not in invalid
+             and any(c["status"] in HEAD_FAILING for c in may_be_this_test(r))]
     if flaky:
         return "failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}"
     if ambiguous:
