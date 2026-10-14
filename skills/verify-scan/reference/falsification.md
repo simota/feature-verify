@@ -53,7 +53,8 @@ old value, remove the call — in the feature's code, never in the test.
 A mutant run needs a pinned base whose change modifies at least one non-test
 file, and may break only those files (`git diff --name-only <base> <head>`):
 `run_capture.py` refuses any other mutation, and one of test code, a test helper,
-the runner's configuration or a submodule's commit. Which files a test command
+a file the command names (`python suite.py`), the runner's configuration or a
+submodule's commit. Which files a test command
 reads cannot be told from the command, but the feature's own files are known.
 Without a pinned base, start over in a new output directory with
 `record.py init --base <the commit before the feature>`. For a change that only

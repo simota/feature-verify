@@ -68,7 +68,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, register_artifact, registering, save, sha256_file,
+    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now,
 )
 from junit import parse_junit  # noqa: E402
@@ -333,6 +333,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if besides:
             raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
         outside = mutation_outside_feature(cwd, meta, mutation)
+        runners = runner_paths(diff_paths(mutation), args.command)
+        if runners and not outside:
+            outside = f"it changes {runners[0]}, which the command runs"
         if outside:
             raise RecordError(f"a mutant run cannot prove anything here: {outside}. Break only the feature's own "
                               "code, a file the change itself modified (git diff --name-only <base> <head>), "

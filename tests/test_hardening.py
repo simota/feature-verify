@@ -721,6 +721,20 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["src/AUDIT.py"], False),                    # not an integration test
                  ("", "cart", ["src/AuditIT.py"], False),
                  ("", "cart", ["src/main/java/CartIT.java"], True)]
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "/work/repo/suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["runner", "--config=suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", "python suite.py --fast"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["bash", "-lc", "cd app && ./run --config=suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", "python 'suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/my runner.py"], ["python3", "tools/my runner.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["env", "RUNNER=tools/suite.py", "make", "e2e"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/suite.py"], ["sh", "-c", "RUNNER=./tools/suite.py make e2e"]))
+        for shell in ("python suite.py; echo done", "python suite.py|tee log", "python suite.py&&true", "(python suite.py)"):
+            self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", shell]), shell)
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
@@ -1637,6 +1651,21 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("untracked file conftest.py", text)
         (tree / "conftest.py").unlink()
         self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
+
+    def test_a_mutation_of_the_runner_the_command_names_is_refused(self):
+        # The feature changed suite.py too, so it is a feature file; the command still runs it.
+        (self.repo / "suite.py").write_text(fixtures.SUITE + "# feature\n")
+        fixtures.git(self.repo, "commit", "-q", "-am", "feature touches the runner")
+        out = self.tmp / "runner"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        tree = self.head_worktree()
+        (tree / "suite.py").write_text(fixtures.SUITE + "raise SystemExit(1)\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--",
+                                    sys.executable, "suite.py", fixtures.PNG.hex())
+        self.assertEqual(code, 1, text)
+        self.assertIn("it changes suite.py, which the command runs", text)
 
     def test_a_mutation_is_read_from_the_top_of_the_repository(self):
         # diff.relative would leave a mutation outside the run's directory out of its diff.

@@ -15,6 +15,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -781,11 +782,37 @@ def is_test_path(path):
     return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
 
-def mutates_test(file, classname, paths):
-    """True when a mutation diff changes test code or the file the case is defined in: a test broken
-    by editing a test shows nothing about the feature. (Which other files a command reads cannot
-    be told from it; run_capture.py confines a mutation to the files the pinned change modified.)"""
-    if any(is_test_path(path) for path in paths):
+def command_words(command):
+    """Each argument of COMMAND as given (`tools/my runner.py`), and also split as a shell would split
+    it, its operators apart (sh -c 'python suite.py; echo done'; an unbalanced quote: on whitespace)."""
+    for arg in command:
+        yield arg
+        try:
+            lexer = shlex.shlex(arg, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            yield from list(lexer)
+        except ValueError:
+            yield from (word.strip("'\"") for word in arg.split())
+
+
+def runner_paths(paths, command):
+    """The PATHS a run's COMMAND names itself (`python suite.py`, --config=suite.py,
+    RUNNER=tools/suite.py, sh -c 'python suite.py'). Which other files it reads (an inherited
+    $RUNNER, a script calling another) cannot be told from it; run_capture.py also confines a
+    mutation to the files the pinned change modified."""
+    values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
+    named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
+    # Paths are relative to the repository; a command may name its script relative to its cwd or
+    # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
+    return sorted(path for path in paths
+                  if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for arg in named))
+
+
+def mutates_test(file, classname, paths, command=()):
+    """True when a mutation diff changes test code, the file the case is defined in, or a file the
+    run's COMMAND names: a test broken by editing a test or its runner shows nothing about the
+    feature."""
+    if any(is_test_path(path) for path in paths) or runner_paths(paths, command):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -879,11 +906,12 @@ def _check_status(check, record, runs, invalid, mutated=None):
         tampered = [r["id"] for r, _ in failing
                     if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
                                                                    case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()))]
+                                                                   (mutated or {}).get(r["id"], ()),
+                                                                   r.get("command", ()))]
         red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
                for r, failed in failing if r["id"] not in tampered]
         if not red:
-            why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, a runner's configuration or a submodule commit"
+            why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, the runner its command names, a runner's configuration or a submodule commit"
                    if tampered else " (no failing base/mutant run)")
             return "weak", f"{check['test']} was never shown to fail without the feature{why}"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
