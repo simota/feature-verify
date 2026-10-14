@@ -107,6 +107,16 @@ class Keyframes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual([a.get("at_s") for a in self.artifacts() if a["kind"] == "keyframe"], [0.0, 3.0])
 
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_frames_that_stop_before_the_end_are_reported(self):
+        video = self.video()                                 # 5 s
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "2", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        self.assertIn("frames stop at t=1s of a 5s video", text)
+        self.assertTrue(all(a.get("video_duration_s") == 5 for a in self.artifacts() if a["kind"] == "keyframe"))
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "12", "--no-sheet")
+        self.assertNotIn("frames stop", text)
+
     def test_invalid_scene_threshold_is_refused(self):
         for value in ("0", "1", "-0.2", "nan"):
             with self.subTest(value=value), mock.patch.object(keyframes.subprocess, "run") as execute:

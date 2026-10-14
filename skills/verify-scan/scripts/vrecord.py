@@ -229,10 +229,12 @@ def dirty_reason(repo, allow=()):
 def hidden_entry_change(repo, top, names):
     """Compare index entries git status skips with the work tree as git would: type, executable
     bit (when core.fileMode is on), and content. Submodules are left to their own checkout."""
-    staged = {}
-    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in names]).split("\0"):
-        if entry:
-            info, _, name = entry.partition("\t")
+    # One listing of the index, filtered here: a pathspec per name would grow the command line
+    # past ARG_MAX and make git match every entry against every pathspec.
+    wanted, staged = set(names), {}
+    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0"):
+        info, _, name = entry.partition("\t")
+        if name in wanted:
             mode, blob = info.split()[:2]
             staged[name] = (mode, blob)
     file_mode = git(repo, "config", "--bool", "--default", "true", "core.fileMode") == "true"

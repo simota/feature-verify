@@ -286,7 +286,9 @@ def filmstrip(video, arts, broken, cited, t):
     poster = f' poster="{href(frames[0])}"' if frames else ""
     parts = [f'<h4>{esc(t["video"])} {esc(video["id"])}</h4><div class="player">'
              f'<video controls preload="metadata"{poster} src="{href(video)}"></video>'
-             f'<p class="note">sha256:{esc(video["sha256"][:12])} · {esc(human_bytes(video["bytes"]))}</p></div>']
+             f'<p class="note">sha256:{esc(video["sha256"][:12])} · {esc(human_bytes(video["bytes"]))}'
+             + (f' · {frames[-1]["video_duration_s"]:g}s' if frames and frames[-1].get("video_duration_s") else "")
+             + "</p></div>"]
     if frames:
         parts.append('<div class="strip">' + "".join(
             f'<div class="{"cited" if f["id"] in cited else ""}">{media(f, t, video, compact=True)}'

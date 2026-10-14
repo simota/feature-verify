@@ -753,6 +753,29 @@ class CaptureAndMerge(unittest.TestCase):
         overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
         self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
 
+    def test_dirty_head_run_is_announced_at_capture(self):
+        (self.repo / "notes.txt").write_text("uncommitted")
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 0, text)
+        self.assertIn("DIRTY (untracked file notes.txt): this head run does not count", text)
+
+    def test_many_committed_images_do_not_grow_the_git_command_line(self):
+        snapshots = self.repo / "snapshots"
+        snapshots.mkdir()
+        for index in range(3000):
+            (snapshots / f"snapshot-{index:05d}.png").write_bytes(b"%d" % index)
+        fixtures.git(self.repo, "add", "snapshots")
+        fixtures.git(self.repo, "commit", "-q", "-m", "snapshots")
+        out = self.tmp / "many"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        fixtures.git(self.repo, "update-index", "--skip-worktree", *[f"snapshots/snapshot-{i:05d}.png" for i in range(500)])
+        shot = self.scratch / "shot.png"
+        shot.write_bytes(fixtures.PNG)
+        with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
+            code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(shot))
+        self.assertEqual(code, 0, text)
+        self.assertLess(max(len(call.args[0]) for call in calls.call_args_list), 50)
+
     def test_overlay_must_be_the_exact_file_the_command_names(self):
         (self.repo / "configs").mkdir()
         (self.repo / "configs/a.verify.config.json").write_text("{}\n")

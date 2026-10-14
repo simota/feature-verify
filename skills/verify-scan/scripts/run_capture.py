@@ -297,7 +297,9 @@ def capture_in_checkout(args, out, meta, cwd):
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
              f"no junit ({run.get('junit_problem', 'none given')})")
-          + f" artifacts={len(collected)}")
+          + f" artifacts={len(collected)}"
+          + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
+             if run.get("dirty") and args.label == "head" else ""))
 
 
 def main(argv=None):

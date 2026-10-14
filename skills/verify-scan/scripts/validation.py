@@ -214,6 +214,10 @@ def validate_record(record):
         for key in ("width", "height"):
             if key in artifact:
                 require(type(artifact[key]) is int and artifact[key] > 0, f"{artifact['id']}: invalid {key}")
+        if "video_duration_s" in artifact:
+            value = artifact["video_duration_s"]
+            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+                    f"{artifact['id']}: invalid video_duration_s")
         if "at_s" in artifact:
             value = artifact["at_s"]
             require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
