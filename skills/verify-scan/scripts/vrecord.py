@@ -14,6 +14,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -29,6 +30,7 @@ RUN_LABELS = ("head", "base", "mutant")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
+IMAGE_KINDS = ("screenshot", "keyframe")
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
 
@@ -202,6 +204,45 @@ def safe_artifact_path(out, relative):
     return path
 
 
+def image_size(path):
+    """(width, height) from a PNG, JPEG, GIF or WebP header, or None; no decoding, no dependencies."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(64)
+            if head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
+                return struct.unpack(">II", head[16:24])
+            if head[:6] in (b"GIF87a", b"GIF89a"):
+                return struct.unpack("<HH", head[6:10])
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                chunk = head[12:16]
+                if chunk == b"VP8 " and len(head) >= 30:
+                    w, h = struct.unpack("<HH", head[26:30])
+                    return w & 0x3FFF, h & 0x3FFF
+                if chunk == b"VP8L" and len(head) >= 25:
+                    bits = int.from_bytes(head[21:25], "little")
+                    return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+                if chunk == b"VP8X" and len(head) >= 30:
+                    return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+                return None
+            if head[:2] == b"\xff\xd8":
+                fh.seek(2)
+                while True:
+                    marker = fh.read(2)
+                    if len(marker) < 2 or marker[0] != 0xFF:
+                        return None
+                    if marker[1] in (0xD8, 0x01) or 0xD0 <= marker[1] <= 0xD7:
+                        continue
+                    length = struct.unpack(">H", fh.read(2))[0]
+                    # SOF0-SOF15 carry the frame size, except DHT (C4), JPG (C8) and DAC (CC).
+                    if 0xC0 <= marker[1] <= 0xCF and marker[1] not in (0xC4, 0xC8, 0xCC):
+                        h, w = struct.unpack(">xHH", fh.read(5))
+                        return w, h
+                    fh.seek(length - 2, os.SEEK_CUR)
+    except (OSError, struct.error):
+        return None
+    return None
+
+
 def evidence_name(name):
     """A portable, bounded file name; the original location stays in the artifact's `source`/`origin`."""
     stem, suffix = os.path.splitext(name)
@@ -214,7 +255,7 @@ def register_artifact(out, record, src, kind, **fields):
     """Copy a regular source exclusively; never follow or overwrite an evidence destination."""
     if kind not in ARTIFACT_KINDS:
         raise RecordError(f"artifact kind {kind!r} is not one of {ARTIFACT_KINDS}")
-    if set(fields) & {"id", "kind", "path", "sha256", "bytes", "source", "captured"}:
+    if set(fields) & {"id", "kind", "path", "sha256", "bytes", "source", "captured", "width", "height"}:
         raise RecordError("capture metadata cannot replace artifact identity or integrity fields")
     src = Path(src)
     if not src.is_file() or src.is_symlink():
@@ -232,6 +273,9 @@ def register_artifact(out, record, src, kind, **fields):
             shutil.copyfileobj(source, target)
         entry = {"id": art_id, "kind": kind, "path": rel.as_posix(), "sha256": sha256_file(dest),
                  "bytes": dest.stat().st_size, "source": str(src), "captured": utc_now()}
+        size = image_size(dest) if kind in IMAGE_KINDS else None
+        if size and all(size):
+            entry["width"], entry["height"] = size
     except OSError as exc:
         # The destination is ours (created exclusively); never leave a partial copy behind.
         with contextlib.suppress(OSError):
@@ -453,7 +497,10 @@ def failed_evidence(out, record):
 
 
 def evaluate(out, record):
-    """Compute each criterion's level statuses and verdict from the evidence alone."""
+    """Compute each criterion's level statuses and verdict from the evidence alone.
+
+    Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
+    hold one (status, note) per cited item, in the criterion's order, for the report."""
     from validation import validate_record
     validate_record(record)
     runs = {r["id"]: r for r in record.get("runs", [])}
@@ -462,13 +509,15 @@ def evaluate(out, record):
     invalid = run_evidence_problems(out, record, broken)
     result = {}
     for c in record.get("criteria", []):
+        checks = [_check_status(ch, record, runs, invalid) for ch in c.get("checks", [])]
+        observations = [_observation_status(o, record, arts, broken, runs, invalid)
+                        for o in c.get("observations", [])]
         levels = {}
         for level in c.get("levels", []):
             if level in AUTOMATED_LEVELS:
-                items = [_check_status(ch, record, runs, invalid) for ch in c.get("checks", []) if ch["level"] == level]
+                items = [st for ch, st in zip(c.get("checks", []), checks) if ch["level"] == level]
             else:
-                items = [_observation_status(o, record, arts, broken, runs, invalid)
-                         for o in c.get("observations", []) if o["level"] == level]
+                items = [st for o, st in zip(c.get("observations", []), observations) if o["level"] == level]
             if not items:
                 levels[level] = ("missing", "no evidence cited")
             elif any(s == "failed" for s, _ in items):
@@ -488,5 +537,5 @@ def evaluate(out, record):
             computed = "Partial"
         else:
             computed = "Unverified"
-        result[c["id"]] = {"levels": levels, "computed": computed}
+        result[c["id"]] = {"levels": levels, "computed": computed, "checks": checks, "observations": observations}
     return result, broken

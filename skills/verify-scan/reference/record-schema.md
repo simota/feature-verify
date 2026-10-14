@@ -70,7 +70,10 @@ fragments are supplied together. Start a new output directory to correct a
 planned expectation rather than rewriting the evidence contract.
 
 Capture may add `checkout_problem`, `capture_problems`, and `overlay_sha256` to
-a run, and `origin` to an artifact. These preserve runtime checkout changes,
+a run, and `origin` to an artifact. Screenshots and keyframes carry
+`width`/`height` read from the image header; keyframes carry `at_s` (and
+`at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
+`sheet: true` with `frames`, the IDs it tiles. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
 A case's absolute `file` attribute is compared relative to its run's `cwd`, so
 the same test in the head checkout and a base worktree is one identity.

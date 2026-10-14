@@ -36,7 +36,7 @@ S=skills/verify-scan/scripts
 python3 $S/record.py init out --feature "cart total" --repo ../app --head HEAD --base main
 python3 $S/run_capture.py out --level unit --label head --junit out/junit.xml -- pytest --junitxml=out/junit.xml
 python3 $S/run_capture.py out --level e2e --label head --junit out/junit.xml --collect test-results -- npx playwright test
-python3 $S/keyframes.py out ART-012
+python3 $S/keyframes.py out ART-012 --scene 0.3   # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input
@@ -47,8 +47,8 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `record.py` | Creating the record and pinning commits; merging criteria fragments |
 | `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media |
 | `artifact_capture.py` | Screenshots from a manual browser session at a clean head |
-| `keyframes.py` | Stills from a recorded video, so an agent can review it |
-| `render.py` | `dashboard.html` from the record |
+| `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
+| `render.py` | `dashboard.html` from the record (observations beside their images, video filmstrips, evidence index), and the chat summary on stdout |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings |
 
 Python 3.9+ standard library and `git` on POSIX systems (Linux/macOS).

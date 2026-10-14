@@ -1,0 +1,218 @@
+"""Image metadata, keyframe extraction and the media parts of the dashboard."""
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import test_pipeline as fixtures
+
+import keyframes
+import render
+import vrecord
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+def gif(width, height):
+    return b"GIF89a" + struct.pack("<HH", width, height) + b"\x00" * 8
+
+
+def jpeg(width, height):
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00" + b"\x00" * 9
+    sof0 = b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, height, width, 1) + b"\x01\x11\x00"
+    return b"\xff\xd8" + app0 + sof0 + b"\xff\xd9"
+
+
+def webp_vp8x(width, height):
+    body = b"VP8X" + struct.pack("<I", 10) + b"\x00" * 4 + (width - 1).to_bytes(3, "little") \
+        + (height - 1).to_bytes(3, "little")
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+
+
+class ImageSize(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def size(self, data):
+        path = self.tmp / "image"
+        path.write_bytes(data)
+        return vrecord.image_size(path)
+
+    def test_headers_of_each_format(self):
+        self.assertEqual(self.size(fixtures.PNG), (1, 1))
+        self.assertEqual(self.size(gif(321, 123)), (321, 123))
+        self.assertEqual(self.size(jpeg(640, 360)), (640, 360))
+        self.assertEqual(self.size(webp_vp8x(1280, 720)), (1280, 720))
+
+    def test_unknown_or_truncated_input_has_no_size(self):
+        for data in (b"", b"not an image", jpeg(640, 360)[:12], b"RIFF\x00\x00\x00\x00WEBPVP8 "):
+            with self.subTest(data=data):
+                self.assertIsNone(self.size(data))
+
+    def test_registered_images_carry_their_size(self):
+        record = {"artifacts": []}
+        out = self.tmp / "out"
+        (out / "evidence").mkdir(parents=True)
+        source = self.tmp / "shot.png"
+        source.write_bytes(fixtures.PNG)
+        entry = vrecord.register_artifact(out, record, source, "screenshot")
+        self.assertEqual((entry["width"], entry["height"]), (1, 1))
+        log = self.tmp / "output.log"
+        log.write_bytes(fixtures.PNG)
+        self.assertNotIn("width", vrecord.register_artifact(out, record, log, "log"))
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.register_artifact(out, record, source, "screenshot", width=9)
+
+
+class Keyframes(unittest.TestCase):
+    setUp = fixtures.Pipeline.setUp
+    merge = fixtures.Pipeline.merge
+
+    def video(self, scene_change=True):
+        clip = self.scratch / "clip.webm"
+        inputs = ["-f", "lavfi", "-i", "testsrc=duration=3:size=160x120:rate=10"]
+        if scene_change:
+            inputs += ["-f", "lavfi", "-i", "color=c=red:duration=2:size=160x120:rate=10",
+                       "-filter_complex", "[0][1]concat=n=2:v=1"]
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", *inputs, "-c:v", "libvpx", str(clip)], check=True)
+        code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(code, 0, text)
+        return "ART-001"
+
+    def artifacts(self):
+        return json.loads((self.out / vrecord.RECORD).read_text())["artifacts"]
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_interval_frames_carry_ffmpeg_times_and_a_contact_sheet(self):
+        video = self.video()
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1.5", "--max", "3")
+        self.assertEqual(code, 0, text)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([f.get("at_s") for f in frames[:-1]], [0.0, 1.5, 3.0])
+        self.assertTrue(all((f["width"], f["height"]) == (160, 120) for f in frames[:-1]))
+        sheet = frames[-1]
+        self.assertTrue(sheet["sheet"])
+        self.assertEqual(sheet["frames"], [f["id"] for f in frames[:-1]])
+        self.assertTrue(all(f["derived_from"] == video and not f.get("at_s_estimated") for f in frames))
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_scene_mode_finds_the_transition(self):
+        video = self.video()
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--scene", "0.3", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        self.assertEqual([a.get("at_s") for a in self.artifacts() if a["kind"] == "keyframe"], [0.0, 3.0])
+
+    def test_invalid_scene_threshold_is_refused(self):
+        for value in ("0", "1", "-0.2", "nan"):
+            with self.subTest(value=value), mock.patch.object(keyframes.subprocess, "run") as execute:
+                self.assertEqual(fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", value)[0], 1)
+                execute.assert_not_called()
+
+    def test_frames_without_reported_times_are_marked_estimated(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+
+        def fake_ffmpeg(command, **kwargs):
+            pattern = Path(command[-1])
+            for index in (1, 2):
+                (pattern.parent / f"frame-{index:03d}.png").write_bytes(fixtures.PNG)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=fake_ffmpeg):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "2", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([(f["at_s"], f["at_s_estimated"]) for f in frames], [(0, True), (2, True)])
+
+    def test_video_changed_during_extraction_is_refused(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+        evidence = self.out / self.artifacts()[0]["path"]
+
+        def tamper(command, **kwargs):
+            evidence.write_bytes(b"replaced")
+            (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
+            return subprocess.CompletedProcess(command, 0, "pts_time:0", "pts_time:0")
+
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=tamper):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--no-sheet")
+        self.assertEqual(code, 1, text)
+        self.assertEqual([a["kind"] for a in self.artifacts()], ["video"])
+
+
+class Dashboard(unittest.TestCase):
+    setUp = fixtures.Pipeline.setUp
+    merge = fixtures.Pipeline.merge
+    merge_criterion = fixtures.Pipeline.merge_criterion
+    criterion = fixtures.Pipeline.criterion
+    run_suite = fixtures.Pipeline.run_suite
+    base_worktree = fixtures.Pipeline.base_worktree
+    full_run = fixtures.Pipeline.full_run
+
+    def page(self):
+        code, text = fixtures.quiet(render.main, str(self.out), "--lang", "en")
+        self.assertEqual(code, 0, text)
+        return (self.out / "dashboard.html").read_text(), text
+
+    def test_observation_card_index_lightbox_and_cases(self):
+        self.full_run()
+        self.merge_criterion(verdict="Partial")
+        page, text = self.page()
+        self.assertIn('<div class="obs">', page)
+        self.assertIn('href="#lb-ART-006"', page)
+        self.assertIn('id="lb-ART-006"', page)
+        self.assertIn("1×1", page)
+        self.assertIn('id="evidence"', page)
+        self.assertIn("not cited", page)                     # ART-003: a screenshot no criterion cites
+        self.assertIn('<tr class="cited">', page)            # cart::test_total in a run's case table
+        self.assertIn("The declared verdict differs from the computed one", page)
+        self.assertIn("Content-Security-Policy", page)
+        self.assertNotIn("<script", page)
+        self.assertIn("Verified 1", text)
+
+    def test_summary_names_each_criterion_that_is_not_verified(self):
+        self.run_suite("unit", "head")
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit", "e2e"],
+                                  "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit"}],
+                                  "verdict": "Partial"}]})
+        _, text = self.page()
+        self.assertIn("Partial 1", text)
+        self.assertIn("AC-001 Partial: e2e: no evidence cited", text)
+
+    def test_keyframes_link_into_their_video_and_credit_it(self):
+        video = self.scratch / "clip.webm"
+        video.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
+        record = json.loads((self.out / vrecord.RECORD).read_text())
+        frame = self.scratch / "frame-001.png"
+        frame.write_bytes(fixtures.PNG)
+        for at in (0.0, 2.5, 2.5):                           # a repeated extraction of t=2.5
+            vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001",
+                                      commit=record["meta"]["head"], at_s=at)
+        vrecord.save(self.out, record)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "toast", "levels": ["unit", "video"],
+                                  "expected": {"video": "toast appears"}}]})
+        self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-004", "level": "video", "expected": "toast appears", "observed": "toast appears",
+             "matches": True}]}]})
+        page, _ = self.page()
+        self.assertIn("evidence/video/ART-001-clip.webm#t=2.5", page)
+        self.assertIn('poster="evidence/keyframe/ART-002-frame-001.png"', page)
+        strip = page.split('<div class="strip">', 1)[1].split("</div></div>", 1)[0]
+        self.assertEqual(strip.count("<figure>"), 2, strip)  # t=2.5 shown once, the cited frame
+        self.assertIn("ART-004", strip)
+        self.assertNotIn("ART-003", strip)
+        self.assertIn("(via ART-004)", page)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -207,3 +207,17 @@ def validate_record(record):
             require(type(artifact["manual"]) is bool, f"{artifact['id']}: invalid manual flag")
         if "commit" in artifact:
             text(artifact["commit"], f"{artifact['id']}.commit")
+        for key in ("width", "height"):
+            if key in artifact:
+                require(type(artifact[key]) is int and artifact[key] > 0, f"{artifact['id']}: invalid {key}")
+        if "at_s" in artifact:
+            value = artifact["at_s"]
+            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+                    f"{artifact['id']}: invalid at_s")
+        for key in ("sheet", "at_s_estimated"):
+            if key in artifact:
+                require(type(artifact[key]) is bool, f"{artifact['id']}: invalid {key} flag")
+        if "frames" in artifact:
+            list_value(artifact["frames"], f"{artifact['id']}.frames")
+            for frame in artifact["frames"]:
+                identifier(frame, "ART", f"{artifact['id']}.frames")
