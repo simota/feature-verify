@@ -9,12 +9,12 @@ Checks what can be checked mechanically, not whether the feature is good:
   (plus each --allow NAME); --no-render, for JUDGE, accepts a missing or
   stale dashboard.html and skips its stamp check
 - every artifact is still the bytes that were captured (SHA-256)
-- every head run cited as evidence is clean, at the pinned head, finished,
-  wrote fresh JUnit, and its exit code agrees with its results
 - every criterion names required levels including at least one automated level
   (unit or e2e), carries a declared verdict, and that verdict is never stronger
-  than the one computed from the evidence (vrecord.evaluate); a computed
-  Failed must be declared Failed; NotApplicable needs a rationale
+  than the one computed from the evidence (vrecord.evaluate, where a run that
+  is dirty, off the pinned head, timed out, tampered with, or whose exit code
+  disagrees with its JUnit does not count); a computed Failed must be declared
+  Failed; NotApplicable needs a rationale
 - a non-Verified criterion is named in `limitations` or `decisions`
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
@@ -27,7 +27,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import RANK, RECORD, RecordError, evaluate, load  # noqa: E402
+from vrecord import AUTOMATED_LEVELS, RANK, RECORD, RecordError, evaluate, load  # noqa: E402
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -47,20 +47,6 @@ def violations(out, allow, render):
     for problem in broken.values():
         yield problem
 
-    runs = {r["id"]: r for r in record["runs"]}
-    cited = {ch["run"] for c in record["criteria"] for ch in c.get("checks", [])}
-    for run_id in sorted(cited & set(runs)):
-        run = runs[run_id]
-        if run.get("timed_out"):
-            yield f"{run_id} timed out; its results are incomplete"
-        if "junit" not in run:
-            yield f"{run_id} has no JUnit results: {run.get('junit_problem', 'no --junit given')}"
-            continue
-        failing = run["junit"]["failures"] + run["junit"]["errors"]
-        if run.get("label") == "head" and (run.get("exit_code") == 0) != (failing == 0):
-            yield (f"{run_id} exit code {run.get('exit_code')} disagrees with its JUnit "
-                   f"({failing} failing); the results file may not belong to this command")
-
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
     named = " ".join(record.get("limitations", []) + record.get("decisions", []))
@@ -70,11 +56,11 @@ def violations(out, allow, render):
         if declared is None:
             yield f"{cid} has no declared verdict"
             continue
-        if declared == "NotApplicable":
-            if not c.get("rationale"):
-                yield f"{cid} is NotApplicable without a rationale"
+        if declared == "NotApplicable" and not c.get("rationale"):
+            yield f"{cid} is NotApplicable without a rationale"
+        if computed == "NotApplicable":
             continue
-        if not {"unit", "e2e"} & set(c.get("levels", [])):
+        if not set(AUTOMATED_LEVELS) & set(c.get("levels", [])):
             yield f"{cid} requires no automated level; every criterion needs unit or e2e evidence"
         if computed == "Failed" and declared != "Failed":
             yield f"{cid} declares {declared} but its evidence shows a failure"

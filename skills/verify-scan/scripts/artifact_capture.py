@@ -19,33 +19,34 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import RecordError, git_commit, git_dirty, load, register_artifact, save  # noqa: E402
+from vrecord import MEDIA_KINDS, RecordError, git_commit, git_dirty, load, locked, register_artifact, save  # noqa: E402
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
-    parser.add_argument("--kind", choices=("screenshot", "video", "trace"), required=True)
+    parser.add_argument("--kind", choices=MEDIA_KINDS, required=True)
     parser.add_argument("--repo")
     parser.add_argument("--note")
     parser.add_argument("--max-age", type=float, default=3600)
     parser.add_argument("files", nargs="+")
     args = parser.parse_args(argv)
     try:
-        record = load(args.out)
-        repo = Path(args.repo or record["meta"]["repo"])
-        commit, dirty = git_commit(repo), git_dirty(repo)
-        if commit != record["meta"]["head"] or dirty:
-            raise RecordError(f"{repo} is at {commit[:12]}{' (dirty)' if dirty else ''}, "
-                              "not a clean checkout of the pinned head")
-        for name in args.files:
-            path = Path(name)
-            if path.is_file() and time.time() - path.stat().st_mtime > args.max_age:
-                raise RecordError(f"{path} is older than {int(args.max_age)}s; capture it again")
-            entry = register_artifact(args.out, record, path, args.kind, commit=commit,
-                                      manual=True, note=args.note)
-            print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
-        save(args.out, record)
+        with locked(args.out):
+            record = load(args.out)
+            repo = Path(args.repo or record["meta"]["repo"])
+            commit, dirty = git_commit(repo), git_dirty(repo)
+            if commit != record["meta"]["head"] or dirty:
+                raise RecordError(f"{repo} is at {commit[:12]}{' (dirty)' if dirty else ''}, "
+                                  "not a clean checkout of the pinned head")
+            for name in args.files:
+                path = Path(name)
+                if path.is_file() and time.time() - path.stat().st_mtime > args.max_age:
+                    raise RecordError(f"{path} is older than {int(args.max_age)}s; capture it again")
+                entry = register_artifact(args.out, record, path, args.kind, commit=commit,
+                                          manual=True, note=args.note)
+                print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
+            save(args.out, record)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

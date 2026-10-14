@@ -4,7 +4,9 @@ verdict computation that contract_check.py and render.py both use.
 The computed verdict is the only verdict the report trusts. A criterion's
 declared `verdict` may be more cautious than the computed one, never stronger.
 """
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -15,12 +17,16 @@ import subprocess
 import tempfile
 
 RECORD = "verification.json"
-LEVELS = ("unit", "e2e", "visual", "video")
+LOCK = ".verification.lock"
+AUTOMATED_LEVELS = ("unit", "e2e")    # cited as checks of a test run
+OBSERVED_LEVELS = ("visual", "video")  # cited as observations of an image
+LEVELS = AUTOMATED_LEVELS + OBSERVED_LEVELS
 VERDICTS = ("Verified", "Partial", "Unverified", "Failed", "NotApplicable")
 RANK = {"Unverified": 0, "Partial": 1, "Verified": 2}
 CRITERION_ID = re.compile(r"AC-\d{3}")
 RUN_LABELS = ("head", "base", "mutant")
-ARTIFACT_KINDS = ("screenshot", "video", "keyframe", "trace", "log", "junit", "other")
+MEDIA_KINDS = ("screenshot", "video", "trace")
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
 
@@ -64,6 +70,15 @@ def save(out, record):
     os.replace(tmp, out / RECORD)
 
 
+@contextlib.contextmanager
+def locked(out):
+    """Hold OUT's exclusive lock. Every writer loads, changes and saves the record inside it,
+    so a capture and a merge running at the same time never overwrite each other."""
+    with open(Path(out) / LOCK, "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
 def git(repo, *args):
     result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
     if result.returncode != 0:
@@ -75,9 +90,16 @@ def git_commit(repo, ref="HEAD"):
     return git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
 
 
-def git_dirty(repo):
-    """True when tracked files differ from the commit; untracked test output is ignored."""
-    return bool(git(repo, "status", "--porcelain", "--untracked-files=no"))
+def git_dirty(repo, allow=()):
+    """True when tracked files differ from the commit, or when a file that is neither tracked
+    nor ignored exists: a new test or source file that is not committed yet. ALLOW lists
+    untracked files a run uses on purpose (an e2e overlay config); ignored test output never counts."""
+    if git(repo, "status", "--porcelain", "--untracked-files=no"):
+        return True
+    top = Path(git(repo, "rev-parse", "--show-toplevel"))
+    allowed = {Path(p).resolve() for p in allow}
+    untracked = git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/")
+    return any((top / name).resolve() not in allowed for name in untracked.split("\0") if name)
 
 
 def next_id(prefix, items):
@@ -133,7 +155,21 @@ def artifact_problems(out, record):
     return problems
 
 
-def _check_status(check, record, runs):
+def run_problem(run, broken):
+    """Why a clean head run's results cannot count, or None."""
+    if run.get("timed_out"):
+        return f"{run['id']} timed out; its results are incomplete"
+    for key in ("log", "junit_artifact"):
+        if run.get(key) in broken:
+            return broken[run[key]]
+    junit = run.get("junit")
+    if junit and (run.get("exit_code") == 0) != (junit["failures"] + junit["errors"] == 0):
+        return (f"{run['id']} exit code {run.get('exit_code')} disagrees with its JUnit; "
+                "the results file may not belong to this command")
+    return None
+
+
+def _check_status(check, record, runs, broken):
     """Return (status, note) for one unit/e2e check."""
     meta = record["meta"]
     run = runs.get(check["run"])
@@ -143,6 +179,9 @@ def _check_status(check, record, runs):
         return "weak", f"{run['id']} is not a clean run at the pinned head"
     if run.get("level") != check["level"]:
         return "weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}"
+    problem = run_problem(run, broken)
+    if problem:
+        return "weak", problem
     case = find_case(run, check["test"])
     if case is None:
         return "missing", f"{check['test']} is not in {run['id']}'s results"
@@ -156,12 +195,16 @@ def _check_status(check, record, runs):
     flaky = [rid for rid, status in statuses if status != "passed"]
     if flaky:
         return "failed", f"{check['test']} is flaky: not passed in {', '.join(flaky)}"
+    unreadable = [r["id"] for r in head_runs if "junit" not in r and r.get("exit_code") != 0]
+    if unreadable:
+        return "weak", (f"{', '.join(unreadable)} ended unsuccessfully without readable JUnit; "
+                        f"whether {check['test']} passed there is unknown")
     if check["level"] == "e2e" and len(statuses) < MIN_E2E_REPEATS:
         return "weak", f"{check['test']} passed in {len(statuses)} e2e run(s); {MIN_E2E_REPEATS} are required"
     if check.get("proof"):
         counter = [r for r in runs.values()
                    if (r.get("label") == "base" and r.get("commit") == meta.get("base"))
-                   or r.get("label") == "mutant"]
+                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"])]
         red = [r["id"] for r in counter for c in [find_case(r, check["test"])] if c and c["status"] in FAILING]
         if not red:
             return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
@@ -195,16 +238,12 @@ def evaluate(out, record):
     runs = {r["id"]: r for r in record.get("runs", [])}
     arts = {a["id"]: a for a in record.get("artifacts", [])}
     broken = artifact_problems(out, record)
-    for run in runs.values():
-        for key in ("log", "junit_artifact"):
-            if run.get(key) in broken:
-                broken.setdefault(run["id"], broken[run[key]])
     result = {}
     for c in record.get("criteria", []):
         levels = {}
         for level in c.get("levels", []):
-            if level in ("unit", "e2e"):
-                items = [_check_status(ch, record, runs) for ch in c.get("checks", []) if ch["level"] == level]
+            if level in AUTOMATED_LEVELS:
+                items = [_check_status(ch, record, runs, broken) for ch in c.get("checks", []) if ch["level"] == level]
             else:
                 items = [_observation_status(o, record, arts, broken)
                          for o in c.get("observations", []) if o["level"] == level]
@@ -216,10 +255,11 @@ def evaluate(out, record):
                 levels[level] = next(i for i in items if i[0] == "ok")
             else:
                 levels[level] = items[0]
-        if c.get("verdict") == "NotApplicable":
-            computed = "NotApplicable"
-        elif any(s == "failed" for s, _ in levels.values()):
+        # A declared NotApplicable stands for missing evidence, never for evidence of a failure.
+        if any(s == "failed" for s, _ in levels.values()):
             computed = "Failed"
+        elif c.get("verdict") == "NotApplicable":
+            computed = "NotApplicable"
         elif levels and all(s == "ok" for s, _ in levels.values()):
             computed = "Verified"
         elif any(s == "ok" for s, _ in levels.values()):

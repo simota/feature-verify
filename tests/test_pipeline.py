@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -25,24 +26,27 @@ import contract_check  # noqa: E402
 import record  # noqa: E402
 import render  # noqa: E402
 import run_capture  # noqa: E402
+import vrecord  # noqa: E402
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
 
 SUITE = textwrap.dedent("""\
-    import os, sys
+    import os, sys, time
     from pathlib import Path
     status = os.environ.get("SUITE_STATUS") or Path("status.txt").read_text().strip()
-    body = "" if status == "pass" else "<failure message='boom'/>"
+    body = "" if status in ("pass", "hang") else "<failure message='boom'/>"
     Path("out").mkdir(exist_ok=True)
     Path("out/junit.xml").write_text(
         "<testsuites><testsuite name='s'>"
         "<testcase classname='cart' name='test_total'>" + body + "</testcase>"
         "<testcase classname='cart' name='test_other'/>"
-        "</testsuite></testsuites>")
+        + ("" if status == "broken" else "</testsuite></testsuites>"))
     Path("out/media").mkdir(exist_ok=True)
     Path("out/media/cart.png").write_bytes(bytes.fromhex(sys.argv[1]))
-    sys.exit(0 if status == "pass" else 1)
+    if status == "hang":
+        time.sleep(30)
+    sys.exit(0 if status in ("pass", "hang") else 1)
 """)
 
 
@@ -78,13 +82,13 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(quiet(record.main, "init", str(self.out), "--feature", "cart total",
                                "--repo", str(self.repo), "--head", "HEAD", "--base", "HEAD~1")[0], 0)
 
-    def run_suite(self, level, label, cwd=None, status=None):
+    def run_suite(self, level, label, cwd=None, status=None, extra=()):
         env = dict(os.environ)
         if status:
             os.environ["SUITE_STATUS"] = status
         try:
             args = [str(self.out), "--level", level, "--label", label, "--junit", "out/junit.xml",
-                    "--collect", "out/media"]
+                    "--collect", "out/media", *extra]
             if cwd:
                 args += ["--cwd", str(cwd)]
             return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", PNG.hex())
@@ -224,6 +228,107 @@ class Pipeline(unittest.TestCase):
         code, output = quiet(contract_check.main, str(self.out))
         self.assertIn("unexpected output notes.txt", output)
         self.assertIn("not rendered from the current verification.json", output)
+
+    def levels(self):
+        record_ = json.loads((self.out / "verification.json").read_text())
+        return vrecord.evaluate(self.out, record_)[0]["AC-001"]["levels"]
+
+    def test_timed_out_run_does_not_count(self):
+        self.full_run()
+        self.run_suite("e2e", "head", status="hang", extra=("--timeout", "2"))  # RUN-005
+        self.merge_criterion(
+            checks=[{"run": "RUN-001", "test": "cart::test_total", "level": "unit", "proof": True},
+                    {"run": "RUN-005", "test": "cart::test_total", "level": "e2e"}])
+        self.assertEqual(self.levels()["e2e"][0], "weak")
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("evidence supports Partial", output)
+        self.assertIn("RUN-005 timed out", output)
+
+    def test_tampered_junit_weakens_the_check_and_is_reported_once(self):
+        self.full_run()
+        self.merge_criterion()
+        (self.out / "evidence/junit/ART-002-junit.xml").write_text("<testsuites/>")
+        self.assertEqual(self.levels()["unit"][0], "weak")
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertEqual(output.count("VIOLATION ART-002"), 1, output)
+
+    def test_untracked_file_makes_the_run_dirty_unless_named_as_overlay(self):
+        (self.repo / "test_new.py").write_text("# uncommitted test\n")
+        self.run_suite("unit", "head")
+        self.run_suite("unit", "head", extra=("--overlay", "test_new.py"))
+        runs = json.loads((self.out / "verification.json").read_text())["runs"]
+        self.assertTrue(runs[0]["dirty"])
+        self.assertFalse(runs[1]["dirty"])
+        self.assertEqual(runs[1]["overlay"], [str((self.repo / "test_new.py").resolve())])
+
+    def test_not_applicable_cannot_hide_a_failure(self):
+        self.full_run()
+        self.run_suite("e2e", "head", status="fail")  # RUN-005
+        self.merge_criterion(verdict="NotApplicable", rationale="out of scope")
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("declares NotApplicable but its evidence shows a failure", output)
+
+    def test_not_applicable_without_evidence_passes(self):
+        self.run_suite("unit", "head")
+        self.merge({"criteria": [{"id": "AC-001", "statement": "Old export", "levels": ["unit"],
+                                  "verdict": "NotApplicable", "rationale": "export was removed"}]})
+        code, output = self.gate()
+        self.assertEqual(code, 0, output)
+
+    def test_unreadable_junit_still_records_the_run(self):
+        code, output = self.run_suite("e2e", "head", status="broken")
+        self.assertEqual(code, 0, output)
+        run = json.loads((self.out / "verification.json").read_text())["runs"][-1]
+        self.assertEqual(run["exit_code"], 1)
+        self.assertNotIn("junit", run)
+        self.assertIn("not readable JUnit XML", run["junit_problem"])
+        self.assertIn("junit_artifact", run)
+
+    def test_crashed_head_run_keeps_the_check_from_ok(self):
+        self.full_run()
+        self.run_suite("e2e", "head", status="broken")  # RUN-005: crashed, unreadable JUnit
+        self.merge_criterion()
+        self.assertEqual(self.levels()["e2e"][0], "weak")
+        self.assertIn("RUN-005 ended unsuccessfully", self.levels()["e2e"][1])
+
+    def test_merge_during_a_run_is_kept(self):
+        fragment = self.scratch / "during.json"
+        fragment.write_text(json.dumps({"limitations": ["merged while the suite ran"]}))
+        code, output = quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head", "--",
+                             sys.executable, str(SCRIPTS / "record.py"), "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 0, output)
+        saved = json.loads((self.out / "verification.json").read_text())
+        self.assertEqual(saved["limitations"], ["merged while the suite ran"])
+        self.assertEqual([r["id"] for r in saved["runs"]], ["RUN-001"])
+
+    def test_expected_and_observation_in_one_merge_call_are_refused(self):
+        self.full_run()
+        first = self.scratch / "expected.json"
+        first.write_text(json.dumps({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
+                                                   "levels": ["unit", "e2e", "visual"],
+                                                   "expected": {"visual": "total 1,200"}}]}))
+        second = self.scratch / "observed.json"
+        second.write_text(json.dumps({"criteria": [self.criterion()]}))
+        code, output = quiet(record.main, "merge", str(self.out), str(first), str(second))
+        self.assertEqual(code, 1)
+        self.assertIn("observations in a later merge", output)
+    def test_mutant_run_must_be_at_the_pinned_head(self):
+        code, output = self.run_suite("unit", "mutant", cwd=self.base_worktree())
+        self.assertEqual(code, 1)
+        self.assertIn("not the pinned head", output)
+
+
+
+class Vocabulary(unittest.TestCase):
+    def test_levels_labels_and_kinds_are_spelled_only_in_vrecord(self):
+        literals = re.compile(r"""\(\s*["'](unit|e2e|visual|video|head|base|mutant|screenshot|trace)["']\s*,"""
+                              r"""\s*["'](unit|e2e|visual|video|head|base|mutant|screenshot|video|trace)["']""")
+        for script in SCRIPTS.glob("*.py"):
+            if script.name != "vrecord.py":
+                self.assertIsNone(literals.search(script.read_text()), f"{script.name} spells a vocabulary tuple")
 
 
 if __name__ == "__main__":

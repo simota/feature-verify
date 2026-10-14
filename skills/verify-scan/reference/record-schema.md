@@ -14,7 +14,7 @@ violation you do not understand.
                 "observations": [{"artifact": "ART-006", "level": "visual", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"}],
                 "verdict": "Verified", "rationale": "…"}],
   "runs": [{"id": "RUN-001", "level": "unit", "label": "head", "command": ["…"], "cwd": "…", "commit": "<sha>",
-            "dirty": false, "exit_code": 0, "timed_out": false, "started": "…", "duration_s": 3.2,
+            "dirty": false, "overlay": ["…/playwright.verify.config.ts"], "exit_code": 0, "timed_out": false, "started": "…", "duration_s": 3.2,
             "log": "ART-001", "junit_artifact": "ART-002", "artifacts": ["ART-003"],
             "junit": {"tests": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "cases": [{"name": "…", "classname": "…", "status": "passed"}]}}],
   "artifacts": [{"id": "ART-001", "kind": "log", "path": "evidence/log/ART-001-output.log", "sha256": "…", "bytes": 120,
@@ -31,7 +31,7 @@ Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 | Status | Meaning |
 |---|---|
 | `ok` | Evidence present, fresh, intact, passing (and proven, when `proof`) |
-| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact |
+| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact, a timed-out run, an exit code that disagrees with its JUnit, or another head run of that level that failed without readable JUnit |
 | `failed` | A cited test failed or errored at head, failed in another head run (flaky), or an observation does not match |
 | `missing` | Nothing cited, an unknown run or artifact, or the test is not in the run's results |
 

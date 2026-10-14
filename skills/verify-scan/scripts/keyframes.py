@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import RecordError, load, register_artifact, save  # noqa: E402
+from vrecord import RecordError, load, locked, register_artifact, save  # noqa: E402
 
 
 def main(argv=None):
@@ -32,27 +32,28 @@ def main(argv=None):
     parser.add_argument("--max", type=int, default=12)
     args = parser.parse_args(argv)
     try:
-        record = load(args.out)
-        video = next((a for a in record["artifacts"] if a["id"] == args.video), None)
-        if not video or video["kind"] != "video":
-            raise RecordError(f"{args.video} is not a recorded video artifact")
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
-            raise RecordError("ffmpeg not found", code=3)
-        with tempfile.TemporaryDirectory() as scratch:
-            pattern = Path(scratch) / "frame-%03d.png"
-            proc = subprocess.run([ffmpeg, "-v", "error", "-i", str(Path(args.out) / video["path"]),
-                                   "-vf", f"fps=1/{args.every}", "-frames:v", str(args.max), str(pattern)],
-                                  capture_output=True, text=True)
-            frames = sorted(Path(scratch).glob("frame-*.png"))
-            if proc.returncode != 0 or not frames:
-                raise RecordError(f"ffmpeg failed: {proc.stderr.strip()[:300] or 'no frames'}", code=3)
-            for index, frame in enumerate(frames):
-                entry = register_artifact(args.out, record, frame, "keyframe", derived_from=video["id"],
-                                          run=video.get("run"), commit=video.get("commit"),
-                                          at_s=round(index * args.every, 2))
-                print(f"{entry['id']} t={entry['at_s']}s {entry['path']}")
-        save(args.out, record)
+        with locked(args.out):
+            record = load(args.out)
+            video = next((a for a in record["artifacts"] if a["id"] == args.video), None)
+            if not video or video["kind"] != "video":
+                raise RecordError(f"{args.video} is not a recorded video artifact")
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise RecordError("ffmpeg not found", code=3)
+            with tempfile.TemporaryDirectory() as scratch:
+                pattern = Path(scratch) / "frame-%03d.png"
+                proc = subprocess.run([ffmpeg, "-v", "error", "-i", str(Path(args.out) / video["path"]),
+                                       "-vf", f"fps=1/{args.every}", "-frames:v", str(args.max), str(pattern)],
+                                      capture_output=True, text=True)
+                frames = sorted(Path(scratch).glob("frame-*.png"))
+                if proc.returncode != 0 or not frames:
+                    raise RecordError(f"ffmpeg failed: {proc.stderr.strip()[:300] or 'no frames'}", code=3)
+                for index, frame in enumerate(frames):
+                    entry = register_artifact(args.out, record, frame, "keyframe", derived_from=video["id"],
+                                              run=video.get("run"), commit=video.get("commit"),
+                                              at_s=round(index * args.every, 2))
+                    print(f"{entry['id']} t={entry['at_s']}s {entry['path']}")
+            save(args.out, record)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

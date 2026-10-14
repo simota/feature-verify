@@ -27,8 +27,9 @@ a limitation, not proof.
 
 ## Mutant run (no usable base, or a refactor)
 
-Break the feature on purpose in a scratch copy or a worktree at head: invert
-the condition, return the old value, remove the call. One mutation per run,
+Break the feature on purpose in a worktree at `meta.head` (`run_capture.py`
+refuses a mutant run at any other commit): invert the condition, return the
+old value, remove the call. One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`. Never leave a mutation in the requester's tree.
 

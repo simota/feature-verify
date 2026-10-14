@@ -33,7 +33,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    CRITERION_ID, LEVELS, RecordError, VERDICTS, git_commit, load, save, utc_now,
+    AUTOMATED_LEVELS, CRITERION_ID, LEVELS, OBSERVED_LEVELS, RecordError, VERDICTS, git_commit, load,
+    locked, save, utc_now,
 )
 
 PINNED_META = {"head", "base", "repo", "created"}
@@ -82,38 +83,47 @@ def check_criterion(c):
     for check in c.get("checks", []):
         if set(check) - CHECK_KEYS or not {"run", "test", "level"} <= set(check):
             raise RecordError(f"{c['id']}: a check needs run, test, level (and optional proof): {check!r:.120}")
-        if check["level"] not in ("unit", "e2e"):
-            raise RecordError(f"{c['id']}: a check's level is unit or e2e, not {check['level']!r}")
+        if check["level"] not in AUTOMATED_LEVELS:
+            raise RecordError(f"{c['id']}: a check's level is one of {AUTOMATED_LEVELS}, not {check['level']!r}")
     expected = c.get("expected", {})
-    if not isinstance(expected, dict) or set(expected) - {"visual", "video"} \
+    if not isinstance(expected, dict) or set(expected) - set(OBSERVED_LEVELS) \
             or not all(isinstance(v, str) and v.strip() for v in expected.values()):
         raise RecordError(f"{c['id']}: expected maps visual/video to the text each image must show")
     for obs in c.get("observations", []):
         if set(obs) - OBSERVATION_KEYS or not {"artifact", "level", "expected", "observed", "matches"} <= set(obs):
             raise RecordError(f"{c['id']}: an observation needs artifact, level, expected, observed, matches: {obs!r:.120}")
-        if obs["level"] not in ("visual", "video") or not isinstance(obs["matches"], bool):
-            raise RecordError(f"{c['id']}: an observation's level is visual or video and matches is true/false")
+        if obs["level"] not in OBSERVED_LEVELS or not isinstance(obs["matches"], bool):
+            raise RecordError(f"{c['id']}: an observation's level is one of {OBSERVED_LEVELS} and matches is true/false")
 
 
-def check_expected_first(c, prior):
-    """An observation may only repeat an `expected` merged before any image was opened."""
-    recorded = (prior or {}).get("expected", {})
+def check_expected_first(c, prior, earlier):
+    """An observation may only repeat an `expected` merged before any image was opened: EARLIER
+    holds the criterion's `expected` as an earlier `merge` call left it, so a fragment in the
+    same call cannot supply it."""
+    current = (prior or {}).get("expected", {})
     observed = {o["level"] for o in (prior or {}).get("observations", [])}
     for level, text in c.get("expected", {}).items():
-        if level in observed and recorded.get(level) != text:
+        if level in observed and current.get(level) != text:
             raise RecordError(f"{c['id']}: expected[{level}] is already observed and cannot change")
     for obs in c.get("observations", []):
-        if obs["level"] not in recorded:
+        if obs["level"] not in earlier or current.get(obs["level"]) != earlier[obs["level"]]:
             raise RecordError(f"{c['id']}: merge expected[{obs['level']}] in PLAN, before opening any image, "
-                              "then the observations in a later fragment")
-        if obs["expected"] != recorded[obs["level"]]:
+                              "then the observations in a later merge")
+        if obs["expected"] != earlier[obs["level"]]:
             raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{obs['level']}] verbatim")
 
 
 def merge(args):
     out = Path(args.out)
+    with locked(out):
+        merge_locked(out, args.fragments)
+    print(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}")
+
+
+def merge_locked(out, fragments):
     record = load(out)
-    for path in args.fragments:
+    earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
+    for path in fragments:
         try:
             fragment = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -136,7 +146,7 @@ def merge(args):
             raise RecordError(f"{path}: adds {len(new)} criteria; at most {MAX_NEW} per fragment")
         for c in fragment.get("criteria", []):
             check_criterion(c)
-            check_expected_first(c, known.get(c["id"]))
+            check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             if c["id"] in known:
                 known[c["id"]].update(c)
             else:
@@ -148,7 +158,6 @@ def merge(args):
                     record[section].append(item)
     record["criteria"].sort(key=lambda c: c["id"])
     save(out, record)
-    print(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}")
 
 
 def main(argv=None):

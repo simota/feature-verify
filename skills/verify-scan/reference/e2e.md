@@ -23,7 +23,9 @@ Tracked tests and config stay untouched. For Playwright, screenshots and
 videos have no command-line switch, so add an **untracked overlay config**
 next to the repository's own config (same directory, so relative paths such as
 `testDir` resolve the same way). It adds no assertion and changes no tracked
-file, so the tree stays clean; delete it after the runs:
+file; name it with `--overlay` on every run so it is recorded and does not make
+the run dirty (any other untracked, unignored file does), and delete it after
+the runs:
 
 ```ts
 // playwright.verify.config.ts — untracked, removed after the runs
@@ -59,11 +61,11 @@ explained. Do not retry until green: retries hide flakiness, so every run has
 retries off and writes JUnit to the path given to `--junit`:
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
 ```
 
-With test changes committed, drop `--config` and keep the rest.
+With test changes committed, drop `--overlay` and `--config` and keep the rest.
 
 ## What an e2e assertion must show
 

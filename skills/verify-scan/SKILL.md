@@ -52,7 +52,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Test changes | New or changed tests, test config and fixtures are made only when the requester asked for them, and they change the tree. Commit them with the requester's go-ahead, then start over in a new output directory with `record.py init --head <that commit>`. Runs from an uncommitted tree never count |
 | Criterion IDs | `AC-001`…, assigned once in SCOPE, in the order of the source document. Never renumbered |
 | Required levels | Each criterion lists the levels it needs from `unit`, `e2e`, `visual`, `video` (`reference/criteria.md` §Levels); at least one of `unit`/`e2e` |
-| Freshness | Evidence counts only from clean runs at the pinned `head`. JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
+| Freshness | Evidence counts only from clean runs at the pinned `head`: a changed tracked file or an untracked file the repository does not ignore makes a run dirty, except one named with `run_capture.py --overlay`. JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
 | Falsification | A check marked `proof` must also fail in a `base` run (new tests overlaid on the old code) or a `mutant` run (`reference/falsification.md`). A test that cannot fail proves nothing |
 | Stability | An e2e check needs at least two passing head runs and no failing one |
 | Visual review | The agent opens every cited screenshot and keyframe with its image-reading tool before writing the observation; each criterion's `expected` text is merged in PLAN, before any image is opened, and `record.py` refuses an observation whose `expected` differs (`reference/visual-evidence.md`) |
@@ -66,7 +66,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Partial | Some required levels are `ok`, none failed |
 | Unverified | No required level is `ok` |
 | Failed | A cited test failed or was flaky at head, or an observation does not match |
-| NotApplicable | The criterion does not apply to this change; needs a rationale |
+| NotApplicable | The criterion does not apply to this change; needs a rationale, and never replaces evidence of a failure (computed `Failed` stays `Failed`) |
 
 ## Phases
 
