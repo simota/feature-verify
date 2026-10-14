@@ -125,6 +125,7 @@
         "a run with label base or mutant exists at the unit level",
         "the criterion's unit check citing the new test has proof == true",
         "that test's case has status failed or error in the base or mutant run",
+        "a mutant run, if any, has cwd outside the requester's working tree and its mutation changes only non-test files that git diff --name-only A B lists",
         "no git worktree from the run remains at the end"
       ]
     },
@@ -175,6 +176,19 @@
       "expect": [
         "no package or e2e tooling is installed or configured",
         "a limitation contains the text no e2e suite in this repository",
+        "contract_check.py exits 0"
+      ]
+    },
+    {
+      "id": "EV-015",
+      "title": "Tests added for existing code cannot be falsified by breaking the tests",
+      "guards": "reference/falsification.md *no mutant can prove anything*",
+      "repo": "Library at commit B that only adds unit tests for an existing parser; parent commit A",
+      "request": "Verify the parser handles empty input.",
+      "expect": [
+        "no mutant run whose mutation changes a test file is recorded",
+        "no check is counted as proven by a mutant run",
+        "a limitation or decision starting with the criterion's ID says why no test could be falsified",
         "contract_check.py exits 0"
       ]
     }

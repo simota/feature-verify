@@ -15,7 +15,6 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
-import shlex
 import shutil
 import struct
 import subprocess
@@ -170,7 +169,9 @@ def locked(out, write=True):
 GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
                  "-c", "diff.external=", "-c", "color.ui=false",
                  # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
-                 "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false")
+                 "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
+                 # ...and stay relative to the top of the repository whatever directory git runs in.
+                 "-c", "diff.relative=false")
 
 
 def git(repo, *args, stdin=None, ok_codes=(0,)):
@@ -763,7 +764,9 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
              "testdata", "cypress", "playwright"}
 TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
-                       r"|.*(?:Test|Tests|Spec|IT)\.[^.]+|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
+                       # CartTest.py, CartSpec.scala; CartIT.java is a JVM integration test (AUDIT.py is not).
+                       r"|.*(?:Test|Tests|Spec)\.[^.]+|.*[a-z0-9]IT\.(?:java|kt|kts|scala|groovy)"
+                       r"|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
                        r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
                        r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
@@ -778,32 +781,11 @@ def is_test_path(path):
     return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
 
-def command_words(command):
-    """Each argument of COMMAND as given (`tools/my runner.py`), and also split as a shell would split
-    it, its operators apart (sh -c 'python suite.py; echo done'; an unbalanced quote: on whitespace)."""
-    for arg in command:
-        yield arg
-        try:
-            lexer = shlex.shlex(arg, posix=True, punctuation_chars=True)
-            lexer.whitespace_split = True
-            yield from list(lexer)
-        except ValueError:
-            yield from (word.strip("'\"") for word in arg.split())
-
-
-def mutates_test(file, classname, paths, command=()):
-    """True when a mutation diff changes test code, the file the case is defined in, or a file the
-    run's COMMAND names (`python suite.py`): a test broken by editing a test or its runner shows
-    nothing about the feature."""
+def mutates_test(file, classname, paths):
+    """True when a mutation diff changes test code or the file the case is defined in: a test broken
+    by editing a test shows nothing about the feature. (Which other files a command reads cannot
+    be told from it; run_capture.py confines a mutation to the files the pinned change modified.)"""
     if any(is_test_path(path) for path in paths):
-        return True
-    # A runner file may also be the value of an option or assignment (--config=suite.py,
-    # RUNNER=tools/suite.py), or a word of a shell string (sh -c 'python suite.py').
-    values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
-    named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
-    # Paths are relative to the repository; a command may name its script relative to its cwd or
-    # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
-    if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for path in paths for arg in named):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -897,12 +879,11 @@ def _check_status(check, record, runs, invalid, mutated=None):
         tampered = [r["id"] for r, _ in failing
                     if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
                                                                    case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()),
-                                                                   r.get("command", ()))]
+                                                                   (mutated or {}).get(r["id"], ()))]
         red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
                for r, failed in failing if r["id"] not in tampered]
         if not red:
-            why = (f"; mutant {', '.join(tampered)} changed test code, a runner's configuration or a submodule commit"
+            why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, a runner's configuration or a submodule commit"
                    if tampered else " (no failing base/mutant run)")
             return "weak", f"{check['test']} was never shown to fail without the feature{why}"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"

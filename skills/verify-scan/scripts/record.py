@@ -73,7 +73,7 @@ def init(args):
         meta["base"] = git_commit(repo, args.base)
         if meta["base"] == meta["head"]:
             raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
-                              "(omit --base and use a mutant run instead)")
+                              "(pass the commit before the feature, such as the merge base with the target branch)")
     out.mkdir(parents=True, exist_ok=True)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}

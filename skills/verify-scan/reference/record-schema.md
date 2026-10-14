@@ -94,10 +94,10 @@ changes no test code — nothing under a test directory (`tests/`, `spec/`,
 command (`playwright.config.ts`, `pytest.ini`, `package.json`, `pyproject.toml`,
 `Makefile`, `pom.xml`, …), no submodule moved to another commit — and not the
 file the cited test is defined in (its `file`, or what its classname names): a
-test broken by editing test code shows nothing, and neither does a file the
-run's command names (`python suite.py`). These are conventions, not a proof;
-`run_capture.py` also refuses a mutation outside the non-test files the pinned
-change modified, and a mutant run counts only in a record with a pinned base;
+test broken by editing test code shows nothing. These are conventions, not a
+proof, and which other files a command reads (a runner script, an inherited
+`$RUNNER`) cannot be told from it, so `run_capture.py` refuses a mutation
+outside the non-test files the pinned change modified, and a mutant run counts only in a record with a pinned base;
 the mutation diff stays linked from the report for the reader to judge.
 
 Dirty ignores local git settings: only the repository's `.gitignore` files hide

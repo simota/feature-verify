@@ -77,13 +77,15 @@ def representative_media_paths(repo):
 
 def path_dependent_filters(repo):
     """Filter drivers that are given the file's path: a clean command using %f, or a long-running
-    `process` filter, which receives a pathname with every request."""
+    `process` filter, which receives a pathname with every request. Git LFS's own process filter
+    stores a pointer to the content alone, so it is checked once per attribute set like a plain
+    filter: a repository with thousands of LFS media files would otherwise run it per file."""
     config = git(repo, "config", "-z", "--get-regexp", r"^filter\..*\.(clean|process)$", ok_codes=(0, 1))
     drivers = set()
     for entry in config.split("\0"):
         key, _, command = entry.partition("\n")
         driver, _, kind = key[len("filter."):].rpartition(".")
-        if kind == "process" or "%f" in command:
+        if (kind == "process" and command.split()[:2] != ["git-lfs", "filter-process"]) or "%f" in command:
             drivers.add(driver)
     return drivers
 

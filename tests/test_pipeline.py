@@ -98,6 +98,12 @@ class Pipeline(unittest.TestCase):
             os.environ.clear()
             os.environ.update(env)
 
+    def head_worktree(self):
+        """A worktree at the pinned head: mutant runs break the feature there, never in the repo."""
+        tree = self.tmp / "mutant"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD")
+        return tree
+
     def base_worktree(self):
         tree = self.tmp / "base"
         git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
@@ -187,7 +193,7 @@ class Pipeline(unittest.TestCase):
         os.utime(self.repo / "out/junit.xml", (old, old))
         code, _ = quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
                         "--junit", "out/junit.xml", "--", sys.executable, "-c", "pass")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 3)   # recorded; it cannot count
         run = json.loads((self.out / "verification.json").read_text())["runs"][-1]
         self.assertNotIn("junit", run)
         self.assertIn("not written by this run", run["junit_problem"])
@@ -295,7 +301,7 @@ class Pipeline(unittest.TestCase):
 
     def test_unreadable_junit_still_records_the_run(self):
         code, output = self.run_suite("e2e", "head", status="broken")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 3, output)   # recorded; it cannot count
         run = json.loads((self.out / "verification.json").read_text())["runs"][-1]
         self.assertEqual(run["exit_code"], 1)
         self.assertNotIn("junit", run)
@@ -312,9 +318,10 @@ class Pipeline(unittest.TestCase):
     def test_merge_during_a_run_is_kept(self):
         fragment = self.scratch / "during.json"
         fragment.write_text(json.dumps({"limitations": ["merged while the suite ran"]}))
-        code, output = quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head", "--",
+        code, output = quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                             "--junit", "out/junit.xml", "--",
                              sys.executable, str(SCRIPTS / "record.py"), "merge", str(self.out), str(fragment))
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 3, output)                           # recorded; it wrote no JUnit
         saved = json.loads((self.out / "verification.json").read_text())
         self.assertEqual(saved["limitations"], ["merged while the suite ran"])
         self.assertEqual([r["id"] for r in saved["runs"]], ["RUN-001"])
