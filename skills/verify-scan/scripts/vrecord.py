@@ -167,7 +167,9 @@ def locked(out, write=True):
 # Settings that would let local state answer for the checkout: replacement objects, a file
 # system monitor that reports nothing changed, and attributes outside the repository.
 GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
-                 "-c", "diff.external=", "-c", "color.ui=false")
+                 "-c", "diff.external=", "-c", "color.ui=false",
+                 # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
+                 "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false")
 
 
 def git(repo, *args, stdin=None, ok_codes=(0,)):
@@ -266,9 +268,11 @@ def dirty_reason(repo, allow=()):
                           if PurePosixPath(name).parent.as_posix() != "."})
     matches = git(top, "check-ignore", "-z", "-v", "--stdin", stdin="".join(f"{d}\0" for d in directories),
                   ok_codes=(0, 1)).split("\0") if directories else []
+    work_tree = top.resolve()
     ignored = {path for source, _, pattern, path in zip(*[iter(matches)] * 4)
-               if PurePosixPath(source).name == ".gitignore" and not PurePosixPath(source).is_absolute()
-               and not source.startswith(".git/") and not pattern.startswith("!")}
+               if PurePosixPath(source).name == ".gitignore" and not pattern.startswith("!")
+               and (top / source).resolve().is_relative_to(work_tree)
+               and ".git" not in (top / source).resolve().relative_to(work_tree).parts}
     for name in names:
         directory = PurePosixPath(name).parent.as_posix()
         if directory in ignored or tool_owned(repo, top, name):
@@ -605,7 +609,7 @@ def run_evidence_problems(out, record, broken):
     return problems
 
 
-def case_identity(case, root=None, suites=False):
+def case_identity(case, root=None, host=None):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
     so the same test in a head checkout and a base worktree is still the same case. The run's cwd
     is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
@@ -615,14 +619,16 @@ def case_identity(case, root=None, suites=False):
             with contextlib.suppress(ValueError):
                 file = PurePosixPath(candidate).relative_to(root).as_posix()
                 break
-    # A suite's hostname tells Playwright projects apart in e2e runs; in unit runs it is the machine's
-    # name (pytest), which a container may change from run to run.
-    project = case.get("project") or (case.get("suite", "") if suites else "")
+    # A suite's hostname names the Playwright project; pytest and vitest write the machine's name
+    # there, which a container may change from run to run. HOST is the run's machine (None: ignore
+    # suites), and a suite equal to it names no project.
+    suite = case.get("suite", "") if host is not None and case.get("suite") != host else ""
+    project = case.get("project") or suite
     return project, case.get("classname", ""), case["name"], file
 
 
-def same_case(left, right, left_root=None, right_root=None, suites=False):
-    return case_identity(left, left_root, suites) == case_identity(right, right_root, suites)
+def same_case(left, right, left_root=None, right_root=None, left_host=None, right_host=None):
+    return case_identity(left, left_root, left_host) == case_identity(right, right_root, right_host)
 
 
 def mutated_files(out, record, invalid):
@@ -648,16 +654,22 @@ def mutated_files(out, record, invalid):
     return result
 
 
+# File names test runners collect: test_cart.py, cart_test.go, cart.spec.ts, CartTest.java, ...
+TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:spec|test)\.[cm]?[jt]sx?"
+                       r"|[^/]*(?:Test|Tests|Spec)\.(?:java|kt|scala|cs|swift))$")
+
+
 def mutates_test(file, classname, paths):
-    """True when a mutation diff changes the file the case is defined in: a test broken by editing
-    the test itself shows nothing about the feature."""
+    """True when a mutation diff changes a test file or the file the case is defined in: a test
+    broken by editing a test shows nothing about the feature."""
+    if any(TEST_FILE.search(path) for path in paths):
+        return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
-    # Playwright and Jest use the test's file as classname (cart.spec.ts); a dotted classname names its
-    # module (tests.test_cart.TestCart -> tests/test_cart); a bare one (`cart`) names no file reliably.
+    # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
+    # (com.acme.cart.CartTest -> com/acme/cart/CartTest); a bare one (`cart`) names no file reliably.
     as_file = classname if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname) else ""
-    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name]
-    parts = classname.replace("::", ".").split(".")
-    names += ["/".join(parts[:depth]) for depth in range(2, len(parts) + 1)]
+    dotted = "/".join(classname.replace("::", ".").split(".")) if "." in classname and not as_file else ""
+    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name] + [dotted]
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
@@ -688,8 +700,10 @@ def _check_status(check, record, runs, invalid, mutated=None):
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
+        # Unit checks never use suites; a run recorded before hosts were (no `host`) neither.
+        hosts = (run.get("host"), other.get("host")) if check["level"] == "e2e" else (None, None)
         return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run.get("cwd"), other.get("cwd"), suites=check["level"] == "e2e")]
+                if same_case(case, c, run.get("cwd"), other.get("cwd"), *hosts)]
 
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]

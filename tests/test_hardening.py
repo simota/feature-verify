@@ -40,7 +40,7 @@ class EvidenceGate(unittest.TestCase):
         run = {"id": rid, "level": level, "label": label, "commit": commit,
                "dirty": False, "exit_code": int(failed), "timed_out": False,
                "started": vrecord.utc_now(), "duration_s": 0.1,
-               "cwd": str(self.out), "command": ["fixture"], "artifacts": []}
+               "cwd": str(self.out), "command": ["fixture"], "artifacts": [], "host": "buildbox"}
         log = self.out / "fixture.log"
         log.write_text("fixture output\n")
         source = self.out / "fixture.xml"
@@ -398,10 +398,14 @@ class EvidenceGate(unittest.TestCase):
         vrecord.save(self.out, self.data)
         code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
         self.assertIn("AC-001 is Partial; name it", text)
-        self.data["decisions"] = ["AC-002, AC-001 (Partial): the empty-cart message was not reviewed"]
-        vrecord.save(self.out, self.data)
-        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
-        self.assertNotIn("AC-001 is Partial; name it", text)
+        for entry in ("AC-002, AC-001 (Partial): the empty-cart message was not reviewed",
+                      "- AC-001 (Partial): not reviewed", "`AC-001` partial", "**AC-001**: partial",
+                      "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認"):
+            with self.subTest(entry=entry):
+                self.data["decisions"] = [entry]
+                vrecord.save(self.out, self.data)
+                code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+                self.assertNotIn("AC-001 is Partial; name it", text)
 
     def test_summary_lines_cannot_be_forged_by_record_text(self):
         run = self.add_run()
@@ -573,6 +577,33 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(self.result()["computed"], "Verified", self.result())
         self.add_run(failed=True, xml=xml("container-3", True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
+
+    def test_an_e2e_suite_named_after_its_machine_is_no_project(self):
+        def xml(host, failed=False):
+            return (f"<testsuite hostname='{host}'><testcase classname='e2e.test_cart' name='total'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        head = self.add_run(level="e2e", xml=xml("c01"), host="c01")
+        self.criterion(head, proof=True)["checks"][0]["test"] = "e2e.test_cart::total"
+        self.add_run(level="e2e", xml=xml("c02"), host="c02")
+        self.add_run(level="e2e", label="base", failed=True, xml=xml("c03", True), host="c03")
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.add_run(level="e2e", failed=True, xml=xml("c04", True), host="c04")
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
+
+    def test_a_mutation_of_any_test_is_recognised(self):
+        cases = [("", "github.com/acme/shop/cart", ["cart/cart_test.go"], True),
+                 ("", "test_cart", ["test_cart.py"], True),
+                 ("", "tests.test_cart.TestCart", ["tests/test_cart.py"], True),
+                 ("", "cart.spec.ts", ["e2e/cart.spec.ts"], True),
+                 ("e2e/cart.spec.ts", "Cart adds an item", ["e2e/cart.spec.ts"], True),
+                 ("", "com.acme.cart.CartTest", ["src/test/kotlin/com/acme/cart/CartTest.kt"], True),
+                 ("", "com.acme.cart.CartTest", ["src/main/kotlin/com/acme/cart.kt"], False),
+                 ("", "cart.spec.ts", ["src/cart/spec.ts"], False),
+                 ("", "tests.test_cart", ["src/tests/cart.py"], False),
+                 ("", "cart", ["src/cart.py"], False)]
+        for file, classname, paths, expected in cases:
+            with self.subTest(classname=classname, paths=paths):
+                self.assertEqual(vrecord.mutates_test(file, classname, paths), expected)
 
     def test_runs_of_single_playwright_projects_are_told_apart(self):
         def xml(projects, failing=()):
@@ -1064,6 +1095,12 @@ class CaptureAndMerge(unittest.TestCase):
         global_ignore.write_text("e2e\n")
         fixtures.git(self.repo, "config", "core.excludesFile", str(global_ignore))
         self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
+        exclude.write_text("")                      # it would take precedence over core.excludesFile
+        elsewhere = self.scratch / "ignores"
+        elsewhere.mkdir()
+        (elsewhere / ".gitignore").write_text("e2e\n")
+        fixtures.git(self.repo, "config", "core.excludesFile", os.path.relpath(elsewhere / ".gitignore", self.repo))
+        self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
         (self.repo / ".gitignore").write_text("out/\ne2e/\n")
         fixtures.git(self.repo, "commit", "-q", "-am", "ignore e2e")
         self.assertIsNone(vrecord.dirty_reason(self.repo))
@@ -1275,10 +1312,12 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("no tracked change", text)
         (self.repo / "junk.txt").unlink()
         (self.repo / "status.txt").write_text("fail\n")
+        fixtures.git(self.repo, "config", "diff.noprefix", "true")      # the diff's paths stay readable
         self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
         run = self.saved()["runs"][-1]
         diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
         self.assertIn("+fail", (self.out / diff["path"]).read_text())
+        self.assertIn("+++ b/status.txt", (self.out / diff["path"]).read_text())
         self.assertIn("tracked change", run["dirty_reason"])
 
     def test_copy_of_a_filtered_committed_image_is_refused(self):

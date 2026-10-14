@@ -41,7 +41,7 @@ def looks_like(path, kind):
         head = fh.read(12)
     if kind == "video":
         # WebM/Matroska's EBML header, or an ISO base media (MP4, QuickTime) box.
-        return head.startswith(b"\x1a\x45\xdf\xa3") or head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free")
+        return head.startswith(b"\x1a\x45\xdf\xa3") or head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot", b"uuid")
     return head.startswith((b"PK\x03\x04", b"PK\x05\x06"))
 
 
