@@ -202,23 +202,26 @@ def execute(command, cwd, log, timeout, lock_fd=None):
 
 
 def mutation_outside_feature(cwd, meta, mutation):
-    """The first path a mutation changes that is test code, a submodule moved to another commit,
-    or (with a pinned base) a file the feature did not change; None when it breaks only the feature.
-    A change that only adds tests for code that already existed modifies no feature file; then any
-    file but test code may be broken."""
-    paths = sorted(diff_paths(mutation))
-    feature = None
-    if "base" in meta:
-        feature = {name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
-                                        meta["base"], meta["head"], "--").split("\0")
-                   if name and not is_test_path(name)} or None
-    for path in paths:
+    """Why a mutation does not break the feature alone, or None. It may change only the files the
+    pinned change itself modified (`git diff <base> <head>`), test code excepted: which files a
+    test command reads cannot be told from the command (an inherited $RUNNER, a script calling
+    another), but the feature's own files are known. Without a pinned base, or for a change that
+    only adds tests, no file is known to be the feature, so a mutant run proves nothing."""
+    if "base" not in meta:
+        return "no feature files: no base is pinned (use record.py init --base, or a base run)"
+    feature = {name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
+                                    meta["base"], meta["head"], "--").split("\0")
+               if name and not is_test_path(name)}
+    if not feature:
+        return ("no feature files: the pinned change modifies only tests; name the criterion in limitations "
+                "with why no test could be falsified")
+    for path in sorted(diff_paths(mutation)):
         if path == OPAQUE_SUBMODULE_CHANGE:
             return "a submodule's commit"
         if is_test_path(path):
             return f"{path} (test code)"
         # A file inside a submodule the feature moved belongs to the feature.
-        if feature is not None and not any(path == name or path.startswith(name + "/") for name in feature):
+        if not any(path == name or path.startswith(name + "/") for name in feature):
             return f"{path} (not part of the feature)"
     return None
 
@@ -285,8 +288,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.label == "mutant":
         outside = mutation_outside_feature(cwd, meta, mutation)
         if outside:
-            raise RecordError(f"the mutation changes {outside}; break only the feature's own code, a file the "
-                              "change itself modified (git diff --name-only <base> <head>), never tests or their runner")
+            raise RecordError(f"a mutant run cannot prove anything here: {outside}. Break only the feature's own "
+                              "code, a file the change itself modified (git diff --name-only <base> <head>), "
+                              "never tests or their runner")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
     directories = []

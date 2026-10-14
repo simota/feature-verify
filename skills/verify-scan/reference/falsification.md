@@ -45,10 +45,13 @@ refuses a mutant run at any other commit, and on a checkout with no change to
 tracked files: a failure there is a head failure, not proof; the diff is kept
 as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call — in the feature's code, never in the test.
-`run_capture.py` refuses a mutation that changes test code, a test helper, the
-runner's configuration or a submodule's commit, and, with a pinned base, one that
-changes a file the change itself did not modify (`git diff --name-only <base>
-<head>`; when the change only added tests, any non-test file may be broken).
+A mutant run needs a pinned base whose change modifies at least one non-test
+file, and may break only those files (`git diff --name-only <base> <head>`):
+`run_capture.py` refuses any other mutation, and one of test code, a test helper,
+the runner's configuration or a submodule's commit. Which files a test command
+reads cannot be told from the command, but the feature's own files are known.
+Without a pinned base, or for a change that only adds tests, no mutant can prove
+anything: use a base run, or name the criterion in `limitations` with why.
 One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`, then remove the worktree. Never leave a mutation in the

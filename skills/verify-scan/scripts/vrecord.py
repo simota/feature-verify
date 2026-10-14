@@ -735,9 +735,15 @@ def diff_paths(diff):
                     paths.add(side)
             elif line.startswith("diff --git "):
                 header = line[len("diff --git "):]
-                sides = QUOTED.findall(header) if header.startswith('"') else header.partition(" b/")[::2]
-                if not header.startswith('"'):
-                    sides = (sides[0], "b/" + sides[1])
+                if header.startswith('"'):
+                    sides = QUOTED.findall(header)
+                else:
+                    # Unquoted names may hold " b/" themselves (`a/dir b/f b/dir b/f`): read the usual
+                    # same-path header from its middle, and leave any other one to the ---/+++ and
+                    # rename lines, which name each side alone.
+                    middle = (len(header) - 1) // 2
+                    same = header[middle:middle + 3] == " b/" and header[2:middle] == header[middle + 3:]
+                    sides = (header[:middle], header[middle + 1:]) if same else ()
                 paths.update(side for side in map(diff_side, sides) if side)
             elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
                 # A pure rename or copy has no ---/+++ lines; these name both sides exactly.
@@ -880,7 +886,8 @@ def _check_status(check, record, runs, invalid, mutated=None):
         counter = [r for r in runs.values()
                    if r.get("level") == check["level"] and r["id"] not in invalid
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
-                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")))]
+                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
+                       and "base" in meta))]
         failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
                    if len(cases) == 1 and cases[0]["status"] in FAILING]
         tampered = [r["id"] for r, _ in failing

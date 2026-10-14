@@ -669,6 +669,13 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(self.result()["computed"], "Verified", self.result())
         self.assertIn("failed in RUN-003", self.result()["checks"][0][1])
 
+    def test_a_mutant_proves_nothing_without_a_pinned_base(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(label="mutant", failed=True, dirty=True)
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        del self.data["meta"]["base"]
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+
     def test_a_mutation_of_any_test_is_recognised(self):
         cases = [("", "github.com/acme/shop/cart", ["cart/cart_test.go"], True),
                  ("", "test_cart", ["test_cart.py"], True),
@@ -710,6 +717,8 @@ class EvidenceGate(unittest.TestCase):
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
                   '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')
         self.assertEqual(vrecord.diff_paths(quoted), {"src/café.py"})
+        spaced = "diff --git a/dir b/file b/dir b/file\n--- a/dir b/file\n+++ b/dir b/file\n"
+        self.assertEqual(vrecord.diff_paths(spaced), {"dir b/file"})
         # Each submodule's commits are compared on their own: a later merely dirty one hides nothing.
         two = ("diff --git a/vendor b/vendor\n-Subproject commit 1111111\n+Subproject commit 2222222\n"
                "diff --git a/lib b/lib\n-Subproject commit 3333333\n+Subproject commit 3333333-dirty\n")
@@ -1459,7 +1468,8 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
         fixtures.git(self.repo, "commit", "-q", "-m", "vendor")
         out = self.tmp / "submodule-out"
-        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~1")         # the change adds the submodule
         (self.repo / "vendor/tests/test_lib.py").write_text("assert False\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
                                     "--", sys.executable, "-c", "pass")
@@ -1484,7 +1494,7 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "status.txt").write_text("fail\n")
         self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
 
-    def test_a_change_that_only_adds_tests_may_mutate_existing_code(self):
+    def test_a_change_that_only_adds_tests_cannot_be_proven_by_a_mutant(self):
         (self.repo / "tests").mkdir()
         (self.repo / "tests/test_status.py").write_text("# new test for existing behaviour\n")
         fixtures.git(self.repo, "add", "tests")
@@ -1495,7 +1505,9 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "status.txt").write_text("fail\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
                                     "--", sys.executable, "-c", "pass")
-        self.assertEqual(code, 0, text)
+        # No file is known to be the feature, so which ones the tests read cannot be bounded.
+        self.assertEqual(code, 1, text)
+        self.assertIn("modifies only tests", text)
 
     def test_a_submodule_moved_to_another_commit_is_no_mutation_of_the_feature(self):
         diff = ("diff --git a/vendor b/vendor\nindex 1111111..2222222 160000\n--- a/vendor\n+++ b/vendor\n"
