@@ -4,9 +4,10 @@
     python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT]
     python3 record.py merge OUT FRAGMENT [FRAGMENT ...]
 
-`init` creates OUT (which must be absent or empty) and its verification.json,
-pinning `meta.head` (and `meta.base` when given) to full commit SHAs resolved
-in REPO. Pins come only from `init`; no fragment can change them.
+`init` creates OUT (which must be absent or empty, and outside REPO's work
+tree) and its verification.json, pinning `meta.head` (and `meta.base` when
+given; it must be a different commit) to full commit SHAs resolved in REPO.
+Pins come only from `init`; no fragment can change them.
 
 A fragment is a JSON file written with the host's file-write tool (never a
 shell heredoc or a generated script). It may hold:
@@ -17,7 +18,7 @@ shell heredoc or a generated script). It may hold:
   "video": text}) states what each image must show; it must be recorded in an
   earlier merge than any observation of that level, each observation's
   `expected` must repeat it verbatim, and it cannot change after it is first recorded
-- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`
+- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`, `created`
 - `limitations`, `decisions`, `next_steps`: appended without duplicates
 
 `runs` and `artifacts` are written only by run_capture.py, artifact_capture.py
@@ -33,7 +34,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, RecordError, git_commit, json_constant, json_object, load, locked, save, utc_now,
+    LOCK, RecordError, git, git_commit, json_constant, json_object, load, locked, save, utc_now,
 )
 
 from validation import (  # noqa: E402
@@ -49,6 +50,11 @@ def init(args):
     if out.exists() and any(out.iterdir()):
         raise RecordError(f"{out} is not empty; every run starts in a new, empty output directory")
     repo = Path(args.repo).resolve()
+    top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
+    target = out.resolve()
+    if target == top or top in target.parents:
+        # Evidence inside the checkout would make runs dirty and lets the tests under review touch it.
+        raise RecordError(f"{out} is inside the repository under test ({top}); use a directory outside it")
     meta = {
         "feature": args.feature,
         "repo": str(repo),
@@ -59,6 +65,9 @@ def init(args):
     }
     if args.base:
         meta["base"] = git_commit(repo, args.base)
+        if meta["base"] == meta["head"]:
+            raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
+                              "(omit --base and use a mutant run instead)")
     out.mkdir(parents=True, exist_ok=True)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}

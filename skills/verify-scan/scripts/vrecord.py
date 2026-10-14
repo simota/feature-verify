@@ -10,7 +10,7 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -87,11 +87,19 @@ def atomic_write(path, content):
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(content)
             fh.flush()
+            # mkstemp creates 0600; the report is read like any other file the user writes.
+            os.fchmod(fh.fileno(), 0o666 & ~current_umask())
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def current_umask():
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def save(out, record):
@@ -106,16 +114,22 @@ def locked(out):
     path = Path(out) / LOCK
     try:
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            yield
     except OSError as exc:
         raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
+    # Only opening and locking are access errors; failures inside the block keep their own meaning.
+    with os.fdopen(fd, "a") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        except OSError as exc:
+            raise RecordError(f"{out}: cannot lock record ({exc})", code=2) from exc
+        yield
 
 
 def git(repo, *args):
     try:
-        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        # surrogateescape: paths and diffs need not be UTF-8, and must not crash a capture.
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                                encoding="utf-8", errors="surrogateescape")
     except OSError as exc:
         raise RecordError(f"cannot run git: {exc}", code=2) from exc
     if result.returncode != 0:
@@ -137,6 +151,12 @@ def git_dirty(repo, allow=()):
     allowed = {Path(p).resolve() for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/")
     return any((top / name).resolve() not in allowed for name in untracked.split("\0") if name)
+
+
+def git_tree_digest(repo):
+    """Digest of every tracked change relative to HEAD, compared before and after a command."""
+    diff = git(repo, "diff", "--binary", "HEAD")
+    return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def next_id(prefix, items):
@@ -173,12 +193,19 @@ def register_artifact(out, record, src, kind, **fields):
     dest = safe_artifact_path(out, rel.as_posix())
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with src.open("rb") as source, dest.open("xb") as target:
-            shutil.copyfileobj(source, target)
+        target = dest.open("xb")
     except OSError as exc:
         raise RecordError(f"{dest}: cannot register artifact ({exc})") from exc
-    entry = {"id": art_id, "kind": kind, "path": rel.as_posix(), "sha256": sha256_file(dest),
-             "bytes": dest.stat().st_size, "source": str(src), "captured": utc_now()}
+    try:
+        with src.open("rb") as source, target:
+            shutil.copyfileobj(source, target)
+        entry = {"id": art_id, "kind": kind, "path": rel.as_posix(), "sha256": sha256_file(dest),
+                 "bytes": dest.stat().st_size, "source": str(src), "captured": utc_now()}
+    except OSError as exc:
+        # The destination is ours (created exclusively); never leave a partial copy behind.
+        with contextlib.suppress(OSError):
+            dest.unlink()
+        raise RecordError(f"{dest}: cannot register artifact ({exc})") from exc
     entry.update({k: v for k, v in fields.items() if v is not None})
     record["artifacts"].append(entry)
     return entry
@@ -195,6 +222,23 @@ def find_case(run, test):
     matches = [case for case in (run.get("junit") or {}).get("cases", []) if case_matches(test, case)]
     # A short name or duplicated retry/project result must never select an arbitrary pass.
     return matches[0] if len(matches) == 1 else None
+
+
+@contextlib.contextmanager
+def registering(out, record):
+    """Remove evidence files copied by a write that does not reach the record.
+
+    Without this, a failed save leaves ART-NNN files behind, and the next capture,
+    which allocates the same ID, refuses to overwrite them."""
+    before = len(record["artifacts"])
+    try:
+        yield
+    except BaseException:
+        for art in record["artifacts"][before:]:
+            with contextlib.suppress(OSError, RecordError):
+                safe_artifact_path(out, art["path"]).unlink()
+        del record["artifacts"][before:]
+        raise
 
 
 def artifact_problems(out, record):
@@ -262,9 +306,18 @@ def run_evidence_problems(out, record, broken):
     return problems
 
 
-def same_case(left, right):
-    return (left.get("classname", ""), left["name"], left.get("file", "")) == (
-        right.get("classname", ""), right["name"], right.get("file", ""))
+def case_identity(case, root=None):
+    """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
+    so the same test in a head checkout and a base worktree is still the same case."""
+    file = case.get("file", "")
+    if root and PurePosixPath(file).is_absolute():
+        with contextlib.suppress(ValueError):
+            file = PurePosixPath(file).relative_to(root).as_posix()
+    return case.get("classname", ""), case["name"], file
+
+
+def same_case(left, right, left_root=None, right_root=None):
+    return case_identity(left, left_root) == case_identity(right, right_root)
 
 
 def _check_status(check, record, runs, invalid):
@@ -291,7 +344,7 @@ def _check_status(check, record, runs, invalid):
     ambiguous = [r["id"] for r in head_runs if r["id"] not in invalid
                  and sum(case_matches(check["test"], candidate) for candidate in r["junit"]["cases"]) > 1]
     statuses = [(r["id"], c["status"]) for r in head_runs if r["id"] not in invalid
-                for c in [find_case(r, check["test"])] if c and same_case(case, c)]
+                for c in [find_case(r, check["test"])] if c and same_case(case, c, run.get("cwd"), r.get("cwd"))]
     flaky = [rid for rid, status in statuses if status != "passed"]
     if flaky:
         return "failed", f"{check['test']} is flaky: not passed in {', '.join(flaky)}"
@@ -308,7 +361,7 @@ def _check_status(check, record, runs, invalid):
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"]))]
         red = [r["id"] for r in counter for c in [find_case(r, check["test"])]
-               if c and same_case(case, c) and c["status"] in FAILING]
+               if c and same_case(case, c, run.get("cwd"), r.get("cwd")) and c["status"] in FAILING]
         if not red:
             return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
         return "ok", f"passed at head, failed in {', '.join(red)}"

@@ -97,7 +97,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         found = list(violations(args.out, args.allow, not args.no_render))
-    except RecordError as exc:
+    except (RecordError, OSError) as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return 2
     for line in found:

@@ -163,6 +163,9 @@ def validate_record(record):
         require(run.get("level") in AUTOMATED_LEVELS and run.get("label") in RUN_LABELS,
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
+        text(run.get("cwd"), f"{run['id']}.cwd")
+        list_value(run.get("command"), f"{run['id']}.command")
+        require(all(isinstance(arg, str) for arg in run["command"]), f"{run['id']}.command: expected strings")
         require(type(run.get("dirty")) is bool and type(run.get("timed_out")) is bool,
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,

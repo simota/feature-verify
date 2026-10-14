@@ -22,7 +22,9 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import LEVELS, RECORD, RecordError, atomic_write, evaluate, load, locked  # noqa: E402
+from vrecord import (  # noqa: E402
+    LEVELS, RECORD, RecordError, atomic_write, evaluate, load, locked, run_evidence_problems,
+)
 
 TEXT = {
     "ja": {"title": "機能検証レポート", "feature": "対象機能", "head": "検証コミット", "base": "比較ベース",
@@ -30,14 +32,14 @@ TEXT = {
            "runs": "実行記録", "level": "レベル", "label": "種別", "exit": "終了コード", "tests": "結果",
            "duration": "所要秒", "log": "ログ", "limitations": "制約・未検証", "decisions": "人の判断が必要",
            "next_steps": "次の手順", "expected": "期待", "observed": "観察", "evidence": "証拠",
-           "none": "なし", "summary": "判定の内訳"},
+           "none": "なし", "summary": "判定の内訳", "commit": "コミット", "problem": "証拠にならない理由"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "criteria": "Acceptance criteria", "declared": "Declared",
            "computed": "Computed from evidence", "runs": "Runs", "level": "Level", "label": "Label",
            "exit": "Exit", "tests": "Results", "duration": "Seconds", "log": "Log",
            "limitations": "Limitations and unverified", "decisions": "Decisions for a human",
            "next_steps": "Next steps", "expected": "Expected", "observed": "Observed", "evidence": "Evidence",
-           "none": "None", "summary": "Verdicts"},
+           "none": "None", "summary": "Verdicts", "commit": "Commit", "problem": "Why it does not count"},
 }
 
 CSS = """
@@ -76,6 +78,9 @@ def media(art):
     from validation import artifact_path
     src = esc(quote(artifact_path(art["path"]).as_posix(), safe="/"))
     caption = f'{esc(art["id"])} · {esc(art["kind"])} · sha256:{esc(art["sha256"][:12])}'
+    if art.get("origin"):
+        # Runners reuse file names per test (test-finished-1.png); the directory names the test.
+        caption += f'<br><span title="{esc(art["origin"])}">{esc("/".join(Path(art["origin"]).parts[-2:]))}</span>'
     if art["kind"] == "video":
         body = f'<video controls preload="metadata" src="{src}"></video>'
     else:
@@ -93,6 +98,7 @@ def render_locked(out, lang):
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
     evaluation, broken = evaluate(out, record)
+    invalid = run_evidence_problems(out, record, broken)
     arts = {a["id"]: a for a in record["artifacts"]}
     meta = record["meta"]
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
@@ -150,8 +156,9 @@ def render_locked(out, lang):
         parts.append("</section>")
 
     parts.append(f"<h2>{esc(t['runs'])}</h2><div class=\"wrap\"><table><thead><tr><th>ID</th><th>{esc(t['level'])}</th>"
-                 f"<th>{esc(t['label'])}</th><th>commit</th><th>{esc(t['exit'])}</th><th>{esc(t['tests'])}</th>"
-                 f"<th>{esc(t['duration'])}</th><th>{esc(t['log'])}</th></tr></thead><tbody>")
+                 f"<th>{esc(t['label'])}</th><th>{esc(t['commit'])}</th><th>{esc(t['exit'])}</th><th>{esc(t['tests'])}</th>"
+                 f"<th>{esc(t['duration'])}</th><th>{esc(t['log'])}</th><th>{esc(t['problem'])}</th>"
+                 "</tr></thead><tbody>")
     for run in record["runs"]:
         j = run.get("junit")
         results = (f'{j["passed"]}/{j["tests"]} passed, {j["failures"] + j["errors"]} failing, {j["skipped"]} skipped'
@@ -161,7 +168,7 @@ def render_locked(out, lang):
         parts.append(f'<tr><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td><td>{esc(run["label"])}</td>'
                      f'<td><code>{esc(run["commit"][:12])}</code>{" (dirty)" if run.get("dirty") else ""}</td>'
                      f'<td>{esc(run.get("exit_code"))}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
-                     f'<td>{log_cell}</td></tr>')
+                     f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")
     for section in ("limitations", "decisions", "next_steps"):
         items = record.get(section, [])
@@ -183,6 +190,9 @@ def main(argv=None):
     except RecordError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return exc.code
+    except OSError as exc:
+        print(f"unreadable: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

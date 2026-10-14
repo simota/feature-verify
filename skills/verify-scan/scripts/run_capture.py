@@ -25,6 +25,10 @@ command, and timeout cleanup terminates its non-detached process group. `--colle
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
 
+The command runs in its own process group with the caller's environment plus
+`CI=1` (so runners stay non-interactive; a repository config that reads `CI`,
+e.g. to enable retries, sees it too).
+
 Labels: `head` runs prove the feature at `meta.head`; `base` runs execute the
 new tests against `meta.base` (a worktree with the tests overlaid) and are
 expected to fail; `mutant` runs execute them against a deliberately broken
@@ -36,7 +40,6 @@ recorded, 1 refused (reason on stderr), 2 unreadable record or input.
 import argparse
 import contextlib
 import fcntl
-import hashlib
 import math
 import os
 from pathlib import Path
@@ -50,8 +53,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, RUN_LABELS, RecordError, git, git_commit, git_dirty, load, locked,
-    next_id, register_artifact, save, sha256_file, utc_now,
+    AUTOMATED_LEVELS, RUN_LABELS, RecordError, git, git_commit, git_dirty, git_tree_digest, load, locked,
+    next_id, register_artifact, registering, save, sha256_file, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -159,10 +162,12 @@ def capture_in_checkout(args, out, meta, cwd):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     commit, dirty = git_commit(cwd), git_dirty(cwd, overlay)
-    before_diff = hashlib.sha256(git(cwd, "diff", "--binary", "HEAD").encode()).hexdigest()
+    before_diff = git_tree_digest(cwd)
     if args.label != "base" and commit != meta["head"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}")
-    if args.label == "base" and commit != meta.get("base"):
+    if args.label == "base" and "base" not in meta:
+        raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
+    if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
@@ -186,7 +191,7 @@ def capture_in_checkout(args, out, meta, cwd):
         try:
             after_commit = git_commit(cwd)
             dirty = dirty or git_dirty(cwd, overlay)
-            after_diff = hashlib.sha256(git(cwd, "diff", "--binary", "HEAD").encode()).hexdigest()
+            after_diff = git_tree_digest(cwd)
             after_overlays = {str(path): sha256_file(path) for path in overlay}
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
                 checkout_problem = "checkout or overlay changed while the command ran"
@@ -221,31 +226,32 @@ def capture_in_checkout(args, out, meta, cwd):
                 capture_problems.append(str(exc))
         with locked(out):
             record = load(out)
-            run_id = next_id("RUN", record["runs"])
-            run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
-                   "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
-                   "timed_out": timed_out, "started": started, "duration_s": duration}
-            if overlay:
-                run["overlay"] = [str(path) for path in overlay]
-                run["overlay_sha256"] = overlay_hashes
-            if checkout_problem:
-                run["checkout_problem"] = checkout_problem
-            if capture_problems:
-                run["capture_problems"] = capture_problems
-            run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
-            if results is not None:
-                run["junit"] = results
-            if junit_problem:
-                run["junit_problem"] = junit_problem
-            if captured_junit is not None:
-                run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
-                                                          run=run_id, commit=commit, origin=str(junit))["id"]
-            collected = [register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
-                                           run=run_id, commit=commit, origin=str(path))["id"]
-                         for path, frozen in media]
-            run["artifacts"] = collected
-            record["runs"].append(run)
-            save(out, record)
+            with registering(out, record):
+                run_id = next_id("RUN", record["runs"])
+                run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
+                       "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
+                       "timed_out": timed_out, "started": started, "duration_s": duration}
+                if overlay:
+                    run["overlay"] = [str(path) for path in overlay]
+                    run["overlay_sha256"] = overlay_hashes
+                if checkout_problem:
+                    run["checkout_problem"] = checkout_problem
+                if capture_problems:
+                    run["capture_problems"] = capture_problems
+                run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
+                if results is not None:
+                    run["junit"] = results
+                if junit_problem:
+                    run["junit_problem"] = junit_problem
+                if captured_junit is not None:
+                    run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
+                                                              run=run_id, commit=commit, origin=str(junit))["id"]
+                collected = [register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
+                                               run=run_id, commit=commit, origin=str(path))["id"]
+                             for path, frozen in media]
+                run["artifacts"] = collected
+                record["runs"].append(run)
+                save(out, record)
     summary = run.get("junit")
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "

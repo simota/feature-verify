@@ -54,9 +54,9 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Required levels | Each criterion lists the levels it needs from `unit`, `e2e`, `visual`, `video` (`reference/criteria.md` §Levels); at least one of `unit`/`e2e` |
 | Freshness | Evidence counts only from clean runs at the pinned `head`: a changed tracked file or an untracked file the repository does not ignore makes a run dirty, except one named with `run_capture.py --overlay`. JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
 | Falsification | A check marked `proof` must also fail in a `base` run (new tests overlaid on the old code) or a `mutant` run (`reference/falsification.md`). A test that cannot fail proves nothing |
-| Stability | An e2e check needs at least two passing head runs and no failing one |
+| Stability | An e2e check needs at least two passing head runs and no failing one. Every clean head run of a level counts against that level's checks, so each one passes `--junit`: a head run whose results cannot be read keeps the whole level from `ok` |
 | Visual review | The agent opens every cited screenshot and keyframe with its image-reading tool before writing the observation; each criterion's `expected` text is merged in PLAN, before any image is opened, and `record.py` refuses an observation whose `expected` differs (`reference/visual-evidence.md`) |
-| Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger. Every non-`Verified` criterion is named in `limitations` or `decisions` |
+| Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger. Every criterion that is neither `Verified` nor `NotApplicable` is named in `limitations` or `decisions` |
 | Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`) |
 | Gate | `scripts/contract_check.py <out>` passes before the chat summary. When it cannot pass, the summary's first line says which criteria are not verified and why |
 
