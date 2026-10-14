@@ -565,8 +565,11 @@ class EvidenceGate(unittest.TestCase):
         mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
         del mutant["mutation"]
         self.assertEqual(self.result()["computed"], "Unverified", self.result())
-        self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
+        mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
         self.assertEqual(self.result()["computed"], "Verified", self.result())
+        diff = next(a for a in self.data["artifacts"] if a["id"] == mutant["mutation"])
+        (self.out / diff["path"]).write_text("--- a/src/other.py\n+++ b/src/other.py\n")   # no longer the captured diff
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
 
     def test_a_unit_run_on_another_host_is_the_same_test(self):
         def xml(host, failed=False):
@@ -589,6 +592,16 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(self.result()["computed"], "Verified", self.result())
         self.add_run(level="e2e", failed=True, xml=xml("c04", True), host="c04")
         self.assertEqual(self.result()["computed"], "Failed", self.result())
+
+    def test_runs_recorded_before_hosts_still_match_new_ones(self):
+        xml = "<testsuite hostname='chromium'><testcase classname='cart.spec.ts' name='total'>{}</testcase></testsuite>"
+        head = self.add_run(level="e2e", xml=xml.format(""))
+        self.criterion(head, proof=True)["checks"][0]["test"] = "cart.spec.ts::total"
+        second = self.add_run(level="e2e", xml=xml.format(""))
+        for run in (head, second):
+            del run["host"]                                  # captured before runs recorded their machine
+        self.add_run(level="e2e", label="base", failed=True, xml=xml.format("<failure/>"))
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
 
     def test_a_mutation_of_any_test_is_recognised(self):
         cases = [("", "github.com/acme/shop/cart", ["cart/cart_test.go"], True),
@@ -1319,6 +1332,25 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("+fail", (self.out / diff["path"]).read_text())
         self.assertIn("+++ b/status.txt", (self.out / diff["path"]).read_text())
         self.assertIn("tracked change", run["dirty_reason"])
+
+    def test_a_mutation_inside_a_submodule_is_kept_file_by_file(self):
+        module = self.scratch / "module"
+        (module / "tests").mkdir(parents=True)
+        fixtures.git(module, "init", "-q")
+        (module / "tests/test_lib.py").write_text("assert True\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "lib")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor")
+        out = self.tmp / "submodule-out"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        (self.repo / "vendor/tests/test_lib.py").write_text("assert False\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 0, text)
+        saved = json.loads((out / vrecord.RECORD).read_text())
+        diff = next(a for a in saved["artifacts"] if a["id"] == saved["runs"][-1]["mutation"])
+        self.assertIn("+++ b/vendor/tests/test_lib.py", (out / diff["path"]).read_text())
 
     def test_copy_of_a_filtered_committed_image_is_refused(self):
         (self.repo / ".gitattributes").write_text("*.png text eol=crlf\n")

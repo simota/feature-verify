@@ -62,7 +62,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    next_id, register_artifact, registering, save, sha256_file, utc_now,
+    next_id, register_artifact, registering, save, sha256_file, tracked_diff, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -253,9 +253,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
-                    "--ignore-submodules=none", "--submodule=short", "HEAD")
-                if args.label == "mutant" else "")
+    # A submodule's changes are spelled out file by file, so a test edited inside one is seen.
+    mutation = tracked_diff(cwd) if args.label == "mutant" else ""
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")

@@ -368,11 +368,28 @@ def git_dirty(repo, allow=()):
     return dirty_reason(repo, allow) is not None
 
 
+def tracked_diff(repo, prefix=""):
+    """Every tracked change relative to HEAD as a binary diff, including the files changed inside
+    checked-out submodules (their paths prefixed with the submodule's). Each submodule is diffed on
+    its own, with the same isolation: `git diff --submodule=diff` would run a submodule's own diff
+    configuration and ignore --no-ext-diff there."""
+    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
+               "--ignore-submodules=none", "--submodule=short",
+               f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}", "HEAD")
+    top = Path(git(repo, "rev-parse", "--show-toplevel"))
+    parts = [diff] if diff else []
+    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0"):
+        info, _, name = entry.partition("\t")
+        if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
+            inner = tracked_diff(top / name, f"{prefix}{name}/")
+            if inner:
+                parts.append(inner)
+    return "\n".join(parts)
+
+
 def git_tree_digest(repo):
     """Digest of every tracked change relative to HEAD, compared before and after a command."""
-    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
-               "--ignore-submodules=none", "--submodule=short", "HEAD")
-    return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
+    return hashlib.sha256(tracked_diff(repo).encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def next_id(prefix, items):
@@ -602,7 +619,7 @@ def run_evidence_problems(out, record, broken):
                 run["junit"] = captured
             if run.get("label") == "mutant":
                 art = arts.get(run.get("mutation", ""))
-                if not art or art["kind"] != "other" or art.get("run") != run["id"]:
+                if not art or art["kind"] != "other" or art.get("run") != run["id"] or art["id"] in broken:
                     problems[run["id"]] = f"{run['id']}: a mutant run without its captured mutation diff breaks nothing provable"
         except (RecordError, OSError) as exc:
             problems[run["id"]] = f"{run['id']}: {exc}"
@@ -700,8 +717,9 @@ def _check_status(check, record, runs, invalid, mutated=None):
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
-        # Unit checks never use suites; a run recorded before hosts were (no `host`) neither.
-        hosts = (run.get("host"), other.get("host")) if check["level"] == "e2e" else (None, None)
+        # Unit checks never use suites, nor does a pair where either run predates hosts (no `host`).
+        hosts = ((run["host"], other["host"]) if check["level"] == "e2e" and "host" in run and "host" in other
+                 else (None, None))
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run.get("cwd"), other.get("cwd"), *hosts)]
 
