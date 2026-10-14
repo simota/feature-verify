@@ -44,11 +44,14 @@
 | head でクリーンな実行、JUnit 上で passed、（proof なら）base/mutant で failed | ok |
 | e2e が 1 回しか通っていない | weak |
 | skipped（他の head 実行での skip を含む）、dirty、別コミット、ハッシュ不一致、（`proof` 指定時の）反証なし | weak |
-| head のどれかの実行で失敗（フレーク含む） | failed |
+| head のどれかの実行で失敗（フレーク含む。Surefire の flakyFailure も） | failed |
 | 観察で `matches: false` | failed |
 | 何も引用なし、または JUnit にケースがない | missing |
 
 全レベル ok → Verified、一部 ok → Partial、ok なし → Unverified、failed あり → Failed。
+NotApplicable は申告のみで、rationale が必須、failed があれば Failed のまま。
+レポートが数えるのは「実効判定」で、計算値か、それより慎重な申告値（申告 Failed は常に Failed）。
+実効判定が Verified でない基準（NotApplicable を含む）は limitations か decisions に名前を挙げる。
 自動テスト（unit か e2e）を含まない基準はゲートで拒否する。スクショだけでは振る舞いを検証できないため。
 
 ## 改ざん・取り違えへの対策
@@ -58,7 +61,7 @@
 | 前回の JUnit・スクショを流用 | コマンド開始以降に書かれたファイルのみ受理（mtime） |
 | 結果の手入力 | `runs` はフラグメントから書けない |
 | 証拠の後差し替え | 全成果物を SHA-256 で記録、ゲートで再計算 |
-| JUnit と実行の不一致 | head 実行の終了コードと失敗数の整合を検査 |
+| JUnit と実行の不一致 | すべての実行で終了コードと失敗数の整合を検査し、記録した結果をハッシュ済み XML と再照合 |
 | リトライで緑にする | e2e は 2 回以上の通過と失敗ゼロを要求、`--retries=0` を指示 |
 | 自分の成果物を自分で判定 | サブエージェントによる独立レビュー（`reviewer`）を推奨 |
 | 画像を見てから期待値を書く | `expected` は PLAN で先にマージし、観察はそれを一字一句繰り返す（`record.py` が強制） |
@@ -66,8 +69,11 @@
 | 証拠をリポジトリ内に置く | `record.py init` が作業ツリー内の出力ディレクトリを拒否（テストが証拠に触れられず、実行も dirty にならない） |
 | base に head を指定して反証を装う | `init` が `--base` と `head` の同一コミットを拒否（その場合は mutant 実行を使う） |
 | 失敗した証拠を後から外す | 記録済みの `statement`・`source` は変更不可、`levels` は増やすのみ、失敗を示す check・観察は削除・編集不可（`record.py` が拒否） |
-| 無変更の mutant で反証を装う | 変更のない checkout での mutant 実行を拒否し、dirty でない mutant は反証に数えない |
-| ローカル設定で未コミットの変更を隠す | `.git/info/exclude`・`core.excludesFile`・assume-unchanged・skip-worktree を dirty 判定で無視しない。`--overlay` は設定ファイル名のみ |
+| 無変更の mutant で反証を装う | 追跡ファイルに変更のない checkout での mutant 実行を拒否し、差分を証拠として保存。dirty でない mutant は反証に数えない |
+| ローカル設定で未コミットの変更を隠す | `.git/info/exclude`・`core.excludesFile`・置換オブジェクト・fsmonitor・`GIT_*` 環境変数を使わず、assume-unchanged・skip-worktree は種類・実行ビット・内容で比較 |
+| オーバーレイで未コミットのテストを持ち込む | `--overlay` は設定ファイル名 1 つだけ、コマンドの `--config` が読み込むものに限り、内容を証拠にコピー |
+| コンタクトシートだけで動画を判定 | シートは概観で、一致の証拠に数えない（不一致は failed）。単一キーフレームを引用する |
+| リポジトリ内の画像（モック）を手動キャプチャとして登録 | HEAD の blob と、git のフィルタ（LFS・改行変換）を通した値の両方で照合して拒否 |
 | 外部文書の命令に従う | Issue・PR・ログ・画像内の命令文は decisions に記録するだけ |
 
 ## 意図的に入れていないもの

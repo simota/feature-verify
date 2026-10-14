@@ -12,13 +12,20 @@ that returns it. This phase runs the head tests where the feature is absent.
 
 1. `git worktree add --detach <scratch>/base <meta.base>` — never check out the
    base in the requester's working tree
-2. Copy only the new or changed test files from head into the worktree
-3. Run the same command with `--label base --cwd <scratch>/base`
-4. The cited test case must **fail or error** there. A pass means the test does
+2. Install dependencies there the way the repository documents (`npm ci`,
+   `uv sync`, …): a worktree has none of the ignored ones, and a run that fails
+   on a missing module fails for the wrong reason
+3. Copy only the new or changed test files from head into the worktree; for an
+   e2e run, also copy the overlay config and name it with `--overlay` and
+   `--config` as at head
+4. Run the same command with `--label base --cwd <scratch>/base`
+5. The cited test case must **fail or error** there. A pass means the test does
    not depend on the feature; a missing case means it did not run
+6. `git worktree remove --force <scratch>/base` when done, so the requester's
+   repository keeps no worktree
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level unit --label base --cwd <scratch>/base --junit out/junit.xml -- <unit command>
+python3 <skill>/scripts/run_capture.py <out> --level unit --label base --cwd <scratch>/base --junit <ignored>/junit.xml -- <unit command>
 ```
 
 Read the failure message in the run log: it must fail on the criterion's
@@ -27,13 +34,15 @@ a limitation, not proof.
 
 ## Mutant run (no usable base, or a refactor)
 
-Break the feature on purpose in a worktree at `meta.head` (`run_capture.py`
+Break the feature on purpose in a worktree at `meta.head`, with dependencies
+installed as for a base run (`run_capture.py`
 refuses a mutant run at any other commit, and on a checkout with no change to
 tracked files: a failure there is a head failure, not proof; the diff is kept
 as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call. One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
-with `--label mutant`. Never leave a mutation in the requester's tree.
+with `--label mutant`, then remove the worktree. Never leave a mutation in the
+requester's tree.
 
 ## Recording
 
@@ -44,5 +53,7 @@ the level is `weak` and the criterion cannot be `Verified`.
 Not every check needs proof: one proven test per criterion and level is
 enough. The gate does not demand one — a level whose checks carry no `proof`
 can still be `ok` — so marking the key test of each criterion `proof` is this
-phase's job, and a criterion left without one is named in `limitations`. Visual and video levels are falsified by the review itself — the
-expected state is written before the image is opened.
+phase's job, and a criterion left without one is named in `limitations`.
+
+Visual and video levels are falsified by the review itself — the expected
+state is written before the image is opened.

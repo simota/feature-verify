@@ -340,6 +340,66 @@ class EvidenceGate(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(vrecord.evidence_name(name), expected)
 
+    def test_surefire_flaky_rerun_is_a_head_failure_not_an_unusable_run(self):
+        run = self.add_run(xml="<testsuite><testcase classname='cart' name='total'><flakyFailure/></testcase>"
+                               "<testcase classname='cart' name='other'/></testsuite>")   # the build exited 0
+        self.assertNotIn(run["id"], vrecord.run_evidence_problems(self.out, self.data, {}))
+        self.criterion(run)
+        self.assertEqual(self.result()["computed"], "Failed")
+        self.data["criteria"][0]["checks"][0]["test"] = "cart::other"
+        self.assertEqual(self.result()["computed"], "Verified")
+
+    def test_fail_on_flake_build_is_a_consistent_run(self):
+        flaky = "<testsuite><testcase classname='cart' name='total'><flakyFailure/></testcase></testsuite>"
+        run = self.add_run(xml=flaky, exit_code=1)              # failOnFlakeCount fails the build
+        self.assertNotIn(run["id"], vrecord.run_evidence_problems(self.out, self.data, {}))
+        self.criterion(run)
+        self.assertEqual(self.result()["computed"], "Failed")
+        clean = self.add_run(xml="<testsuite><testcase classname='cart' name='x'/></testsuite>", exit_code=1)
+        self.assertIn("disagrees", vrecord.run_evidence_problems(self.out, self.data, {})[clean["id"]])
+
+    def test_playwright_projects_are_told_apart_by_their_suite(self):
+        xml = ("<testsuites>" + "".join(
+            f"<testsuite name='cart.spec.ts' hostname='{project}'><testcase classname='cart.spec.ts' name='total'"
+            + ("><failure/></testcase>" if project == "firefox" else "/>") + "</testsuite>"
+            for project in ("chromium", "firefox")) + "</testsuites>")
+        run = self.add_run(level="e2e", failed=True, xml=xml)
+        self.add_run(level="e2e", failed=True, xml=xml)
+        criterion = self.criterion(run)
+        criterion["checks"][0]["test"] = "cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "missing")
+        criterion["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "ok", self.result())
+        criterion["checks"][0]["test"] = "firefox::cart.spec.ts::total"
+        self.assertEqual(self.result()["levels"]["e2e"][0], "failed")
+
+    def test_pytest_hostname_is_not_recorded_for_unique_cases(self):
+        run = self.add_run(xml="<testsuites><testsuite hostname='buildbox'>"
+                               "<testcase classname='cart' name='total'/></testsuite></testsuites>")
+        self.assertNotIn("project", run["junit"]["cases"][0])
+
+    def test_a_more_cautious_declared_verdict_must_be_named(self):
+        self.criterion(self.add_run(), verdict="Partial", rationale="fails for the wrong reason in the base run")
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 is Partial; name it", text)
+        self.assertEqual(self.result()["effective"], "Partial")
+
+    def test_dashboard_counts_flaky_cases_and_marks_project_citations(self):
+        xml = ("<testsuites>" + "".join(
+            f"<testsuite hostname='{project}'><testcase classname='cart.spec.ts' name='total'>"
+            + ("<flakyFailure/>" if project == "firefox" else "") + "</testcase></testsuite>"
+            for project in ("chromium", "firefox")) + "</testsuites>")
+        run = self.add_run(level="e2e", xml=xml)
+        self.criterion(run)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("1/2 passed, 1 failing, 0 skipped", page)
+        self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
+                      '<td><code>chromium::cart.spec.ts::total</code></td>', page)
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -367,8 +427,8 @@ class EvidenceGate(unittest.TestCase):
                           "<testcase name='pass'/><testcase name='retry'><flakyFailure/></testcase>"
                           "<testcase name='skip'><skipped/></testcase></testsuite>")
         results = run_capture.parse_junit(source)
-        self.assertEqual((results["tests"], results["passed"], results["failures"], results["skipped"]),
-                         (3, 1, 1, 1))
+        self.assertEqual((results["tests"], results["passed"], results["failures"], results["skipped"],
+                          results["flaky"]), (3, 1, 0, 1, 1))
 
     def test_invalid_junit_roots_or_unnamed_cases_are_rejected(self):
         source = self.out / "invalid.xml"
@@ -451,9 +511,11 @@ class CaptureAndMerge(unittest.TestCase):
 
     def test_expected_cannot_be_removed_or_replaced(self):
         self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "before"}}]})[0], 0)
-        for expected in ({}, {"visual": "after"}):
-            with self.subTest(expected=expected):
-                self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": expected}]})[0], 1)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "after"}}]})[0], 1)
+        # Level by level: a later fragment adds video without repeating visual, and {} removes nothing.
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"video": "toast"}}]})[0], 0)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {}}]})[0], 0)
+        self.assertEqual(self.saved()["criteria"][0]["expected"], {"visual": "before", "video": "toast"})
 
     def test_expected_change_cannot_accompany_an_old_observation(self):
         self.merge({"criteria": [{"id": "AC-001", "levels": ["unit", "visual"],
@@ -599,6 +661,21 @@ class CaptureAndMerge(unittest.TestCase):
         script.write_text(content)
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_hidden_entry_with_a_newline_in_its_name_is_compared_whole(self):
+        tricky = self.repo / "a\nb.txt"
+        tricky.write_text("original\n")
+        fixtures.git(self.repo, "add", "--", "a\nb.txt")
+        fixtures.git(self.repo, "commit", "-q", "-m", "tricky name")
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "--", "a\nb.txt")
+        (self.repo / "a").write_text("original\n")          # decoys with the halves of the name
+        (self.repo / "b.txt").write_text("other\n")
+        tricky.write_text("changed\n")
+        self.assertIn("a\nb.txt differs from the index", vrecord.dirty_reason(self.repo) or "")
+        tricky.write_text("original\n")
+        (self.repo / "a").unlink()
+        (self.repo / "b.txt").unlink()
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
     def test_ignore_stat_and_workstation_files_are_not_dirt(self):
         fixtures.git(self.repo, "config", "core.ignoreStat", "true")
         fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py", "status.txt", ".gitignore")
@@ -713,6 +790,29 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("b.verify.config.json", run["dirty_reason"])
         overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
         self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
+
+    def test_dirty_head_run_is_announced_at_capture(self):
+        (self.repo / "notes.txt").write_text("uncommitted")
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 0, text)
+        self.assertIn("DIRTY (untracked file notes.txt): this head run does not count", text)
+
+    def test_many_committed_images_do_not_grow_the_git_command_line(self):
+        snapshots = self.repo / "snapshots"
+        snapshots.mkdir()
+        for index in range(3000):
+            (snapshots / f"snapshot-{index:05d}.png").write_bytes(b"%d" % index)
+        fixtures.git(self.repo, "add", "snapshots")
+        fixtures.git(self.repo, "commit", "-q", "-m", "snapshots")
+        out = self.tmp / "many"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        fixtures.git(self.repo, "update-index", "--skip-worktree", *[f"snapshots/snapshot-{i:05d}.png" for i in range(500)])
+        shot = self.scratch / "shot.png"
+        shot.write_bytes(fixtures.PNG)
+        with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
+            code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(shot))
+        self.assertEqual(code, 0, text)
+        self.assertLess(max(len(call.args[0]) for call in calls.call_args_list), 50)
 
     def test_overlay_must_be_the_exact_file_the_command_names(self):
         (self.repo / "configs").mkdir()

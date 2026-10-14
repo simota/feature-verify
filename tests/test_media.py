@@ -107,6 +107,16 @@ class Keyframes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual([a.get("at_s") for a in self.artifacts() if a["kind"] == "keyframe"], [0.0, 3.0])
 
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_frames_that_stop_before_the_end_are_reported(self):
+        video = self.video()                                 # 5 s
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "2", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        self.assertIn("frames stop at t=1s of a 5s video", text)
+        self.assertTrue(all(a.get("video_duration_s") == 5 for a in self.artifacts() if a["kind"] == "keyframe"))
+        code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "12", "--no-sheet")
+        self.assertNotIn("frames stop", text)
+
     def test_invalid_scene_threshold_is_refused(self):
         for value in ("0", "1", "-0.2", "nan"):
             with self.subTest(value=value), mock.patch.object(keyframes.subprocess, "run") as execute:
@@ -177,7 +187,28 @@ class Dashboard(unittest.TestCase):
         self.assertIn("The declared verdict differs from the computed one", page)
         self.assertIn("Content-Security-Policy", page)
         self.assertNotIn("<script", page)
-        self.assertIn("Verified 1", text)
+        self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
+        self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
+
+    def test_localized_labels_long_text_non_image_citations_and_run_commands(self):
+        self.full_run()
+        long = "x" * 400
+        self.merge({"criteria": [{"id": "AC-001", "statement": long, "levels": ["unit", "e2e", "visual"],
+                                  "expected": {"visual": "total"}}], "limitations": [long]})
+        self.merge({"criteria": [{"id": "AC-001", "verdict": "Partial", "observations": [
+            {"artifact": "ART-001", "level": "visual", "expected": "total", "observed": "a log", "matches": True}]}]})
+        code, _ = fixtures.quiet(render.main, str(self.out))       # the record's language, ja
+        self.assertEqual(code, 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("件 / 全 1 件", page)
+        self.assertIn("件成功", page)
+        self.assertNotIn(" passed, ", page)
+        self.assertNotIn('<img loading="lazy" src="evidence/log/', page)   # a cited log is a link, not an image
+        self.assertIn('<a href="evidence/log/ART-001-output.log">ART-001</a>', page)
+        self.assertIn('<code class="cmd">', page)
+        self.assertIn("suite.py", page)
+        self.assertIn(".obs>*{min-width:0}", page)
+        self.assertIn('href="#next_steps"', page)
 
     def test_summary_names_each_criterion_that_is_not_verified(self):
         self.run_suite("unit", "head")
@@ -244,13 +275,26 @@ class Dashboard(unittest.TestCase):
                                   "expected": {"video": "toast appears"}}]})
 
         def observe(artifact):
-            self.merge({"criteria": [{"id": "AC-001", "observations": [
+            code, text = self.merge({"criteria": [{"id": "AC-001", "observations": [
                 {"artifact": artifact, "level": "video", "expected": "toast appears", "observed": "toast appears",
                  "matches": True}]}]})
+            if code:
+                return code, "refused"
             return vrecord.evaluate(self.out, json.loads((self.out / vrecord.RECORD).read_text()))[0]["AC-001"]
 
         self.assertEqual(observe("ART-004")["levels"]["video"][0], "weak")
-        self.assertEqual(observe("ART-003")["levels"]["video"][0], "ok")
+        mismatch = self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-004", "level": "video", "expected": "toast appears", "observed": "no toast",
+             "matches": False}]}]})
+        self.assertEqual(mismatch[0], 0, mismatch[1])
+        evaluated = vrecord.evaluate(self.out, json.loads((self.out / vrecord.RECORD).read_text()))[0]["AC-001"]
+        self.assertEqual(evaluated["levels"]["video"][0], "failed")    # a mismatch seen on a sheet counts
+        self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-004", "level": "video", "expected": "toast appears", "observed": "no toast",
+             "matches": False},
+            {"artifact": "ART-003", "level": "video", "expected": "toast appears", "observed": "toast appears",
+             "matches": True}]}]})
+        self.assertEqual(observe("ART-003")[1], "refused")                 # the failure stays cited
         page, _ = self.page()
         sheet = page.split("<details><summary>Contact sheet", 1)[1].split("</details>", 1)[0]
         self.assertIn("ART-004", sheet)

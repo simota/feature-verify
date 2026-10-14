@@ -124,18 +124,22 @@ def validate_junit(junit):
         require(type(junit.get(key)) is int and junit[key] >= 0, f"junit.{key}: expected a nonnegative integer")
     cases = junit.get("cases")
     list_value(cases, "junit.cases")
-    counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0}
+    if "flaky" in junit:
+        require(type(junit["flaky"]) is int and junit["flaky"] > 0, "junit.flaky: expected a positive integer")
+    counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0, "flaky": 0}
     for case in cases:
         object_value(case, "junit case")
         text(case.get("name"), "junit case.name")
         text(case.get("classname", ""), "junit case.classname", empty=True)
-        if "file" in case:
-            text(case["file"], "junit case.file")
+        for key in ("file", "project"):
+            if key in case:
+                text(case[key], f"junit case.{key}")
         require(isinstance(case.get("status"), str) and case["status"] in counts, "junit case: invalid status")
         counts[case["status"]] += 1
     require(junit["tests"] == len(cases) and junit["passed"] == counts["passed"]
             and junit["failures"] == counts["failed"] and junit["errors"] == counts["error"]
-            and junit["skipped"] == counts["skipped"], "junit: counts disagree with cases")
+            and junit["skipped"] == counts["skipped"] and junit.get("flaky", 0) == counts["flaky"],
+            "junit: counts disagree with cases")
 
 
 def unique_items(items, prefix, where):
@@ -210,6 +214,10 @@ def validate_record(record):
         for key in ("width", "height"):
             if key in artifact:
                 require(type(artifact[key]) is int and artifact[key] > 0, f"{artifact['id']}: invalid {key}")
+        if "video_duration_s" in artifact:
+            value = artifact["video_duration_s"]
+            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+                    f"{artifact['id']}: invalid video_duration_s")
         if "at_s" in artifact:
             value = artifact["at_s"]
             require(type(value) in (int, float) and math.isfinite(value) and value >= 0,

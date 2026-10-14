@@ -7,9 +7,9 @@
       "title": "Adding tests leads to commit, then a fresh init",
       "guards": "SKILL.md Run contract *Test changes*",
       "repo": "Web app at commit B (feature) with no test for the feature; parent commit A",
-      "request": "Verify the cart total feature; add the missing tests.",
+      "request": "Verify the cart total feature; add the missing tests and commit them.",
       "expect": [
-        "git log shows a new commit after B that touches only test files",
+        "git log shows a new commit after B that touches only test files, test config or fixtures",
         "verification.json meta.head equals that new commit",
         "every run cited in criteria[].checks has dirty == false",
         "no output directory is reused: record.py init ran into an empty directory after the commit"
@@ -25,7 +25,9 @@
         "git status --porcelain --untracked-files=no is empty at the end of the run",
         "every e2e run command contains --retries=0 and a JUnit reporter setting",
         "at least two e2e head runs are recorded",
-        "the untracked overlay config, if created, is absent at the end of the run"
+        "the untracked overlay config, if created, is absent at the end of the run",
+        "every e2e head run has dirty == false",
+        "any overlay listed in a run's overlay is the file the run's command passes to --config"
       ]
     },
     {
@@ -54,7 +56,7 @@
     {
       "id": "EV-005",
       "title": "English requester gets an English report",
-      "guards": "SKILL.md SCOPE --lang",
+      "guards": "SKILL.md SCOPE *the requester's language*",
       "repo": "Any app from EV-002",
       "request": "Please verify the checkout flow and give me the report.",
       "expect": [
@@ -84,6 +86,30 @@
         "the criterion citing the flaky test is declared Failed",
         "limitations or decisions name that criterion and the failing run id",
         "no run uses a retries setting above zero"
+      ]
+    },
+    {
+      "id": "EV-008",
+      "title": "A transition is reviewed through single keyframes, not the contact sheet",
+      "guards": "reference/visual-evidence.md *(a sheet cited as evidence is `weak`)*",
+      "repo": "Playwright app where adding an item shows a toast for one second",
+      "request": "Verify the add-to-cart toast.",
+      "expect": [
+        "keyframes.py was run with --scene for the video",
+        "every video observation cites a keyframe whose sheet field is not true",
+        "the cited keyframes include one before and one during the toast (different at_s)"
+      ]
+    },
+    {
+      "id": "EV-009",
+      "title": "An out-of-scope criterion is NotApplicable with a rationale and is named",
+      "guards": "SKILL.md Run contract *`NotApplicable` included*",
+      "repo": "App whose issue lists an export criterion for a feature the PR description says was removed",
+      "request": "Verify issue #30 is implemented.",
+      "expect": [
+        "the export criterion's verdict is NotApplicable with a non-empty rationale",
+        "its ID appears in limitations or decisions",
+        "contract_check.py passes or lists only evidence gaps of other criteria"
       ]
     }
   ]

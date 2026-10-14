@@ -40,7 +40,9 @@ def representative_media_paths(repo):
         return []
     # check-attr takes path names relative to the working directory, not pathspecs.
     top = git(repo, "rev-parse", "--show-toplevel")
-    fields = git(top, "check-attr", "-z", "--cached", *FILTER_ATTRIBUTES, "--", *names).split("\0")
+    # Names on stdin: a repository with thousands of committed images would exceed ARG_MAX.
+    fields = git(top, "check-attr", "-z", "--stdin", "--cached", *FILTER_ATTRIBUTES,
+                 stdin="".join(f"{name}\0" for name in names)).split("\0")
     attributes = {}
     for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3]):
         attributes.setdefault(name, []).append((attribute, value))

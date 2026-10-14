@@ -15,7 +15,9 @@ cites frames whose origin is checkable.
   toast or a page transition is not skipped between two interval samples
 
 Each frame records `at_s`, its presentation time read from ffmpeg (not
-inferred from its index), and its `width`/`height`. Unless `--no-sheet` is
+inferred from its index), its `width`/`height`, and `video_duration_s`. When
+--max is reached well before the end of the video, a warning says so: the
+state after may be missing, so raise --max or --every. Unless `--no-sheet` is
 given, a contact sheet (all frames tiled in order, `sheet: true`, `frames`
 listing their IDs) is registered too, so the whole sequence can be reviewed
 in one image read; cite the single frames that show the state before, the
@@ -41,6 +43,7 @@ from vrecord import (RecordError, artifact_problems, load, locked, register_arti
                      registering, safe_artifact_path, save, sha256_file)
 
 PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
+DURATION = re.compile(r"\bDuration:\s*([0-9]+):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)")
 SHEET_COLUMNS = 4
 SHEET_WIDTH = 320
 
@@ -67,8 +70,9 @@ def ffmpeg(binary, arguments, timeout):
 def extract(binary, source, scratch, args):
     """Frames in presentation order with their timestamps, read from ffmpeg's showinfo.
 
-    Returns (frames, exact): `exact` is False when ffmpeg did not report one time per frame
-    and interval positions stand in for them."""
+    Returns (frames, exact, duration): `exact` is False when ffmpeg did not report one time per
+    frame and interval positions stand in for them; `duration` is the video's length in seconds
+    as ffmpeg reports it, or None."""
     if args.scene is not None:
         # eq(n,0) keeps the opening state; vfr keeps the selected frames' own times
         # (-vsync rather than -fps_mode, which ffmpeg 4.x lacks).
@@ -82,12 +86,24 @@ def extract(binary, source, scratch, args):
     if proc.returncode != 0 or not frames:
         errors = [line for line in proc.stderr.splitlines() if "error" in line.lower()]
         raise RecordError(f"ffmpeg failed: {' '.join(errors)[:300] or 'no frames'}", code=3)
+    match = DURATION.search(proc.stderr)
+    duration = round(int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]), 3) if match else None
     times = [float(match) for match in PTS_TIME.findall(proc.stderr)]
     if len(times) == len(frames):
-        return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True
+        return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True, duration
     # Without one timestamp per frame, an interval position is labelled as an estimate, never as exact.
     return [(frame, round(index * args.every, 2) if args.scene is None else None)
-            for index, frame in enumerate(frames)], False
+            for index, frame in enumerate(frames)], False, duration
+
+
+def coverage_warning(frames, duration, args):
+    """Frames that stop well before the end of the video, because --max was reached."""
+    last = frames[-1][1]
+    step = args.every if args.scene is None else 0.5
+    if duration is None or last is None or len(frames) < args.max or last + step >= duration:
+        return None
+    return (f"warning: frames stop at t={last:g}s of a {duration:g}s video (--max {args.max} reached); "
+            "the end state may be missing: raise --max or --every")
 
 
 def contact_sheet(binary, scratch, count, timeout):
@@ -131,14 +147,15 @@ def main(argv=None):
                 shutil.copyfile(safe_artifact_path(args.out, video["path"]), source)
             if sha256_file(source) != video["sha256"]:
                 raise RecordError("video changed while being copied for extraction")
-            frames, exact = extract(binary, source, scratch, args)
+            frames, exact, duration = extract(binary, source, scratch, args)
             sheet = None if args.no_sheet else contact_sheet(binary, scratch, len(frames), args.timeout)
             with locked(args.out):
                 record, current = recorded_video(args.out, args.video)
                 if current["sha256"] != video["sha256"]:
                     raise RecordError(f"{args.video} changed in the record during extraction")
                 with registering(args.out, record):
-                    origin = {"derived_from": video["id"], "run": video.get("run"), "commit": video.get("commit")}
+                    origin = {"derived_from": video["id"], "run": video.get("run"), "commit": video.get("commit"),
+                              "video_duration_s": duration}
                     estimated = None if exact else True
                     entries = [register_artifact(args.out, record, frame, "keyframe", at_s=at,
                                                  at_s_estimated=estimated if at is not None else None, **origin)
@@ -150,6 +167,9 @@ def main(argv=None):
         for entry in entries:
             when = "sheet" if entry.get("sheet") else f"t={entry.get('at_s', '?')}s"
             print(f"{entry['id']} {when} {entry.get('width', '?')}x{entry.get('height', '?')} {entry['path']}")
+        warning = coverage_warning(frames, duration, args)
+        if warning:
+            print(warning, file=sys.stderr)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code
