@@ -166,7 +166,10 @@ def render_locked(out, lang):
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{esc(quote(log["path"], safe="/"))}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
         parts.append(f'<tr><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td><td>{esc(run["label"])}</td>'
-                     f'<td><code>{esc(run["commit"][:12])}</code>{" (dirty)" if run.get("dirty") else ""}</td>'
+                     f'<td><code>{esc(run["commit"][:12])}</code>{" (dirty)" if run.get("dirty") else ""}'
+                     + "".join(f'<br><span class="note">overlay {esc(Path(o).name)} '
+                               f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
+                               for o in run.get("overlay", [])) + "</td>"
                      f'<td>{esc(run.get("exit_code"))}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
                      f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")

@@ -11,7 +11,7 @@ def local_name(tag):
 def parse_junit(path):
     try:
         root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError, ValueError) as exc:
+    except (OSError, ET.ParseError, ValueError, LookupError) as exc:  # LookupError: unknown encoding
         raise RecordError(f"{path}: not readable JUnit XML ({exc})") from exc
     if local_name(root.tag) not in ("testsuite", "testsuites"):
         raise RecordError(f"{path}: not readable JUnit XML (expected testsuite or testsuites)")

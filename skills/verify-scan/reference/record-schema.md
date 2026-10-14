@@ -52,7 +52,19 @@ Visual/video evidence from a run requires a valid clean head run; keyframes also
 require an intact, pinned source video. Manual captures are explicitly marked
 `manual`, not inferred solely from their commit field.
 
-`expected` text cannot be removed or replaced after the first merge. An
+`expected` text cannot be removed or replaced after the first merge; nor can
+`statement` or `source`, and `levels` can only grow. A cited check or
+observation whose evidence shows a failure cannot be dropped or edited by a
+later fragment — declare `Failed` instead. A case that is skipped in another
+head run makes the check `weak`; only a failure or error there makes it
+`failed`. A `mutant` run counts as a counterexample only when its checkout was
+changed (`dirty`).
+
+Dirty ignores local git settings: only the repository's `.gitignore` files hide
+an untracked file (`.git/info/exclude` and `core.excludesFile` do not), and an
+index entry marked assume-unchanged, or skip-worktree while present, is dirty.
+
+ An
 observation must repeat text from an earlier merge call, even if several
 fragments are supplied together. Start a new output directory to correct a
 planned expectation rather than rewriting the evidence contract.

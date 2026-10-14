@@ -63,8 +63,9 @@ must finish normally, have intact run-owned logs and JUnit, and agree with the
 captured XML. Counterexamples must use the same level and test identity.
 Ambiguous test names are not evidence; prefer a unique qualified selector.
 
-Expectations are immutable after their first merge, not merely after an
-observation. Correcting an expectation requires a new output directory. This
+Expectations, statements and sources are immutable after their first merge,
+levels can only grow, and a check or observation that shows a failure cannot be
+dropped. Correcting an expectation requires a new output directory. This
 prevents clearing observations and retroactively rewriting what was expected.
 
 Hashes detect changed evidence relative to the record; they are not signatures

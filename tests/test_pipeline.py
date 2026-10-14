@@ -255,13 +255,21 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(output.count("VIOLATION ART-002"), 1, output)
 
     def test_untracked_file_makes_the_run_dirty_unless_named_as_overlay(self):
-        (self.repo / "test_new.py").write_text("# uncommitted test\n")
+        (self.repo / "suite.verify.config.json").write_text("{}\n")
         self.run_suite("unit", "head")
-        self.run_suite("unit", "head", extra=("--overlay", "test_new.py"))
+        self.run_suite("unit", "head", extra=("--overlay", "suite.verify.config.json"))
         runs = json.loads((self.out / "verification.json").read_text())["runs"]
         self.assertTrue(runs[0]["dirty"])
         self.assertFalse(runs[1]["dirty"])
-        self.assertEqual(runs[1]["overlay"], [str((self.repo / "test_new.py").resolve())])
+        self.assertEqual(runs[1]["overlay"], [str((self.repo / "suite.verify.config.json").resolve())])
+
+    def test_overlay_cannot_name_a_test_or_source_file(self):
+        for name in ("test_new.py", "conftest.py", "shim.py", "cart.config.spec.ts"):
+            with self.subTest(name=name):
+                (self.repo / name).write_text("# uncommitted\n")
+                code, output = self.run_suite("unit", "head", extra=("--overlay", name))
+                self.assertEqual(code, 1, output)
+                self.assertIn("runner config", output)
 
     def test_not_applicable_cannot_hide_a_failure(self):
         self.full_run()

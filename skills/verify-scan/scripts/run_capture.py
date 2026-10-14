@@ -13,8 +13,10 @@ JUnit XML at PATH. Results the agent types by hand are never evidence.
 Dirty: a changed tracked file, or an untracked file the repository does not
 ignore (a test or source file not committed yet), makes the run dirty, and a
 dirty head run never counts. `--overlay PATH` names an untracked file the run
-uses on purpose, such as the e2e overlay config (reference/e2e.md); it is
-recorded in the run's `overlay`.
+uses on purpose, such as the e2e overlay config (reference/e2e.md); it must
+be named like a runner config (`*.config.ts`, `*.config.json`, ...), not a test
+file, and is recorded with its hash in the run's `overlay`. A `mutant` run is
+refused on an unchanged checkout: there is nothing broken to falsify against.
 
 Freshness: the JUnit file and every collected file must have been written
 after the command started and differ from their pre-run filesystem snapshot.
@@ -42,6 +44,7 @@ import contextlib
 import fcntl
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -58,6 +61,8 @@ from vrecord import (  # noqa: E402
 )
 from junit import parse_junit  # noqa: E402
 
+OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
+TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
 MEDIA = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
          ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 
@@ -160,6 +165,11 @@ def capture(args):
 
 def capture_in_checkout(args, out, meta, cwd):
     overlay = [(cwd / path).resolve() for path in args.overlay]
+    for path in overlay:
+        # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
+        if not OVERLAY_NAME.fullmatch(path.name) or TEST_NAME.search(path.name):
+            raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
+                              "not a test or source file")
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     commit, dirty = git_commit(cwd), git_dirty(cwd, overlay)
     before_diff = git_tree_digest(cwd)
@@ -169,6 +179,8 @@ def capture_in_checkout(args, out, meta, cwd):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
+    if args.label == "mutant" and not dirty:
+        raise RecordError(f"{cwd} is unchanged; a mutant run needs the feature broken in this checkout first")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
     directories = []
@@ -236,8 +248,6 @@ def capture_in_checkout(args, out, meta, cwd):
                     run["overlay_sha256"] = overlay_hashes
                 if checkout_problem:
                     run["checkout_problem"] = checkout_problem
-                if capture_problems:
-                    run["capture_problems"] = capture_problems
                 run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
                 if results is not None:
                     run["junit"] = results
@@ -246,9 +256,16 @@ def capture_in_checkout(args, out, meta, cwd):
                 if captured_junit is not None:
                     run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
-                collected = [register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
-                                               run=run_id, commit=commit, origin=str(path))["id"]
-                             for path, frozen in media]
+                collected = []
+                for path, frozen in media:
+                    try:
+                        collected.append(register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
+                                                           run=run_id, commit=commit, origin=str(path))["id"])
+                    except RecordError as exc:
+                        # One unregistrable file must not erase a command that has already run.
+                        capture_problems.append(str(exc))
+                if capture_problems:
+                    run["capture_problems"] = capture_problems
                 run["artifacts"] = collected
                 record["runs"].append(run)
                 save(out, record)

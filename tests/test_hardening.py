@@ -297,6 +297,48 @@ class EvidenceGate(unittest.TestCase):
             os.umask(previous)
         self.assertEqual((self.out / vrecord.RECORD).stat().st_mode & 0o777, 0o644)
 
+    def test_skipped_case_in_another_head_run_is_weak_not_failed(self):
+        self.criterion(self.add_run())
+        self.add_run(xml="<testsuite><testcase classname='cart' name='total'><skipped/></testcase></testsuite>")
+        self.assertEqual(self.result()["levels"]["unit"][0], "weak")
+        self.assertEqual(self.result()["computed"], "Unverified")
+
+    def test_clean_mutant_run_is_not_proof(self):
+        self.criterion(self.add_run(), proof=True)
+        mutant = self.add_run(label="mutant", failed=True)
+        self.assert_not_verified()
+        mutant["dirty"] = True
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+
+    def test_absolute_file_selector_finds_the_base_case(self):
+        def xml(root, failed):
+            return (f"<testsuite><testcase classname='cart' name='total' file='{root}/tests/cart.test.js'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        head = self.add_run(xml=xml("/work/app", False), cwd="/work/app")
+        self.criterion(head, proof=True)["checks"][0]["test"] = "/work/app/tests/cart.test.js::total"
+        base = self.add_run(label="base", failed=True, xml=xml("/scratch/base", True), cwd="/scratch/base")
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.add_run(failed=True, xml=xml("/other/head", True), cwd="/other/head")
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
+        self.assertTrue(base)
+
+    def test_overflowing_float_is_refused_as_non_finite(self):
+        (self.out / vrecord.RECORD).write_text(json.dumps(self.data)[:-1] + ', "extra": 1e999}')
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.load(self.out)
+
+    def test_unknown_xml_encoding_is_unreadable_junit(self):
+        source = self.out / "encoding.xml"
+        source.write_text('<?xml version="1.0" encoding="x-unknown"?><testsuite/>')
+        with self.assertRaises(vrecord.RecordError):
+            run_capture.parse_junit(source)
+
+    def test_evidence_names_are_portable_and_bounded(self):
+        for name, expected in (("cart\\total.png", "cart_total.png"), ("a b#c.png", "a_b_c.png"),
+                               (".hidden.webm", "hidden.webm"), ("x" * 300 + ".png", "x" * 96 + ".png")):
+            with self.subTest(name=name):
+                self.assertEqual(vrecord.evidence_name(name), expected)
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -503,6 +545,84 @@ class CaptureAndMerge(unittest.TestCase):
                                     "--", sys.executable, "-c", "pass")
         self.assertEqual(code, 1)
         self.assertIn("no base is pinned", text)
+
+
+    def test_local_git_settings_cannot_hide_a_change(self):
+        new = self.repo / "test_hidden.py"
+        new.write_text("# uncommitted test\n")
+        (self.repo / ".git/info/exclude").write_text("test_hidden.py\n")
+        self.assertTrue(vrecord.git_dirty(self.repo))
+        new.unlink()
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            with self.subTest(flag=flag):
+                fixtures.git(self.repo, "update-index", flag, "suite.py")
+                self.assertTrue(vrecord.git_dirty(self.repo))
+                fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "suite.py")
+        self.assertFalse(vrecord.git_dirty(self.repo))
+
+    def test_unchanged_checkout_cannot_record_a_mutant_run(self):
+        code, text = self.run_suite("unit", "mutant", status="fail")
+        self.assertEqual(code, 1, text)
+        self.assertIn("mutant run needs the feature broken", text)
+        (self.repo / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        self.assertTrue(self.saved()["runs"][-1]["dirty"])
+
+    def test_unregistrable_media_name_keeps_the_run(self):
+        script = ("from pathlib import Path; Path('out/media').mkdir(parents=True, exist_ok=True); "
+                  "Path('out/media/' + 'n' * 250 + '.png').write_bytes(b'png'); "
+                  "Path('out/junit.xml').write_text(\"<testsuite><testcase name='t'/></testsuite>\")")
+        code, text = self.capture_command(script, "--collect", "out/media")
+        self.assertEqual(code, 0, text)
+        run = self.saved()["runs"][-1]
+        self.assertEqual(len(run["artifacts"]), 1)
+        art = self.saved()["artifacts"][-1]
+        self.assertLess(len(Path(art["path"]).name), 120)
+        self.assertTrue(art["origin"].endswith("n" * 250 + ".png"))
+        def refuse_media(out, record, src, kind, **fields):
+            if kind == "screenshot":
+                raise vrecord.RecordError("refused name")
+            return vrecord.register_artifact(out, record, src, kind, **fields)
+
+        with mock.patch.object(run_capture, "register_artifact", refuse_media):
+            code, text = self.capture_command(script, "--collect", "out/media")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved()["runs"][-1]["capture_problems"], ["refused name"])
+
+    def test_committed_picture_is_not_a_manual_capture(self):
+        mock_png = self.repo / "mock.png"
+        mock_png.write_bytes(fixtures.PNG)
+        fixtures.git(self.repo, "add", "mock.png")
+        fixtures.git(self.repo, "commit", "-q", "-m", "mock")
+        out = self.tmp / "mockreport"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(mock_png))
+        self.assertEqual(code, 1, text)
+        self.assertIn("committed to the repository", text)
+
+    def test_merge_cannot_narrow_a_criterion_or_drop_a_failure(self):
+        self.run_suite("unit", "head")                   # RUN-001 passes
+        self.run_suite("e2e", "head", status="fail")     # RUN-002 fails
+        self.assertEqual(self.merge({"criteria": [{
+            "id": "AC-001", "statement": "total", "source": "issue", "levels": ["unit", "e2e", "visual"],
+            "expected": {"visual": "total"},
+            "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit"},
+                       {"run": "RUN-002", "test": "cart::test_total", "level": "e2e"}]}]})[0], 0)
+        original = (self.out / vrecord.RECORD).read_bytes()
+        for change in ({"levels": ["unit", "visual"]}, {"statement": "something easier"}, {"source": "PR"},
+                       {"checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit"}]}):
+            with self.subTest(change=change):
+                code, text = self.merge({"criteria": [{"id": "AC-001", **change}]})
+                self.assertEqual(code, 1, text)
+                self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "levels": ["unit", "e2e", "visual", "video"],
+                                                   "verdict": "Failed"}]})[0], 0)
+        observation = {"artifact": "ART-006", "level": "visual", "expected": "total", "observed": "blank",
+                       "matches": False}
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "observations": [observation]}]})[0], 0)
+        code, text = self.merge({"criteria": [{"id": "AC-001", "observations": [dict(observation, matches=True)]}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("declare Failed instead", text)
 
 
 if __name__ == "__main__":

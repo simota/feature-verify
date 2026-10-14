@@ -29,7 +29,7 @@ start over in a new output directory with `record.py init --head <that commit>`
 | Jest | `jest-junit` reporter (`JEST_JUNIT_OUTPUT_FILE=out/junit.xml`) |
 | Vitest | `--reporter=junit --outputFile=out/junit.xml` |
 | Go | `gotestsum --junitfile out/junit.xml` |
-| JUnit / Gradle / Maven | the XML in `build/test-results` or `target/surefire-reports` |
+| JUnit / Gradle / Maven | one XML per class in `build/test-results` or `target/surefire-reports`; `--junit` reads one file, so run a single class, or merge the reports into one file inside the captured command with a tool the repository already uses (otherwise the exit code disagrees with the partial JUnit and the run does not count) |
 | RSpec | `rspec_junit_formatter` |
 
 Use a path the repository ignores, so the run stays clean.

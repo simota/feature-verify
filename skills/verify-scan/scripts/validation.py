@@ -184,6 +184,12 @@ def validate_record(record):
             validate_junit(run["junit"])
         if "artifacts" in run:
             string_list(run["artifacts"], f"{run['id']}.artifacts")
+        if "overlay" in run:
+            string_list(run["overlay"], f"{run['id']}.overlay")
+        if "overlay_sha256" in run:
+            object_value(run["overlay_sha256"], f"{run['id']}.overlay_sha256")
+            for value in run["overlay_sha256"].values():
+                text(value, f"{run['id']}.overlay_sha256")
     paths = set()
     for artifact in record["artifacts"]:
         require(artifact.get("kind") in ARTIFACT_KINDS, f"{artifact['id']}: invalid artifact kind")
