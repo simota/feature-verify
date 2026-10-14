@@ -765,8 +765,9 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
              "testdata", "cypress", "playwright"}
 TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
-                       # CartTest.py, CartSpec.scala; CartIT.java is a JVM integration test (AUDIT.py is not).
-                       r"|.*(?:Test|Tests|Spec)\.[^.]+|.*[a-z0-9]IT\.(?:java|kt|kts|scala|groovy)"
+                       # CartTest.py, CartSpec.scala; CartIT.java and APIIT.java are JVM integration
+                       # tests (AUDIT.py is not).
+                       r"|.*(?:Test|Tests|Spec)\.[^.]+|.*IT\.(?:java|kt|kts|scala|groovy)"
                        r"|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
                        r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
                        r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
@@ -823,8 +824,9 @@ def mutates_test(file, classname, paths, command=()):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
-def _check_status(check, record, runs, invalid, mutated=None):
-    """Return (status, note) for one unit/e2e check."""
+def _check_status(check, record, runs, invalid, mutated=None, shown=None):
+    """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
+    usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
     run = runs.get(check["run"])
     if run is None:
@@ -874,6 +876,25 @@ def _check_status(check, record, runs, invalid, mutated=None):
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
         projects |= {case["suite"]}
 
+    if check.get("proof"):
+        # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
+        counter = [r for r in runs.values()
+                   if r.get("level") == check["level"] and r["id"] not in invalid
+                   and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
+                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
+                       and "base" in meta))]
+        failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
+                   if len(cases) == 1 and cases[0]["status"] in FAILING]
+        tampered = [r["id"] for r, _ in failing
+                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                                                                   case.get("classname", ""),
+                                                                   (mutated or {}).get(r["id"], ()),
+                                                                   r.get("command", ()))]
+        red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
+               for r, failed in failing if r["id"] not in tampered]
+        if shown is not None:
+            shown["falsified"] = bool(red)
+
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]
     found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
@@ -895,21 +916,6 @@ def _check_status(check, record, runs, invalid, mutated=None):
     if check["level"] == "e2e" and len(statuses) < MIN_E2E_REPEATS:
         return "weak", f"{check['test']} passed in {len(statuses)} e2e run(s); {MIN_E2E_REPEATS} are required"
     if check.get("proof"):
-        # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
-        counter = [r for r in runs.values()
-                   if r.get("level") == check["level"] and r["id"] not in invalid
-                   and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
-                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
-                       and "base" in meta))]
-        failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
-                   if len(cases) == 1 and cases[0]["status"] in FAILING]
-        tampered = [r["id"] for r, _ in failing
-                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
-                                                                   case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()),
-                                                                   r.get("command", ()))]
-        red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
-               for r, failed in failing if r["id"] not in tampered]
         if not red:
             why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, the runner its command names, a runner's configuration or a submodule commit"
                    if tampered else " (no failing base/mutant run)")
@@ -994,7 +1000,9 @@ def evaluate_all(out, record):
     mutated = mutated_files(out, record, invalid)
     result = {}
     for c in record.get("criteria", []):
-        checks = [_check_status(ch, record, runs, invalid, mutated) for ch in c.get("checks", [])]
+        shown = [{} for _ in c.get("checks", [])]
+        checks = [_check_status(ch, record, runs, invalid, mutated, info)
+                  for ch, info in zip(c.get("checks", []), shown)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
         levels = {}
@@ -1023,5 +1031,6 @@ def evaluate_all(out, record):
         else:
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
-                           "checks": checks, "observations": observations}
+                           "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
+                           "observations": observations}
     return result, broken, invalid

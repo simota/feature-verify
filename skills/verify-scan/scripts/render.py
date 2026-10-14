@@ -232,9 +232,10 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
         parts.append(f'<h4>{esc(t["checks"])}</h4><div class="wrap"><table><thead><tr><th>{esc(t["test"])}</th>'
                      f'<th>{esc(t["level"])}</th><th>{esc(t["run"])}</th><th>{esc(t["status"])}</th>'
                      f'<th>{esc(t["reason"])}</th></tr></thead><tbody>')
-        for check, (status, note) in zip(c["checks"], result["checks"]):
-            # A proof check is "falsified" only once a counterexample shows it failing.
-            tag = t["proof"] if status == "ok" else t["proof_needed"]
+        for check, (status, note), shown in zip(c["checks"], result["checks"], result["falsified"]):
+            # A proof check is "falsified" once a usable counterexample shows it failing, even
+            # while an unstable head run keeps it from ok.
+            tag = t["proof"] if shown else t["proof_needed"]
             proof = f' <span class="note">· {esc(tag)}</span>' if check.get("proof") else ""
             parts.append(f'<tr><td><code>{esc(check["test"])}</code>{proof}</td><td>{esc(check["level"])}</td>'
                          f'<td>{run_link(check["run"], run_ids)}</td><td>{chip(status)}</td>'

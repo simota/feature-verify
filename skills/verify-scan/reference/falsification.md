@@ -45,8 +45,9 @@ breaks the check.
 
 Break the feature on purpose in its own worktree at `meta.head`
 (`git worktree add --detach <scratch>/mutant <meta.head>`), with dependencies
-installed as for a base run (`run_capture.py` refuses a mutant run in the
-requester's checkout (`meta.repo`), at any other commit, and on a checkout with no change to
+installed as for a base run (`run_capture.py` refuses a base or mutant run in
+the requester's checkout (`meta.repo`) or a worktree inside it, a mutant run at
+any other commit, and on a checkout with no change to
 tracked files: a failure there is a head failure, not proof; the diff is kept
 as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call — in the feature's code, never in the test.

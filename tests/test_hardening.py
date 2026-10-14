@@ -462,6 +462,9 @@ class EvidenceGate(unittest.TestCase):
         self.assertNotIn("· falsified<", page())
         self.add_run(label="base", failed=True)
         self.assertIn("· falsified<", page())
+        self.add_run(failed=True)                     # an unstable head run: still falsified
+        self.assertNotEqual(self.result()["checks"][0][0], "ok")
+        self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
@@ -720,7 +723,8 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", [vrecord.OPAQUE_SUBMODULE_CHANGE], True),
                  ("", "cart", ["src/AUDIT.py"], False),                    # not an integration test
                  ("", "cart", ["src/AuditIT.py"], False),
-                 ("", "cart", ["src/main/java/CartIT.java"], True)]
+                 ("", "cart", ["src/main/java/CartIT.java"], True),
+                 ("", "cart", ["src/main/java/APIIT.java"], True)]
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
@@ -1132,7 +1136,15 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "status.txt").write_text("fail\n")
         code, text = self.run_suite("unit", "mutant")
         self.assertEqual(code, 1, text)
-        self.assertIn("requester's checkout", text)
+        self.assertIn("is the requester's checkout", text)
+        (self.repo / "status.txt").write_text("pass\n")
+        (self.repo / ".gitignore").write_text("out/\nscratch/\n")       # even where git would not see it
+        nested = self.repo / "scratch/mutant"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(nested), "HEAD")
+        (nested / "status.txt").write_text("fail\n")
+        code, text = self.run_suite("unit", "mutant", cwd=nested)
+        self.assertEqual(code, 1, text)
+        self.assertIn("is inside the requester's checkout", text)
         self.assertEqual(self.saved()["runs"], [])
 
     def test_a_base_run_without_readable_results_says_it_proves_nothing(self):

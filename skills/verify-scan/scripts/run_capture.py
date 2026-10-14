@@ -42,8 +42,9 @@ expected to fail; `mutant` runs execute them against a deliberately broken
 feature. See reference/falsification.md.
 
 `--junit` is required, and a relative PATH is resolved against DIR: a run whose
-results cannot be read counts for nothing. A `mutant` run is refused in the
-requester's checkout (`meta.repo`); break the feature in a worktree instead.
+results cannot be read counts for nothing. A `base` or `mutant` run is refused
+in the requester's checkout (`meta.repo`) or a worktree inside it; use a
+worktree outside it.
 
 The test command's own exit code is recorded, not returned. Exit codes: 0
 recorded and usable, 1 refused before running (reason on stderr), 2 unreadable
@@ -322,10 +323,15 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
-    if args.label == "mutant" and Path(git(cwd, "rev-parse", "--show-toplevel")).resolve() == \
-            Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve():
-        raise RecordError(f"{cwd} is the requester's checkout; break the feature in a worktree at the pinned head "
-                          f"(git worktree add --detach <scratch>/mutant {meta['head'][:12]}) and pass --cwd")
+    requester = Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve()
+    own = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    # A worktree inside the requester's checkout is an untracked directory there: later head runs
+    # in it would be dirty.
+    if args.label != "head" and (own == requester or requester in own.parents):
+        where = "is" if own == requester else "is inside"
+        raise RecordError(f"{cwd} {where} the requester's checkout; make the worktree outside it "
+                          f"(git worktree add --detach <scratch>/{args.label} "
+                          f"{(meta['head'] if args.label == 'mutant' else meta.get('base', ''))[:12]}) and pass --cwd")
     if args.label == "mutant":
         # The mutation is the whole change: a new conftest.py or runner beside it is not in the diff
         # the report keeps, and could make the test fail by itself.
