@@ -581,6 +581,24 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertFalse((self.repo / "docs/guide.txt").exists())
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_hidden_index_entry_mode_and_type_changes_are_dirty(self):
+        script = self.repo / "suite.py"
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py")
+        script.chmod(0o755)
+        self.assertIn("executable bit", vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "config", "core.fileMode", "false")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "config", "core.fileMode", "true")
+        script.chmod(0o644)
+        content = script.read_text()
+        script.unlink()
+        (self.scratch / "suite.py").write_text(content)
+        script.symlink_to(self.scratch / "suite.py")
+        self.assertIn("changed type", vrecord.dirty_reason(self.repo))
+        script.unlink()
+        script.write_text(content)
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
     def test_ignore_stat_and_workstation_files_are_not_dirt(self):
         fixtures.git(self.repo, "config", "core.ignoreStat", "true")
         fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py", "status.txt", ".gitignore")

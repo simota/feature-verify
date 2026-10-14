@@ -211,21 +211,49 @@ def dirty_reason(repo, allow=()):
             return f"{name} is marked assume-unchanged or skip-worktree and is missing"
     present = [name for _, name in hidden if os.path.lexists(top / name)]
     if present:
-        staged = {}
-        for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in present]).split("\0"):
-            if entry:
-                info, _, name = entry.partition("\t")
-                staged[name] = info.split()[1]
-        hashed = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name in present))
-        for name, digest in zip(present, hashed.splitlines()):
-            if staged.get(name) != digest:
-                return f"{name} is marked assume-unchanged or skip-worktree and differs from the index"
+        reason = hidden_entry_change(repo, top, present)
+        if reason:
+            return f"{reason}; it is marked assume-unchanged or skip-worktree"
     allowed = {Path(p).resolve() for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                     "--full-name", "--", ":/")
     for name in untracked.split("\0"):
         if name and (top / name).resolve() not in allowed and not workstation_file(name):
             return f"untracked file {name}"
+    return None
+
+
+def hidden_entry_change(repo, top, names):
+    """Compare index entries git status skips with the work tree as git would: type, executable
+    bit (when core.fileMode is on), and content. Submodules are left to their own checkout."""
+    staged = {}
+    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in names]).split("\0"):
+        if entry:
+            info, _, name = entry.partition("\t")
+            mode, blob = info.split()[:2]
+            staged[name] = (mode, blob)
+    file_mode = git(repo, "config", "--bool", "--default", "true", "core.fileMode") == "true"
+    files = []
+    for name in names:
+        mode, blob = staged.get(name, ("", ""))
+        path = top / name
+        if mode == "160000":
+            continue
+        if (mode == "120000") != path.is_symlink():
+            return f"{name} changed type"
+        if mode == "120000":
+            target = git(top, "hash-object", "--stdin", stdin=os.readlink(path))
+            if target != blob:
+                return f"{name} points elsewhere"
+            continue
+        if file_mode and (mode == "100755") != bool(path.stat().st_mode & 0o100):
+            return f"{name} changed its executable bit"
+        files.append((name, blob))
+    if files:
+        hashed = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name, _ in files))
+        for (name, blob), digest in zip(files, hashed.splitlines()):
+            if digest != blob:
+                return f"{name} differs from the index"
     return None
 
 
