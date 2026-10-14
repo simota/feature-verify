@@ -15,7 +15,8 @@ Checks what can be checked mechanically, not whether the feature is good:
   is dirty, off the pinned head, timed out, tampered with, or whose exit code
   disagrees with its JUnit does not count); a computed Failed must be declared
   Failed; NotApplicable needs a rationale
-- a non-Verified criterion is named in `limitations` or `decisions`
+- a non-Verified criterion, NotApplicable included, is named in `limitations`
+  or `decisions`
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
@@ -70,6 +71,9 @@ def violations_locked(out, allow, render):
         if declared == "NotApplicable" and not c.get("rationale"):
             yield f"{cid} is NotApplicable without a rationale"
         if computed == "NotApplicable":
+            # Declaring a criterion out of scope is a decision a human should see, like any gap.
+            if not re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", named):
+                yield f"{cid} is NotApplicable; name it in limitations or decisions"
             continue
         if not set(AUTOMATED_LEVELS) & set(c.get("levels", [])):
             yield f"{cid} requires no automated level; every criterion needs unit or e2e evidence"

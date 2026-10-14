@@ -6,6 +6,7 @@ declared `verdict` may be more cautious than the computed one, never stronger.
 """
 import contextlib
 import datetime
+import fnmatch
 import fcntl
 import hashlib
 import json
@@ -14,6 +15,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -29,6 +31,9 @@ RUN_LABELS = ("head", "base", "mutant")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
+IMAGE_KINDS = ("screenshot", "keyframe")
+MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
+                  ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
 
@@ -138,11 +143,18 @@ def locked(out):
         yield
 
 
-def git(repo, *args):
+# Settings that would let local state answer for the checkout: replacement objects, a file
+# system monitor that reports nothing changed, and attributes outside the repository.
+GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}")
+
+
+def git(repo, *args, stdin=None):
+    # GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_* and the like would point git at another repository or index.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
         # surrogateescape: paths and diffs need not be UTF-8, and must not crash a capture.
-        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                                encoding="utf-8", errors="surrogateescape")
+        result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True,
+                                input=stdin, encoding="utf-8", errors="surrogateescape", env=env)
     except OSError as exc:
         raise RecordError(f"cannot run git: {exc}", code=2) from exc
     if result.returncode != 0:
@@ -154,26 +166,99 @@ def git_commit(repo, ref="HEAD"):
     return git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
 
-def git_dirty(repo, allow=()):
-    """True when tracked files differ from the commit, or when a file that is neither tracked
-    nor ignored by the repository's own .gitignore files exists: a new test or source file that
-    is not committed yet. ALLOW lists untracked files a run uses on purpose (an e2e overlay
-    config); ignored test output never counts.
+# Operating-system and editor files that a global ignore usually hides and no test reads.
+WORKSTATION_FILES = (".DS_Store", "._*", "Thumbs.db", "desktop.ini", "*.swp", "*.swo", "*~")
+WORKSTATION_DIRS = (".idea", ".vscode", ".fleet")
+
+
+def workstation_file(name):
+    parts = PurePosixPath(name).parts
+    return (any(fnmatch.fnmatchcase(parts[-1], pattern) for pattern in WORKSTATION_FILES)
+            or any(part in WORKSTATION_DIRS for part in parts[:-1]))
+
+
+def dirty_reason(repo, allow=()):
+    """Why the checkout differs from its commit, or None when it is clean.
+
+    Dirty: a tracked file differs from the commit, or a file that is neither tracked nor
+    ignored by the repository's own .gitignore files exists (a new test or source file that is
+    not committed yet). ALLOW lists untracked files a run uses on purpose (an e2e overlay
+    config); ignored test output never counts, and neither do operating-system and editor
+    files (WORKSTATION_FILES, WORKSTATION_DIRS) that a global ignore would hide.
 
     Local settings cannot hide a change: .git/info/exclude and core.excludesFile are not
-    consulted, and an index entry marked assume-unchanged, or skip-worktree while the file is
-    present (git status and git diff would not look at it), counts as dirty."""
-    if git(repo, "status", "--porcelain", "--untracked-files=no"):
-        return True
+    consulted, a non-empty .git/info/attributes counts (it can install a clean filter), and
+    an index entry marked assume-unchanged or skip-worktree is compared by content, since
+    git status and git diff would not look at it; such an entry missing from the work tree
+    counts too, unless it is skip-worktree in a sparse checkout."""
+    changed = git(repo, "status", "--porcelain", "--untracked-files=no")
+    if changed:
+        return f"tracked change: {changed.splitlines()[0].strip()}"
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
-    for entry in git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/").split("\0"):
-        tag, _, name = entry.partition(" ")
-        if tag.islower() or (tag == "S" and os.path.lexists(top / name)):
-            return True
+    attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
+    attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
+    if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
+                                    for line in attributes.read_text(errors="replace").splitlines()):
+        return f"{attributes} sets attributes outside the repository"
+    entries = [(entry[0], entry.partition(" ")[2]) for entry in
+               git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/").split("\0") if entry]
+    hidden = [(tag, name) for tag, name in entries if tag.islower() or tag == "S"]
+    sparse = git(repo, "config", "--bool", "--default", "false", "core.sparseCheckout") == "true"
+    for tag, name in hidden:
+        # A deleted file is a change git status no longer reports; only a sparse checkout leaves
+        # skip-worktree files out of the work tree on purpose.
+        if not os.path.lexists(top / name) and (tag != "S" or not sparse):
+            return f"{name} is marked assume-unchanged or skip-worktree and is missing"
+    present = [name for _, name in hidden if os.path.lexists(top / name)]
+    if present:
+        reason = hidden_entry_change(repo, top, present)
+        if reason:
+            return f"{reason}; it is marked assume-unchanged or skip-worktree"
     allowed = {Path(p).resolve() for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                     "--full-name", "--", ":/")
-    return any((top / name).resolve() not in allowed for name in untracked.split("\0") if name)
+    for name in untracked.split("\0"):
+        if name and (top / name).resolve() not in allowed and not workstation_file(name):
+            return f"untracked file {name}"
+    return None
+
+
+def hidden_entry_change(repo, top, names):
+    """Compare index entries git status skips with the work tree as git would: type, executable
+    bit (when core.fileMode is on), and content. Submodules are left to their own checkout."""
+    staged = {}
+    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in names]).split("\0"):
+        if entry:
+            info, _, name = entry.partition("\t")
+            mode, blob = info.split()[:2]
+            staged[name] = (mode, blob)
+    file_mode = git(repo, "config", "--bool", "--default", "true", "core.fileMode") == "true"
+    files = []
+    for name in names:
+        mode, blob = staged.get(name, ("", ""))
+        path = top / name
+        if mode == "160000":
+            continue
+        if (mode == "120000") != path.is_symlink():
+            return f"{name} changed type"
+        if mode == "120000":
+            target = git(top, "hash-object", "--stdin", stdin=os.readlink(path))
+            if target != blob:
+                return f"{name} points elsewhere"
+            continue
+        if file_mode and (mode == "100755") != bool(path.stat().st_mode & 0o100):
+            return f"{name} changed its executable bit"
+        files.append((name, blob))
+    if files:
+        hashed = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name, _ in files))
+        for (name, blob), digest in zip(files, hashed.splitlines()):
+            if digest != blob:
+                return f"{name} differs from the index"
+    return None
+
+
+def git_dirty(repo, allow=()):
+    return dirty_reason(repo, allow) is not None
 
 
 def git_tree_digest(repo):
@@ -202,6 +287,45 @@ def safe_artifact_path(out, relative):
     return path
 
 
+def image_size(path):
+    """(width, height) from a PNG, JPEG, GIF or WebP header, or None; no decoding, no dependencies."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(64)
+            if head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
+                return struct.unpack(">II", head[16:24])
+            if head[:6] in (b"GIF87a", b"GIF89a"):
+                return struct.unpack("<HH", head[6:10])
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                chunk = head[12:16]
+                if chunk == b"VP8 " and len(head) >= 30:
+                    w, h = struct.unpack("<HH", head[26:30])
+                    return w & 0x3FFF, h & 0x3FFF
+                if chunk == b"VP8L" and len(head) >= 25:
+                    bits = int.from_bytes(head[21:25], "little")
+                    return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+                if chunk == b"VP8X" and len(head) >= 30:
+                    return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+                return None
+            if head[:2] == b"\xff\xd8":
+                fh.seek(2)
+                while True:
+                    marker = fh.read(2)
+                    if len(marker) < 2 or marker[0] != 0xFF:
+                        return None
+                    if marker[1] in (0xD8, 0x01) or 0xD0 <= marker[1] <= 0xD7:
+                        continue
+                    length = struct.unpack(">H", fh.read(2))[0]
+                    # SOF0-SOF15 carry the frame size, except DHT (C4), JPG (C8) and DAC (CC).
+                    if 0xC0 <= marker[1] <= 0xCF and marker[1] not in (0xC4, 0xC8, 0xCC):
+                        h, w = struct.unpack(">xHH", fh.read(5))
+                        return w, h
+                    fh.seek(length - 2, os.SEEK_CUR)
+    except (OSError, struct.error):
+        return None
+    return None
+
+
 def evidence_name(name):
     """A portable, bounded file name; the original location stays in the artifact's `source`/`origin`."""
     stem, suffix = os.path.splitext(name)
@@ -214,7 +338,7 @@ def register_artifact(out, record, src, kind, **fields):
     """Copy a regular source exclusively; never follow or overwrite an evidence destination."""
     if kind not in ARTIFACT_KINDS:
         raise RecordError(f"artifact kind {kind!r} is not one of {ARTIFACT_KINDS}")
-    if set(fields) & {"id", "kind", "path", "sha256", "bytes", "source", "captured"}:
+    if set(fields) & {"id", "kind", "path", "sha256", "bytes", "source", "captured", "width", "height"}:
         raise RecordError("capture metadata cannot replace artifact identity or integrity fields")
     src = Path(src)
     if not src.is_file() or src.is_symlink():
@@ -232,6 +356,9 @@ def register_artifact(out, record, src, kind, **fields):
             shutil.copyfileobj(source, target)
         entry = {"id": art_id, "kind": kind, "path": rel.as_posix(), "sha256": sha256_file(dest),
                  "bytes": dest.stat().st_size, "source": str(src), "captured": utc_now()}
+        size = image_size(dest) if kind in IMAGE_KINDS else None
+        if size and all(size):
+            entry["width"], entry["height"] = size
     except OSError as exc:
         # The destination is ours (created exclusively); never leave a partial copy behind.
         with contextlib.suppress(OSError):
@@ -422,6 +549,9 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         source = arts.get(art.get("derived_from", ""))
         if art["kind"] != "keyframe" or not source or source["kind"] != "video":
             return "weak", f"{art['id']} is not a keyframe extracted from a captured video"
+        if art.get("sheet"):
+            # A downscaled overview; the review cites the single frames before, during and after.
+            return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
         if source["id"] in broken:
             return "weak", broken[source["id"]]
     origin = source if obs["level"] == "video" else art
@@ -453,7 +583,10 @@ def failed_evidence(out, record):
 
 
 def evaluate(out, record):
-    """Compute each criterion's level statuses and verdict from the evidence alone."""
+    """Compute each criterion's level statuses and verdict from the evidence alone.
+
+    Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
+    hold one (status, note) per cited item, in the criterion's order, for the report."""
     from validation import validate_record
     validate_record(record)
     runs = {r["id"]: r for r in record.get("runs", [])}
@@ -462,13 +595,15 @@ def evaluate(out, record):
     invalid = run_evidence_problems(out, record, broken)
     result = {}
     for c in record.get("criteria", []):
+        checks = [_check_status(ch, record, runs, invalid) for ch in c.get("checks", [])]
+        observations = [_observation_status(o, record, arts, broken, runs, invalid)
+                        for o in c.get("observations", [])]
         levels = {}
         for level in c.get("levels", []):
             if level in AUTOMATED_LEVELS:
-                items = [_check_status(ch, record, runs, invalid) for ch in c.get("checks", []) if ch["level"] == level]
+                items = [st for ch, st in zip(c.get("checks", []), checks) if ch["level"] == level]
             else:
-                items = [_observation_status(o, record, arts, broken, runs, invalid)
-                         for o in c.get("observations", []) if o["level"] == level]
+                items = [st for o, st in zip(c.get("observations", []), observations) if o["level"] == level]
             if not items:
                 levels[level] = ("missing", "no evidence cited")
             elif any(s == "failed" for s, _ in items):
@@ -488,5 +623,5 @@ def evaluate(out, record):
             computed = "Partial"
         else:
             computed = "Unverified"
-        result[c["id"]] = {"levels": levels, "computed": computed}
+        result[c["id"]] = {"levels": levels, "computed": computed, "checks": checks, "observations": observations}
     return result, broken

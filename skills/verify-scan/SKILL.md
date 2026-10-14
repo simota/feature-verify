@@ -56,7 +56,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Falsification | A check marked `proof` must also fail in a `base` run (new tests overlaid on the old code) or a `mutant` run (`reference/falsification.md`). A test that cannot fail proves nothing |
 | Stability | An e2e check needs at least two passing head runs and no failing one. Every clean head run of a level counts against that level's checks, so each one passes `--junit`: a head run whose results cannot be read keeps the whole level from `ok` |
 | Visual review | The agent opens every cited screenshot and keyframe with its image-reading tool before writing the observation; each criterion's `expected` text is merged in PLAN, before any image is opened, and `record.py` refuses an observation whose `expected` differs (`reference/visual-evidence.md`) |
-| Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger. Every criterion that is neither `Verified` nor `NotApplicable` is named in `limitations` or `decisions` |
+| Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger. Every non-`Verified` criterion, `NotApplicable` included, is named in `limitations` or `decisions` |
 | Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`) |
 | Gate | `scripts/contract_check.py <out>` passes before the chat summary. When it cannot pass, the summary's first line says which criteria are not verified and why |
 
@@ -76,7 +76,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | PLAN | Map each criterion to existing tests by reading them; list gaps. Write missing tests only if asked; otherwise a gap stays a gap. A test change follows the *Test changes* row: commit, then `init` again in a new output directory. Decide the e2e capture path (`reference/e2e.md`). Merge each visual/video criterion's `expected` text now | `reference/unit-tests.md`, `reference/e2e.md`, `reference/visual-evidence.md` |
 | RUN | `run_capture.py --label head` for the unit suite once and the e2e suite twice, each with `--junit` and (e2e) `--collect` for the media directory | `reference/unit-tests.md`, `reference/e2e.md` |
 | FALSIFY | For each criterion's key tests: a `base` run in a worktree at `meta.base` with the new tests overlaid, or a `mutant` run with the feature deliberately broken. Mark those checks `proof` | `reference/falsification.md` |
-| OBSERVE | `keyframes.py` for each cited video; open each screenshot and keyframe; record observations with expected-before-observed | `reference/visual-evidence.md` |
+| OBSERVE | `keyframes.py` for each cited video (`--scene` for transitions); open its contact sheet, then each screenshot and keyframe you cite; record observations with expected-before-observed | `reference/visual-evidence.md` |
 | JUDGE | Merge checks, observations, declared verdicts and limitations; run `contract_check.py --no-render` (it skips the dashboard check) and resolve each violation by gathering evidence or lowering the verdict, never by editing evidence | `reference/record-schema.md` |
 | REPORT | `render.py`, then `contract_check.py`; chat summary: first line verdict counts, then each non-Verified criterion with its reason, then decisions for a human | `reference/record-schema.md` |
 
@@ -95,4 +95,4 @@ Never substitute a description of what the test "would" show.
 | Chat summary | Verdict counts first, then each criterion that is not Verified, then decisions |
 | `verification.json` | Pins, criteria, runs, artifacts, limitations — the single source |
 | `evidence/` | Run logs, JUnit files, screenshots, videos, keyframes and traces, each hashed in the record |
-| `dashboard.html` | Criteria × levels matrix with reasons, the cited images and videos beside the expected and observed text, and every run with its log |
+| `dashboard.html` | Verdict bar and criteria × levels matrix with reasons; per criterion every check with its status, every observation as its image beside expected and observed text (images open full size), each cited video with a timestamped filmstrip linking into it; an index of all evidence (size, dimensions, origin, citing criteria, uncited media); every run with its log and JUnit cases. `render.py` also prints the chat summary's verdict lines |

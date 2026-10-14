@@ -15,20 +15,29 @@ every criterion with the `visual` or `video` level.
    unavailable: say so in `limitations`
 
 Never cite an image from an earlier run, a design mock, or a picture in the
-repository as evidence of the running feature.
+repository as evidence of the running feature. Every registered screenshot and
+keyframe records its `width`/`height`; a picture far smaller than the viewport
+the test used is a cropped or failed capture, not evidence.
 
 ## Video → keyframes
 
-An agent cannot watch a video. Extract stills first:
+An agent cannot watch a video. Extract stills first, by scene change when the
+criterion is a transition (a toast, a page change, a loading state), so a short
+state between two fixed samples is not skipped; by interval otherwise:
 
 ```sh
+python3 <skill>/scripts/keyframes.py <out> ART-012 --scene 0.3 --max 16
 python3 <skill>/scripts/keyframes.py <out> ART-012 --every 0.5 --max 16
 ```
 
-Each frame is a `keyframe` artifact with `derived_from` set to the video. Pick
-the frames that show the state before, the transition and the state after, and
-cite each in its own observation. Without ffmpeg, the `video` level stays
-unverified and the limitation names the command.
+Each frame is a `keyframe` artifact with `derived_from` set to the video,
+`at_s` (its presentation time as ffmpeg reports it; `at_s_estimated` marks an
+interval position used when ffmpeg reported none) and `width`/`height`. A
+contact sheet of all frames in order (`sheet: true`) is registered too: open it
+first to see the whole sequence in one image read, then open the single frames
+that show the state before, the transition and the state after, and cite each
+in its own observation (a sheet cited as evidence is `weak`), naming its time in `observed`. Without ffmpeg, the
+`video` level stays unverified and the limitation names the command.
 
 ## Review protocol
 

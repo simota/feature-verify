@@ -13,10 +13,13 @@ JUnit XML at PATH. Results the agent types by hand are never evidence.
 Dirty: a changed tracked file, or an untracked file the repository does not
 ignore (a test or source file not committed yet), makes the run dirty, and a
 dirty head run never counts. `--overlay PATH` names an untracked file the run
-uses on purpose, such as the e2e overlay config (reference/e2e.md); it must
-be named like a runner config (`*.config.ts`, `*.config.json`, ...), not a test
-file, and is recorded with its hash in the run's `overlay`. A `mutant` run is
-refused on an unchanged checkout: there is nothing broken to falsify against.
+uses on purpose, such as the e2e overlay config (reference/e2e.md): one file,
+named like a runner config (`*.config.ts`, `*.config.json`, ...), not a test
+file, and named by the command itself (`--config PATH`). It is recorded with its
+hash in the run's `overlay` and copied into the evidence (`overlay_artifact`).
+Why a run is dirty is recorded in `dirty_reason`. A `mutant` run needs a change
+to tracked files; the diff is kept as the run's `mutation` artifact, so a
+reader sees what was broken.
 
 Freshness: the JUnit file and every collected file must have been written
 after the command started and differ from their pre-run filesystem snapshot.
@@ -56,15 +59,14 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, RUN_LABELS, RecordError, git, git_commit, git_dirty, git_tree_digest, load, locked,
+    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, dirty_reason, git, git_commit, git_tree_digest, load, locked,
     next_id, register_artifact, registering, save, sha256_file, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
-MEDIA = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
-         ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
+MEDIA = MEDIA_SUFFIXES
 
 
 def file_state(path):
@@ -165,13 +167,21 @@ def capture(args):
 
 def capture_in_checkout(args, out, meta, cwd):
     overlay = [(cwd / path).resolve() for path in args.overlay]
-    for path in overlay:
+    if len(overlay) > 1:
+        raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
+    for path, given in zip(overlay, args.overlay):
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
         if not OVERLAY_NAME.fullmatch(path.name) or TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
                               "not a test or source file")
+        # The command must load the overlay, so the exemption covers what the run actually reads:
+        # an argument (or the value of --opt=VALUE) that resolves to this exact file.
+        candidates = [part for arg in args.command for part in (arg, arg.partition("=")[2]) if part]
+        if not any((cwd / candidate).resolve() == path for candidate in candidates):
+            raise RecordError(f"{given}: the command does not name this overlay (pass it as --config {given})")
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
-    commit, dirty = git_commit(cwd), git_dirty(cwd, overlay)
+    commit, dirty_before = git_commit(cwd), dirty_reason(cwd, overlay)
+    dirty = dirty_before is not None
     before_diff = git_tree_digest(cwd)
     if args.label != "base" and commit != meta["head"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}")
@@ -179,8 +189,10 @@ def capture_in_checkout(args, out, meta, cwd):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    if args.label == "mutant" and not dirty:
-        raise RecordError(f"{cwd} is unchanged; a mutant run needs the feature broken in this checkout first")
+    mutation = git(cwd, "diff", "--binary", "HEAD") if args.label == "mutant" else ""
+    if args.label == "mutant" and not mutation.strip():
+        # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
+        raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
     directories = []
@@ -195,14 +207,18 @@ def capture_in_checkout(args, out, meta, cwd):
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         log_path = scratch / "output.log"
+        frozen_overlay = [snapshot(path, scratch / "overlay" / path.name) for path in overlay]
+        if mutation:
+            (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         with log_path.open("wb") as log:
             exit_code, timed_out = execute(args.command, cwd, log, args.timeout)
         ended = time.time()
         duration = round(time.monotonic() - monotonic, 2)
-        checkout_problem = None
+        checkout_problem, dirty_after = None, None
         try:
             after_commit = git_commit(cwd)
-            dirty = dirty or git_dirty(cwd, overlay)
+            dirty_after = dirty_reason(cwd, overlay)
+            dirty = dirty or dirty_after is not None
             after_diff = git_tree_digest(cwd)
             after_overlays = {str(path): sha256_file(path) for path in overlay}
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
@@ -243,9 +259,16 @@ def capture_in_checkout(args, out, meta, cwd):
                 run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
                        "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
                        "timed_out": timed_out, "started": started, "duration_s": duration}
+                if dirty:
+                    run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"
                 if overlay:
                     run["overlay"] = [str(path) for path in overlay]
                     run["overlay_sha256"] = overlay_hashes
+                    run["overlay_artifact"] = register_artifact(out, record, frozen_overlay[0], "other", run=run_id,
+                                                                commit=commit, origin=str(overlay[0]))["id"]
+                if mutation:
+                    run["mutation"] = register_artifact(out, record, scratch / "mutation.diff", "other",
+                                                        run=run_id, commit=commit)["id"]
                 if checkout_problem:
                     run["checkout_problem"] = checkout_problem
                 run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]

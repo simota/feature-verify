@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -553,12 +554,81 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / ".git/info/exclude").write_text("test_hidden.py\n")
         self.assertTrue(vrecord.git_dirty(self.repo))
         new.unlink()
+        original = (self.repo / "suite.py").read_text()
         for flag in ("--skip-worktree", "--assume-unchanged"):
             with self.subTest(flag=flag):
                 fixtures.git(self.repo, "update-index", flag, "suite.py")
-                self.assertTrue(vrecord.git_dirty(self.repo))
+                self.assertFalse(vrecord.git_dirty(self.repo), "an unchanged marked file is clean")
+                (self.repo / "suite.py").write_text(original + "# hidden edit\n")
+                self.assertIn("differs from the index", vrecord.dirty_reason(self.repo))
+                (self.repo / "suite.py").write_text(original)
                 fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "suite.py")
         self.assertFalse(vrecord.git_dirty(self.repo))
+
+    def test_deleted_hidden_index_file_is_dirty_outside_a_sparse_checkout(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag=flag):
+                fixtures.git(self.repo, "update-index", flag, "suite.py")
+                (self.repo / "suite.py").rename(self.scratch / "suite.py")
+                self.assertIn("is missing", vrecord.dirty_reason(self.repo))
+                (self.scratch / "suite.py").rename(self.repo / "suite.py")
+                fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "suite.py")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/guide.txt").write_text("guide\n")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "docs")
+        fixtures.git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/")
+        self.assertFalse((self.repo / "docs/guide.txt").exists())
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_hidden_index_entry_mode_and_type_changes_are_dirty(self):
+        script = self.repo / "suite.py"
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py")
+        script.chmod(0o755)
+        self.assertIn("executable bit", vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "config", "core.fileMode", "false")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "config", "core.fileMode", "true")
+        script.chmod(0o644)
+        content = script.read_text()
+        script.unlink()
+        (self.scratch / "suite.py").write_text(content)
+        script.symlink_to(self.scratch / "suite.py")
+        self.assertIn("changed type", vrecord.dirty_reason(self.repo))
+        script.unlink()
+        script.write_text(content)
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_ignore_stat_and_workstation_files_are_not_dirt(self):
+        fixtures.git(self.repo, "config", "core.ignoreStat", "true")
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py", "status.txt", ".gitignore")
+        for name in (".DS_Store", "out2/._cart.png", ".idea/workspace.xml", "suite.py.swp"):
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_replacements_fsmonitor_attributes_and_git_environment_cannot_hide_a_change(self):
+        (self.repo / "status.txt").write_text("edited\n")
+        fixtures.git(self.repo, "add", "status.txt")
+        fake = subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "commit-tree", "-p", "HEAD", "-m", "fake",
+                               subprocess.run(["git", "-C", str(self.repo), "write-tree"], capture_output=True,
+                                              text=True, check=True).stdout.strip()],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        fixtures.git(self.repo, "replace", vrecord.git_commit(self.repo), fake)   # index matches the fake tree
+        self.assertIn("tracked change", vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "replace", "-d", vrecord.git_commit(self.repo))
+        fixtures.git(self.repo, "reset", "-q")
+        with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
+            vrecord.dirty_reason(self.repo)
+        self.assertTrue(all("core.fsmonitor=false" in call.args[0] for call in calls.call_args_list))
+        (self.repo / "status.txt").write_text("pass\n")
+        (self.repo / ".git/info/attributes").write_text("*.txt filter=hide\n")
+        self.assertIn("attributes outside the repository", vrecord.dirty_reason(self.repo))
+        (self.repo / ".git/info/attributes").unlink()
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(self.scratch / "other-index")}):
+            self.assertIsNone(vrecord.dirty_reason(self.repo))
 
     def test_unchanged_checkout_cannot_record_a_mutant_run(self):
         code, text = self.run_suite("unit", "mutant", status="fail")
@@ -623,6 +693,102 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = self.merge({"criteria": [{"id": "AC-001", "observations": [dict(observation, matches=True)]}]})
         self.assertEqual(code, 1, text)
         self.assertIn("declare Failed instead", text)
+
+
+    def test_overlay_is_one_config_the_command_names_and_is_kept_as_evidence(self):
+        for name in ("a.verify.config.json", "b.verify.config.json"):
+            (self.repo / name).write_text("{}\n")
+        code, text = self.run_suite("unit", "head", extra=("--overlay", "a.verify.config.json",
+                                                           "--overlay", "b.verify.config.json"),
+                                    command=("--config", "a.verify.config.json"))
+        self.assertEqual(code, 1, text)
+        code, text = self.run_suite("unit", "head", extra=("--overlay", "a.verify.config.json"))
+        self.assertEqual(code, 1, text)
+        self.assertIn("does not name this overlay", text)
+        code, text = self.run_suite("unit", "head", extra=("--overlay", "a.verify.config.json"),
+                                    command=("--config=a.verify.config.json",))
+        self.assertEqual(code, 0, text)
+        run = self.saved()["runs"][-1]
+        self.assertTrue(run["dirty"])                            # b.verify.config.json is not exempt
+        self.assertIn("b.verify.config.json", run["dirty_reason"])
+        overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
+        self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
+
+    def test_overlay_must_be_the_exact_file_the_command_names(self):
+        (self.repo / "configs").mkdir()
+        (self.repo / "configs/a.verify.config.json").write_text("{}\n")
+        code, text = self.run_suite("unit", "head", extra=("--overlay", "configs/a.verify.config.json"),
+                                    command=("--config", "other/a.verify.config.json"))
+        self.assertEqual(code, 1, text)
+        self.assertIn("does not name this overlay", text)
+        for named in ("configs/a.verify.config.json", "./configs/a.verify.config.json",
+                      str(self.repo / "configs/a.verify.config.json")):
+            with self.subTest(named=named):
+                code, text = self.run_suite("unit", "head", extra=("--overlay", "configs/a.verify.config.json"),
+                                            command=("--config", named))
+                self.assertEqual(code, 0, text)
+                self.assertFalse(self.saved()["runs"][-1]["dirty"])
+
+    def test_mutant_run_keeps_its_tracked_diff_and_refuses_untracked_only_changes(self):
+        (self.repo / "junk.txt").write_text("untracked")
+        code, text = self.run_suite("unit", "mutant", status="fail")
+        self.assertEqual(code, 1, text)
+        self.assertIn("no tracked change", text)
+        (self.repo / "junk.txt").unlink()
+        (self.repo / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        run = self.saved()["runs"][-1]
+        diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
+        self.assertIn("+fail", (self.out / diff["path"]).read_text())
+        self.assertIn("tracked change", run["dirty_reason"])
+
+    def test_copy_of_a_filtered_committed_image_is_refused(self):
+        (self.repo / ".gitattributes").write_text("*.png text eol=crlf\n")
+        (self.repo / "mock.png").write_bytes(b"fake image\r\nline two\r\n")
+        fixtures.git(self.repo, "add", ".gitattributes", "mock.png")
+        fixtures.git(self.repo, "commit", "-q", "-m", "filtered mock")
+        out = self.tmp / "filtered"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy = self.scratch / "capture.png"
+        copy.write_bytes((self.repo / "mock.png").read_bytes())
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/mock2.png").write_bytes(b"second mock\r\n")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "second mock")
+        fixtures.git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/")
+        self.assertFalse((self.repo / "docs/mock2.png").exists())
+        sparse = self.tmp / "sparse"
+        fixtures.quiet(record.main, "init", str(sparse), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy.write_bytes(b"second mock\r\n")
+        os.utime(copy)
+        code, text = fixtures.quiet(artifact_capture.main, str(sparse), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+
+    def test_manual_capture_must_be_media_of_its_kind_and_not_a_committed_copy(self):
+        source = self.repo / "feature2.js"
+        source.write_text("uncommitted source")
+        shot = self.scratch / "shot.png"
+        shot.write_bytes(fixtures.PNG)
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot",
+                                    str(shot), str(source))
+        self.assertEqual(code, 1, text)
+        self.assertIn("not a screenshot file", text)
+        source.unlink()
+        (self.repo / "mock.png").write_bytes(fixtures.PNG + b"mock")
+        fixtures.git(self.repo, "add", "mock.png")
+        fixtures.git(self.repo, "commit", "-q", "-m", "mock")
+        out = self.tmp / "copyreport"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        copy = self.scratch / "renamed.png"
+        copy.write_bytes(fixtures.PNG + b"mock")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+        self.assertEqual(fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(shot))[0], 0)
 
 
 if __name__ == "__main__":

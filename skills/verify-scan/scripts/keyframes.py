@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
 """Extract reviewable keyframes from a captured video.
 
-    python3 keyframes.py OUT ART-NNN [--every SECONDS] [--max FRAMES] [--timeout SECONDS]
+    python3 keyframes.py OUT ART-NNN [--every SECONDS | --scene THRESHOLD] [--max FRAMES]
+                         [--no-sheet] [--timeout SECONDS]
 
-An agent cannot watch a video; it can read still images. This samples one
-frame every SECONDS (default 1) from the video artifact with ffmpeg, up to
-FRAMES (default 12), within --timeout seconds (default 120), and registers each frame as a `keyframe` artifact with
-`derived_from` pointing at the video, so a `video` observation cites frames
-whose origin is checkable. Review the frames in order; the observation states
-what the sequence shows (state before, the transition, state after).
+An agent cannot watch a video; it can read still images. This samples frames
+from the video artifact with ffmpeg and registers each one as a `keyframe`
+artifact with `derived_from` pointing at the video, so a `video` observation
+cites frames whose origin is checkable.
+
+- `--every SECONDS` (default 1): one frame per interval
+- `--scene THRESHOLD` (0 < THRESHOLD < 1, e.g. 0.3): the first frame, then a
+  frame wherever the picture changes by more than THRESHOLD, so a short
+  toast or a page transition is not skipped between two interval samples
+
+Each frame records `at_s`, its presentation time read from ffmpeg (not
+inferred from its index), and its `width`/`height`. Unless `--no-sheet` is
+given, a contact sheet (all frames tiled in order, `sheet: true`, `frames`
+listing their IDs) is registered too, so the whole sequence can be reviewed
+in one image read; cite the single frames that show the state before, the
+transition and the state after. At most FRAMES (default 12) frames are taken,
+within --timeout seconds (default 120) per ffmpeg call. ffmpeg runs outside
+the record lock, on a copy whose SHA-256 is checked against the record both
+before and after extraction.
 
 Exit codes: 0 extracted, 1 refused, 2 unreadable record, 3 ffmpeg missing or
 failed (record "keyframes not extracted: <reason>" in limitations).
@@ -16,6 +30,7 @@ failed (record "keyframes not extracted: <reason>" in limitations).
 import argparse
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,55 +40,116 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (RecordError, artifact_problems, load, locked, register_artifact,  # noqa: E402
                      registering, safe_artifact_path, save, sha256_file)
 
+PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
+SHEET_COLUMNS = 4
+SHEET_WIDTH = 320
+
+
+def recorded_video(out, video_id):
+    record = load(out)
+    video = next((a for a in record["artifacts"] if a["id"] == video_id), None)
+    if not video or video["kind"] != "video":
+        raise RecordError(f"{video_id} is not a recorded video artifact")
+    broken = artifact_problems(out, record)
+    if video["id"] in broken:
+        raise RecordError(broken[video["id"]])
+    return record, video
+
+
+def ffmpeg(binary, arguments, timeout):
+    try:
+        return subprocess.run([binary, "-nostdin", "-hide_banner", "-nostats", *arguments],
+                              capture_output=True, text=True, errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RecordError(f"ffmpeg failed: {exc}", code=3) from exc
+
+
+def extract(binary, source, scratch, args):
+    """Frames in presentation order with their timestamps, read from ffmpeg's showinfo.
+
+    Returns (frames, exact): `exact` is False when ffmpeg did not report one time per frame
+    and interval positions stand in for them."""
+    if args.scene is not None:
+        # eq(n,0) keeps the opening state; vfr keeps the selected frames' own times
+        # (-vsync rather than -fps_mode, which ffmpeg 4.x lacks).
+        selection = ["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", "-vsync", "vfr"]
+    else:
+        selection = ["-vf", f"fps=1/{args.every},showinfo"]
+    proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe", "-i", str(source),
+                           *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
+                  args.timeout)
+    frames = sorted(scratch.glob("frame-*.png"))
+    if proc.returncode != 0 or not frames:
+        errors = [line for line in proc.stderr.splitlines() if "error" in line.lower()]
+        raise RecordError(f"ffmpeg failed: {' '.join(errors)[:300] or 'no frames'}", code=3)
+    times = [float(match) for match in PTS_TIME.findall(proc.stderr)]
+    if len(times) == len(frames):
+        return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True
+    # Without one timestamp per frame, an interval position is labelled as an estimate, never as exact.
+    return [(frame, round(index * args.every, 2) if args.scene is None else None)
+            for index, frame in enumerate(frames)], False
+
+
+def contact_sheet(binary, scratch, count, timeout):
+    columns = min(SHEET_COLUMNS, count)
+    rows = math.ceil(count / columns)
+    sheet = scratch / "contact-sheet.png"
+    proc = ffmpeg(binary, ["-v", "error", "-framerate", "1", "-i", str(scratch / "frame-%03d.png"),
+                           "-vf", f"scale='min({SHEET_WIDTH},iw)':-2,tile={columns}x{rows}:padding=4:margin=4:color=white",
+                           "-frames:v", "1", str(sheet)], timeout)
+    if proc.returncode != 0 or not sheet.is_file():
+        raise RecordError(f"ffmpeg could not tile a contact sheet: {proc.stderr.strip()[:300]}", code=3)
+    return sheet
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("video")
-    parser.add_argument("--every", type=float, default=1.0)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--every", type=float, default=1.0)
+    mode.add_argument("--scene", type=float)
     parser.add_argument("--max", type=int, default=12)
+    parser.add_argument("--no-sheet", action="store_true")
     parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args(argv)
     try:
         if not math.isfinite(args.every) or args.every <= 0 or args.max <= 0:
             raise RecordError("--every and --max must be positive and finite")
+        if args.scene is not None and not 0 < args.scene < 1:
+            raise RecordError("--scene must be between 0 and 1 (e.g. 0.3)")
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             raise RecordError("--timeout must be positive and finite")
-        with locked(args.out):
-            record = load(args.out)
-            video = next((a for a in record["artifacts"] if a["id"] == args.video), None)
-            if not video or video["kind"] != "video":
-                raise RecordError(f"{args.video} is not a recorded video artifact")
-            broken = artifact_problems(args.out, record)
-            if video["id"] in broken:
-                raise RecordError(broken[video["id"]])
-            ffmpeg = shutil.which("ffmpeg")
-            if not ffmpeg:
-                raise RecordError("ffmpeg not found", code=3)
-            with tempfile.TemporaryDirectory() as scratch:
-                pattern = Path(scratch) / "frame-%03d.png"
-                source = Path(scratch) / ("source" + Path(video["path"]).suffix)
+        with tempfile.TemporaryDirectory() as scratch_name:
+            scratch = Path(scratch_name)
+            with locked(args.out):
+                _, video = recorded_video(args.out, args.video)
+                binary = shutil.which("ffmpeg")
+                if not binary:
+                    raise RecordError("ffmpeg not found", code=3)
+                source = scratch / ("source" + Path(video["path"]).suffix)
                 shutil.copyfile(safe_artifact_path(args.out, video["path"]), source)
-                if sha256_file(source) != video["sha256"]:
-                    raise RecordError("video changed while being copied for extraction")
-                try:
-                    proc = subprocess.run([ffmpeg, "-nostdin", "-v", "error",
-                                           "-protocol_whitelist", "file,pipe", "-i", str(source),
-                                           "-vf", f"fps=1/{args.every}", "-frames:v", str(args.max), str(pattern)],
-                                          capture_output=True, text=True, timeout=args.timeout)
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    raise RecordError(f"ffmpeg failed: {exc}", code=3) from exc
-                frames = sorted(Path(scratch).glob("frame-*.png"))
-                if proc.returncode != 0 or not frames:
-                    raise RecordError(f"ffmpeg failed: {proc.stderr.strip()[:300] or 'no frames'}", code=3)
+            if sha256_file(source) != video["sha256"]:
+                raise RecordError("video changed while being copied for extraction")
+            frames, exact = extract(binary, source, scratch, args)
+            sheet = None if args.no_sheet else contact_sheet(binary, scratch, len(frames), args.timeout)
+            with locked(args.out):
+                record, current = recorded_video(args.out, args.video)
+                if current["sha256"] != video["sha256"]:
+                    raise RecordError(f"{args.video} changed in the record during extraction")
                 with registering(args.out, record):
-                    entries = [register_artifact(args.out, record, frame, "keyframe", derived_from=video["id"],
-                                                 run=video.get("run"), commit=video.get("commit"),
-                                                 at_s=round(index * args.every, 2))
-                               for index, frame in enumerate(frames)]
+                    origin = {"derived_from": video["id"], "run": video.get("run"), "commit": video.get("commit")}
+                    estimated = None if exact else True
+                    entries = [register_artifact(args.out, record, frame, "keyframe", at_s=at,
+                                                 at_s_estimated=estimated if at is not None else None, **origin)
+                               for frame, at in frames]
+                    if sheet:
+                        entries.append(register_artifact(args.out, record, sheet, "keyframe", sheet=True,
+                                                         frames=[e["id"] for e in entries], **origin))
                     save(args.out, record)
-            for entry in entries:
-                print(f"{entry['id']} t={entry['at_s']}s {entry['path']}")
+        for entry in entries:
+            when = "sheet" if entry.get("sheet") else f"t={entry.get('at_s', '?')}s"
+            print(f"{entry['id']} {when} {entry.get('width', '?')}x{entry.get('height', '?')} {entry['path']}")
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

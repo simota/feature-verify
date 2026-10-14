@@ -28,8 +28,9 @@ a limitation, not proof.
 ## Mutant run (no usable base, or a refactor)
 
 Break the feature on purpose in a worktree at `meta.head` (`run_capture.py`
-refuses a mutant run at any other commit, and on a checkout with no change: a
-failure there is a head failure, not proof): invert the condition, return the
+refuses a mutant run at any other commit, and on a checkout with no change to
+tracked files: a failure there is a head failure, not proof; the diff is kept
+as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call. One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`. Never leave a mutation in the requester's tree.

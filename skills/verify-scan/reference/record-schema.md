@@ -53,24 +53,35 @@ require an intact, pinned source video. Manual captures are explicitly marked
 `manual`, not inferred solely from their commit field.
 
 `expected` text cannot be removed or replaced after the first merge; nor can
-`statement` or `source`, and `levels` can only grow. A cited check or
+`statement` or `source`, and `levels` can only grow. An observation must repeat
+`expected` text from an earlier merge call, even if several fragments are
+supplied together. Start a new output directory to correct a planned
+expectation rather than rewriting the evidence contract. A cited check or
 observation whose evidence shows a failure cannot be dropped or edited by a
 later fragment — declare `Failed` instead. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
-`failed`. A `mutant` run counts as a counterexample only when its checkout was
+`failed`. A `mutant` run needs a change to tracked files, kept as its
+`mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`).
 
 Dirty ignores local git settings: only the repository's `.gitignore` files hide
-an untracked file (`.git/info/exclude` and `core.excludesFile` do not), and an
-index entry marked assume-unchanged, or skip-worktree while present, is dirty.
+an untracked file (`.git/info/exclude` and `core.excludesFile` do not), apart
+from operating-system and editor files (`.DS_Store`, `._*`, `Thumbs.db`,
+`desktop.ini`, swap files, `.idea/`, `.vscode/`, `.fleet/`). A non-empty
+`.git/info/attributes` is dirty; an index entry marked assume-unchanged or
+skip-worktree is dirty when its content differs; replacement objects,
+`core.fsmonitor`, `core.attributesFile` and `GIT_*` environment variables are
+ignored. A run records why it is dirty in `dirty_reason`. Not detected: an
+untracked `.gitignore` that ignores itself and the files beside it — as with any
+edit to the record, the hashes cannot prove the workspace was not prepared to
+deceive (README, *Evidence integrity and limits*).
 
- An
-observation must repeat text from an earlier merge call, even if several
-fragments are supplied together. Start a new output directory to correct a
-planned expectation rather than rewriting the evidence contract.
-
-Capture may add `checkout_problem`, `capture_problems`, and `overlay_sha256` to
-a run, and `origin` to an artifact. These preserve runtime checkout changes,
+Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
+`overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
+run, and `origin` to an artifact. Screenshots and keyframes carry
+`width`/`height` read from the image header; keyframes carry `at_s` (and
+`at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
+`sheet: true` with `frames`, the IDs it tiles. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
 A case's absolute `file` attribute is compared relative to its run's `cwd`, so
 the same test in the head checkout and a base worktree is one identity.
