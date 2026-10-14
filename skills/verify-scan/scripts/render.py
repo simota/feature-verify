@@ -41,7 +41,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, atomic_write, evaluate, load, locked, run_evidence_problems,
+    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, case_matches, atomic_write, evaluate, load, locked, run_evidence_problems,
 )
 
 TEXT = {
@@ -350,7 +350,7 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
              f'<th>{esc(t["problem"])}</th></tr></thead><tbody>']
     for run in record["runs"]:
         j = run.get("junit")
-        results = (esc(t["junit"].format(passed=j["passed"], tests=j["tests"], failing=j["failures"] + j["errors"],
+        results = (esc(t["junit"].format(passed=j["passed"], tests=j["tests"], failing=j["failures"] + j["errors"] + j.get("flaky", 0),
                                          skipped=j["skipped"])) if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{href(log)}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
@@ -382,10 +382,11 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
         if cases:
             parts.append('<div class="wrap"><table><tbody>')
             for case in cases:
-                ids = [cid for test, owners in cited_here.items() for cid in owners
-                       if test in (case["name"], f'{case.get("classname", "")}::{case["name"]}',
-                                   f'{case.get("classname", "")}.{case["name"]}', f'{case.get("file", "")}::{case["name"]}')]
+                # The evaluator's own selector rules, so project-qualified citations are marked too.
+                ids = [cid for test, owners in cited_here.items() for cid in owners if case_matches(test, case)]
                 name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]
+                if case.get("project"):
+                    name = f'{case["project"]}::{name}'
                 links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids))
                 parts.append(f'<tr class="{"cited" if ids else ""}"><td>{chip(case["status"])}</td>'
                              f'<td><code>{esc(name)}</code></td><td>{links}</td></tr>')

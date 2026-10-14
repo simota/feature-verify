@@ -254,12 +254,31 @@ def hidden_entry_change(repo, top, names):
         if file_mode and (mode == "100755") != bool(path.stat().st_mode & 0o100):
             return f"{name} changed its executable bit"
         files.append((name, blob))
-    if files:
-        hashed = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name, _ in files))
-        for (name, blob), digest in zip(files, hashed.splitlines()):
-            if digest != blob:
-                return f"{name} differs from the index"
+    for name, blob in files:
+        if "\n" in name and hashed_through_filters(top, [name])[0] != blob:
+            return f"{name} differs from the index"
+    batch = [(name, blob) for name, blob in files if "\n" not in name]
+    for (name, blob), digest in zip(batch, hashed_through_filters(top, [name for name, _ in batch])):
+        if digest != blob:
+            return f"{name} differs from the index"
     return None
+
+
+def hashed_through_filters(top, names):
+    """Blob IDs of work-tree files as git would store them (clean filters, line endings).
+
+    `--stdin-paths` reads one name per line, so a name containing a newline is hashed on its
+    own, from its bytes on stdin; every name must yield exactly one digest."""
+    if not names:
+        return []
+    if len(names) == 1 and "\n" in names[0]:
+        content = (top / names[0]).read_bytes().decode("utf-8", "surrogateescape")
+        digests = git(top, "hash-object", f"--path={names[0]}", "--stdin", stdin=content).splitlines()
+    else:
+        digests = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name in names)).splitlines()
+    if len(digests) != len(names):
+        raise RecordError(f"git hash-object returned {len(digests)} digests for {len(names)} files", code=2)
+    return digests
 
 
 def git_dirty(repo, allow=()):

@@ -377,6 +377,20 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("AC-001 is Partial; name it", text)
         self.assertEqual(self.result()["effective"], "Partial")
 
+    def test_dashboard_counts_flaky_cases_and_marks_project_citations(self):
+        xml = ("<testsuites>" + "".join(
+            f"<testsuite hostname='{project}'><testcase classname='cart.spec.ts' name='total'>"
+            + ("<flakyFailure/>" if project == "firefox" else "") + "</testcase></testsuite>"
+            for project in ("chromium", "firefox")) + "</testsuites>")
+        run = self.add_run(level="e2e", xml=xml)
+        self.criterion(run)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("1/2 passed, 1 failing, 0 skipped", page)
+        self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
+                      '<td><code>chromium::cart.spec.ts::total</code></td>', page)
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -636,6 +650,21 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("changed type", vrecord.dirty_reason(self.repo))
         script.unlink()
         script.write_text(content)
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_hidden_entry_with_a_newline_in_its_name_is_compared_whole(self):
+        tricky = self.repo / "a\nb.txt"
+        tricky.write_text("original\n")
+        fixtures.git(self.repo, "add", "--", "a\nb.txt")
+        fixtures.git(self.repo, "commit", "-q", "-m", "tricky name")
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "--", "a\nb.txt")
+        (self.repo / "a").write_text("original\n")          # decoys with the halves of the name
+        (self.repo / "b.txt").write_text("other\n")
+        tricky.write_text("changed\n")
+        self.assertIn("a\nb.txt differs from the index", vrecord.dirty_reason(self.repo) or "")
+        tricky.write_text("original\n")
+        (self.repo / "a").unlink()
+        (self.repo / "b.txt").unlink()
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
     def test_ignore_stat_and_workstation_files_are_not_dirt(self):
