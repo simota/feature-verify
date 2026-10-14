@@ -248,7 +248,7 @@ class Pipeline(unittest.TestCase):
     def test_tampered_junit_weakens_the_check_and_is_reported_once(self):
         self.full_run()
         self.merge_criterion()
-        (self.out / "evidence/junit/ART-002-junit.xml").write_text("<testsuites/>")
+        (self.out / "evidence/junit/ART-002-junit.xml.txt").write_text("<testsuites/>")
         self.assertEqual(self.levels()["unit"][0], "weak")
         code, output = self.gate()
         self.assertEqual(code, 1)

@@ -791,6 +791,23 @@ class CaptureAndMerge(unittest.TestCase):
         overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
         self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
 
+    def test_text_evidence_is_stored_inert_and_repository_diff_drivers_do_not_run(self):
+        self.run_suite("unit", "head")
+        paths = [a["path"] for a in self.saved()["artifacts"] if a["kind"] in ("log", "junit")]
+        self.assertTrue(paths and all(path.endswith(".txt") for path in paths), paths)
+        marker = self.scratch / "diff-driver-ran"
+        fixtures.git(self.repo, "config", "diff.external", f"touch {marker}")
+        (self.repo / "status.txt").write_text("edited\n")
+        vrecord.git_tree_digest(self.repo)
+        self.assertFalse(marker.exists())
+
+    def test_non_string_artifact_text_is_an_unreadable_record(self):
+        self.run_suite("unit", "head")
+        data = self.saved()
+        data["artifacts"][0]["origin"] = 5
+        (self.out / vrecord.RECORD).write_text(json.dumps(data))
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
+
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")
         code, text = self.run_suite("unit", "head")

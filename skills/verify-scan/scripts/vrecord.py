@@ -32,6 +32,7 @@ COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
+TEXT_KINDS = ("log", "junit", "other")
 MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
                   ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
@@ -148,7 +149,8 @@ def locked(out):
 
 # Settings that would let local state answer for the checkout: replacement objects, a file
 # system monitor that reports nothing changed, and attributes outside the repository.
-GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}")
+GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
+                 "-c", "diff.external=")
 
 
 def git(repo, *args, stdin=None):
@@ -287,7 +289,7 @@ def git_dirty(repo, allow=()):
 
 def git_tree_digest(repo):
     """Digest of every tracked change relative to HEAD, compared before and after a command."""
-    diff = git(repo, "diff", "--binary", "HEAD")
+    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
     return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
 
 
@@ -368,7 +370,12 @@ def register_artifact(out, record, src, kind, **fields):
     if not src.is_file() or src.is_symlink():
         raise RecordError(f"{src}: not a regular file")
     art_id = next_id("ART", record["artifacts"])
-    rel = Path("evidence") / kind / f"{art_id}-{evidence_name(src.name)}"
+    name = evidence_name(src.name)
+    if kind in TEXT_KINDS:
+        # Logs, JUnit and configs are written by the code under test; a .txt suffix keeps a browser
+        # that opens them from the dashboard from rendering them as HTML or SVG outside its CSP.
+        name += ".txt"
+    rel = Path("evidence") / kind / f"{art_id}-{name}"
     dest = safe_artifact_path(out, rel.as_posix())
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)

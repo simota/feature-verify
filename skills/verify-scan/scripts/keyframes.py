@@ -44,6 +44,10 @@ from vrecord import (RecordError, artifact_problems, load, locked, register_arti
 
 PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
 DURATION = re.compile(r"\bDuration:\s*([0-9]+):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)")
+# Containers a recorded video can be. ffmpeg picks the demuxer from the content, not the suffix:
+# without this, a playlist or manifest saved as .webm (DASH, HLS, concat) would make it read
+# other local files and register their frames as this video's keyframes.
+VIDEO_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 SHEET_COLUMNS = 4
 SHEET_WIDTH = 320
 
@@ -79,7 +83,8 @@ def extract(binary, source, scratch, args):
         selection = ["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", "-vsync", "vfr"]
     else:
         selection = ["-vf", f"fps=1/{args.every},showinfo"]
-    proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe", "-i", str(source),
+    proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe",
+                           "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
                            *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
                   args.timeout)
     frames = sorted(scratch.glob("frame-*.png"))

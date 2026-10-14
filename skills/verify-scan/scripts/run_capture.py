@@ -189,7 +189,8 @@ def capture_in_checkout(args, out, meta, cwd):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = git(cwd, "diff", "--binary", "HEAD") if args.label == "mutant" else ""
+    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+                if args.label == "mutant" else "")
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
