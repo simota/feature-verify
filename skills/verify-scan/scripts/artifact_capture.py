@@ -90,6 +90,23 @@ def path_dependent_filters(repo):
     return drivers
 
 
+def leftover_advice(top, path):
+    """What to do with a capture PATH saved inside the checkout: excused for this capture only, it
+    makes every later run dirty unless the repository ignores it. Asked of the repository that owns
+    it (a submodule's, if it lies in one); best effort, as the capture is already recorded."""
+    if top not in path.parents:
+        return None
+    try:
+        status = git(path.parent, "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all",
+                     "--", path.name)
+    except RecordError:
+        return None
+    # A tracked file the capture overwrote never gets here: the checkout was refused as dirty.
+    if status.startswith("??"):
+        return f"{path} is an untracked file in the checkout; delete it now, or every later run there is dirty"
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
@@ -152,14 +169,10 @@ def main(argv=None):
                 save(args.out, record)
             for entry in entries:
                 print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
-            # Excused for this capture only: left behind, it makes every later run dirty.
-            inside = [str(path.resolve()) for path in paths if Path(top).resolve() in path.resolve().parents]
-            ignored = set(git(top, "check-ignore", "-z", "--stdin", stdin="\0".join(inside) + "\0",
-                              ok_codes=(0, 1)).split("\0")) if inside else set()
-            for name in inside:
-                if name not in ignored:
-                    print(f"warning: {name} is an untracked file in the checkout; delete it now, or every "
-                          "later run there is dirty", file=sys.stderr)
+            for path in paths:
+                advice = leftover_advice(Path(top), path.resolve())
+                if advice:
+                    print(f"warning: {advice}", file=sys.stderr)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

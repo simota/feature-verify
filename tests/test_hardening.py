@@ -1018,6 +1018,32 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "other.txt").write_text("uncommitted")
         self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(ignored))[0], 1)
 
+    def test_a_capture_in_an_ignored_submodule_path_or_over_a_tracked_file(self):
+        module = self.scratch / "module"
+        module.mkdir()
+        fixtures.git(module, "init", "-q")
+        (module / ".gitignore").write_text("shots/\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "ignore shots")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/shot.png").write_bytes(fixtures.PNG + b"old")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor and a committed picture")
+        out = self.tmp / "advice"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        (self.repo / "vendor/shots").mkdir()
+        inside = self.repo / "vendor/shots/shot.png"           # ignored by the submodule that owns it
+        inside.write_bytes(fixtures.PNG + b"sub")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(inside))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("warning", text)
+        tracked = self.repo / "docs/shot.png"                  # a browser overwrote a committed file
+        tracked.write_bytes(fixtures.PNG + b"new")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(tracked))
+        self.assertEqual(code, 1, text)                        # refused, never "delete it"
+        self.assertIn("tracked change: M docs/shot.png", text)
+
     def test_init_refuses_base_equal_to_head_and_output_inside_the_repo(self):
         for out, base in ((self.tmp / "fresh", "HEAD"), (self.repo / "out" / "report", "HEAD~1")):
             with self.subTest(out=out):
