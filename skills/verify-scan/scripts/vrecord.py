@@ -839,7 +839,8 @@ def _check_status(check, record, runs, invalid, mutated=None):
     def may_be_this_test(other):
         # A failure is never hidden by a guess about projects: only a project a run names
         # explicitly (Playwright's repeated case) tells a case apart from the cited one.
-        own = case.get("project")
+        # The cited case's project: its own, or its suite when the citation or a run names it one.
+        own = case_identity(case, run.get("cwd"), projects)[0]
         return [c for c in other["junit"]["cases"]
                 if any_project(other, c) and (not c.get("project") or not own or c["project"] == own)]
 

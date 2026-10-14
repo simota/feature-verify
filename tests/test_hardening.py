@@ -603,6 +603,19 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", failed=True, xml=xml("c04", True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
+    def test_a_failure_of_another_named_project_does_not_fail_a_single_project_check(self):
+        def xml(projects, failing=()):
+            return "<testsuites>" + "".join(
+                f"<testsuite hostname='{p}'><testcase classname='cart.spec.ts' name='total'>"
+                + ("<failure/>" if p in failing else "") + "</testcase></testsuite>" for p in projects) + "</testsuites>"
+        head = self.add_run(level="e2e", xml=xml(["chromium"]))
+        self.criterion(head)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.add_run(level="e2e", xml=xml(["chromium"]))
+        self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["firefox"]))
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["chromium"]))
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
+
     def test_another_tests_projects_cannot_hide_a_failure(self):
         def xml(hosts, name="total", failed=False):
             return "<testsuites>" + "".join(
