@@ -17,8 +17,11 @@ uses on purpose, such as the e2e overlay config (reference/e2e.md); it is
 recorded in the run's `overlay`.
 
 Freshness: the JUnit file and every collected file must have been written
-after the command started; an older file is refused or skipped, so a report
-from an earlier run cannot be passed off as this one. `--collect` registers
+after the command started and differ from their pre-run filesystem snapshot.
+Unchanged recent files are not reused. A per-checkout lock serializes captures;
+JUnit and media are copied before the record lock so their parsed and hashed
+bytes agree. The checkout and explicit overlays are checked again after the
+command, and timeout cleanup terminates its non-detached process group. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
 
@@ -31,97 +34,191 @@ The test command's own exit code is recorded, not returned. Exit codes: 0
 recorded, 1 refused (reason on stderr), 2 unreadable record or input.
 """
 import argparse
+import contextlib
+import fcntl
+import hashlib
+import math
 import os
 from pathlib import Path
+import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, RUN_LABELS, RecordError, git_commit, git_dirty, load, locked, next_id,
-    register_artifact, save, utc_now,
+    AUTOMATED_LEVELS, RUN_LABELS, RecordError, git, git_commit, git_dirty, load, locked,
+    next_id, register_artifact, save, sha256_file, utc_now,
 )
+from junit import parse_junit  # noqa: E402
 
 MEDIA = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
          ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 
 
-def parse_junit(path):
+def file_state(path):
     try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError) as exc:
-        raise RecordError(f"{path}: not readable JUnit XML ({exc})")
-    cases = []
-    for case in root.iter("testcase"):
-        tags = {child.tag for child in case}
-        status = ("failed" if "failure" in tags else "error" if "error" in tags
-                  else "skipped" if "skipped" in tags else "passed")
-        entry = {"name": case.get("name", ""), "classname": case.get("classname", ""), "status": status}
-        if case.get("file"):
-            entry["file"] = case.get("file")
-        cases.append(entry)
-    count = lambda s: sum(1 for c in cases if c["status"] == s)  # noqa: E731
-    return {"tests": len(cases), "passed": count("passed"), "failures": count("failed"),
-            "errors": count("error"), "skipped": count("skipped"), "cases": cases}
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def fresh_files(directory, since):
-    for path in sorted(Path(directory).rglob("*")):
-        if path.suffix.lower() in MEDIA and path.is_file() and not path.is_symlink() \
-                and path.stat().st_mtime >= since:
+def media_files(directory):
+    if directory.is_symlink():
+        raise RecordError(f"{directory}: collection directory must not be a symlink")
+    def report_error(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for parent, directories, files in os.walk(directory, followlinks=False, onerror=report_error):
+        directories[:] = sorted(d for d in directories if not (Path(parent) / d).is_symlink())
+        for name in sorted(files):
+            path = Path(parent) / name
+            if path.suffix.lower() in MEDIA and file_state(path) is not None:
+                yield path
+
+
+def fresh_files(directory, since, before=None, until=None):
+    before = {} if before is None else before
+    until = time.time() + 1 if until is None else until
+    for path in media_files(Path(directory)):
+        state = file_state(path)
+        if state is not None and state != before.get(path) and since <= state[3] / 1e9 <= until:
             yield path
 
 
+@contextlib.contextmanager
+def capture_lock(cwd, timeout):
+    """Two captures in one checkout must not race over the same JUnit/media files."""
+    lock = Path(git(cwd, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as handle:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RecordError(f"{cwd}: another capture still owns the checkout")
+                time.sleep(0.05)
+        yield
+
+
+def execute(command, cwd, log, timeout):
+    """Bound the whole non-detached process group, including shell grandchildren."""
+    try:
+        process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                                   env={**os.environ, "CI": "1"}, start_new_session=True)
+    except OSError as exc:
+        raise RecordError(f"cannot start {command[0]!r}: {exc}") from exc
+    try:
+        try:
+            return process.wait(timeout=timeout), False
+        except subprocess.TimeoutExpired:
+            return None, True
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+
+def snapshot(source, destination):
+    """Copy before taking the record lock; parsing and hashing use these same bytes."""
+    before = file_state(source)
+    if before is None:
+        raise RecordError(f"{source}: not a regular file")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    if file_state(source) != before:
+        raise RecordError(f"{source}: changed while being captured")
+    return destination
+
+
 def capture(args):
-    out = Path(args.out)
-    meta = load(out)["meta"]  # the pins never change after `record.py init`
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise RecordError("--timeout must be a finite number greater than zero")
     if not args.command:
         raise RecordError("no command given; put it after `--`")
+    out = Path(args.out)
+    meta = load(out)["meta"]
     cwd = Path(args.cwd or meta["repo"]).resolve()
-    overlay = [cwd / p for p in args.overlay]
+    with capture_lock(cwd, args.timeout):
+        capture_in_checkout(args, out, meta, cwd)
+
+
+def capture_in_checkout(args, out, meta, cwd):
+    overlay = [(cwd / path).resolve() for path in args.overlay]
+    overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     commit, dirty = git_commit(cwd), git_dirty(cwd, overlay)
-    if args.label != "base" and commit != meta["head"]:  # head and mutant both run at the pinned head
-        raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}"
-                          + ("; break the feature in a worktree at meta.head" if args.label == "mutant" else ""))
+    before_diff = hashlib.sha256(git(cwd, "diff", "--binary", "HEAD").encode()).hexdigest()
+    if args.label != "base" and commit != meta["head"]:
+        raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}")
     if args.label == "base" and commit != meta.get("base"):
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    junit = Path(args.junit) if args.junit else None
-    if junit and not junit.is_absolute():
-        junit = cwd / junit
-
-    started, wall = utc_now(), time.time()
-    since = wall - 1  # filesystem mtime granularity
-    with tempfile.TemporaryDirectory() as scratch:
-        log_path = Path(scratch) / "output.log"
-        timed_out = False
-        with open(log_path, "wb") as log:
-            try:
-                proc = subprocess.run(args.command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                      timeout=args.timeout, env={**os.environ, "CI": "1"})
-                exit_code = proc.returncode
-            except subprocess.TimeoutExpired:
-                exit_code, timed_out = None, True
-            except OSError as exc:
-                raise RecordError(f"cannot start {args.command[0]!r}: {exc}")
-        duration = round(time.time() - wall, 2)
-        fresh_junit, results, junit_problem = False, None, None
+    junit = (cwd / args.junit) if args.junit else None
+    before_junit = file_state(junit) if junit else None
+    directories = []
+    for name in args.collect:
+        directory = cwd / name
+        if directory.is_symlink() or (directory.resolve() != cwd and cwd not in directory.resolve().parents):
+            raise RecordError(f"{directory}: --collect must stay inside the checkout without symlinks")
+        if directory not in directories:
+            directories.append(directory)
+    before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
+    started, wall, monotonic = utc_now(), time.time(), time.monotonic()
+    with tempfile.TemporaryDirectory() as scratch_name:
+        scratch = Path(scratch_name)
+        log_path = scratch / "output.log"
+        with log_path.open("wb") as log:
+            exit_code, timed_out = execute(args.command, cwd, log, args.timeout)
+        ended = time.time()
+        duration = round(time.monotonic() - monotonic, 2)
+        checkout_problem = None
+        try:
+            after_commit = git_commit(cwd)
+            dirty = dirty or git_dirty(cwd, overlay)
+            after_diff = hashlib.sha256(git(cwd, "diff", "--binary", "HEAD").encode()).hexdigest()
+            after_overlays = {str(path): sha256_file(path) for path in overlay}
+            if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
+                checkout_problem = "checkout or overlay changed while the command ran"
+        except (RecordError, OSError) as exc:
+            checkout_problem = f"cannot verify checkout after execution: {exc}"
+        captured_junit, results, junit_problem = None, None, None
         if junit:
-            if not junit.is_file() or junit.stat().st_mtime < since:
-                junit_problem = f"{junit} was not written by this run"
-            else:
-                fresh_junit = True
-                try:
-                    results = parse_junit(junit)
-                except RecordError as exc:
-                    # A crashed runner leaves unreadable XML; the run still happened and must stay on record.
-                    junit_problem = str(exc)
-        media = [path for directory in args.collect for path in fresh_files(cwd / directory, since)]
-
-        # The test command ran without the lock; the record is read again under it, so a merge
-        # or another capture made in the meantime is kept, and IDs are taken from the latest record.
+            try:
+                state = file_state(junit)
+                if state is None or state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    raise RecordError(f"{junit} was not written by this run (unchanged, stale or non-regular)")
+                captured_junit = snapshot(junit, scratch / "junit" / junit.name)
+                results = parse_junit(captured_junit)
+            except (RecordError, OSError) as exc:
+                junit_problem = str(exc)
+        media = []
+        capture_problems = []
+        seen = set()
+        for directory in directories:
+            try:
+                for path in fresh_files(directory, wall - 1, before_media, ended + 1):
+                    if path in seen:
+                        continue
+                    seen.add(path)
+                    try:
+                        frozen = snapshot(path, scratch / "media" / str(len(media)) / path.name)
+                        media.append((path, frozen))
+                    except (RecordError, OSError) as exc:
+                        capture_problems.append(str(exc))
+            except (RecordError, OSError) as exc:
+                # Collection failure must not erase a command that has already run.
+                capture_problems.append(str(exc))
         with locked(out):
             record = load(out)
             run_id = next_id("RUN", record["runs"])
@@ -129,17 +226,23 @@ def capture(args):
                    "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
                    "timed_out": timed_out, "started": started, "duration_s": duration}
             if overlay:
-                run["overlay"] = [str(p) for p in overlay]
+                run["overlay"] = [str(path) for path in overlay]
+                run["overlay_sha256"] = overlay_hashes
+            if checkout_problem:
+                run["checkout_problem"] = checkout_problem
+            if capture_problems:
+                run["capture_problems"] = capture_problems
             run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
-            if results:
+            if results is not None:
                 run["junit"] = results
             if junit_problem:
                 run["junit_problem"] = junit_problem
-            if fresh_junit:
-                run["junit_artifact"] = register_artifact(out, record, junit, "junit", run=run_id,
-                                                          commit=commit)["id"]
-            collected = [register_artifact(out, record, path, MEDIA[path.suffix.lower()],
-                                           run=run_id, commit=commit)["id"] for path in media]
+            if captured_junit is not None:
+                run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
+                                                          run=run_id, commit=commit, origin=str(junit))["id"]
+            collected = [register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
+                                           run=run_id, commit=commit, origin=str(path))["id"]
+                         for path, frozen in media]
             run["artifacts"] = collected
             record["runs"].append(run)
             save(out, record)
@@ -171,6 +274,9 @@ def main(argv=None):
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code
+    except OSError as exc:
+        print(f"unreadable: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

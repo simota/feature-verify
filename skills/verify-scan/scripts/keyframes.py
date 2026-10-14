@@ -14,6 +14,7 @@ Exit codes: 0 extracted, 1 refused, 2 unreadable record, 3 ffmpeg missing or
 failed (record "keyframes not extracted: <reason>" in limitations).
 """
 import argparse
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,7 +22,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import RecordError, load, locked, register_artifact, save  # noqa: E402
+from vrecord import (RecordError, artifact_problems, load, locked, register_artifact,
+                     safe_artifact_path, save, sha256_file)  # noqa: E402
 
 
 def main(argv=None):
@@ -30,21 +32,37 @@ def main(argv=None):
     parser.add_argument("video")
     parser.add_argument("--every", type=float, default=1.0)
     parser.add_argument("--max", type=int, default=12)
+    parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args(argv)
     try:
+        if not math.isfinite(args.every) or args.every <= 0 or args.max <= 0:
+            raise RecordError("--every and --max must be positive and finite")
+        if not math.isfinite(args.timeout) or args.timeout <= 0:
+            raise RecordError("--timeout must be positive and finite")
         with locked(args.out):
             record = load(args.out)
             video = next((a for a in record["artifacts"] if a["id"] == args.video), None)
             if not video or video["kind"] != "video":
                 raise RecordError(f"{args.video} is not a recorded video artifact")
+            broken = artifact_problems(args.out, record)
+            if video["id"] in broken:
+                raise RecordError(broken[video["id"]])
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
                 raise RecordError("ffmpeg not found", code=3)
             with tempfile.TemporaryDirectory() as scratch:
                 pattern = Path(scratch) / "frame-%03d.png"
-                proc = subprocess.run([ffmpeg, "-v", "error", "-i", str(Path(args.out) / video["path"]),
-                                       "-vf", f"fps=1/{args.every}", "-frames:v", str(args.max), str(pattern)],
-                                      capture_output=True, text=True)
+                source = Path(scratch) / ("source" + Path(video["path"]).suffix)
+                shutil.copyfile(safe_artifact_path(args.out, video["path"]), source)
+                if sha256_file(source) != video["sha256"]:
+                    raise RecordError("video changed while being copied for extraction")
+                try:
+                    proc = subprocess.run([ffmpeg, "-nostdin", "-v", "error",
+                                           "-protocol_whitelist", "file,pipe", "-i", str(source),
+                                           "-vf", f"fps=1/{args.every}", "-frames:v", str(args.max), str(pattern)],
+                                          capture_output=True, text=True, timeout=args.timeout)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    raise RecordError(f"ffmpeg failed: {exc}", code=3) from exc
                 frames = sorted(Path(scratch).glob("frame-*.png"))
                 if proc.returncode != 0 or not frames:
                     raise RecordError(f"ffmpeg failed: {proc.stderr.strip()[:300] or 'no frames'}", code=3)

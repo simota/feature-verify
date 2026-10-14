@@ -14,6 +14,7 @@ picture to an assertion, a manual capture only to a commit.
 Exit codes: 0 registered, 1 refused (reason on stderr), 2 unreadable record.
 """
 import argparse
+import math
 from pathlib import Path
 import sys
 import time
@@ -32,6 +33,8 @@ def main(argv=None):
     parser.add_argument("files", nargs="+")
     args = parser.parse_args(argv)
     try:
+        if not math.isfinite(args.max_age) or args.max_age <= 0:
+            raise RecordError("--max-age must be a finite number greater than zero")
         with locked(args.out):
             record = load(args.out)
             repo = Path(args.repo or record["meta"]["repo"])
@@ -39,10 +42,14 @@ def main(argv=None):
             if commit != record["meta"]["head"] or dirty:
                 raise RecordError(f"{repo} is at {commit[:12]}{' (dirty)' if dirty else ''}, "
                                   "not a clean checkout of the pinned head")
-            for name in args.files:
-                path = Path(name)
-                if path.is_file() and time.time() - path.stat().st_mtime > args.max_age:
-                    raise RecordError(f"{path} is older than {int(args.max_age)}s; capture it again")
+            paths = [Path(name) for name in args.files]
+            for path in paths:
+                if not path.is_file() or path.is_symlink():
+                    raise RecordError(f"{path}: not a regular file")
+                age = time.time() - path.stat().st_mtime
+                if age > args.max_age or age < -1:
+                    raise RecordError(f"{path}: stale or future-dated; capture it again")
+            for path in paths:
                 entry = register_artifact(args.out, record, path, args.kind, commit=commit,
                                           manual=True, note=args.note)
                 print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
