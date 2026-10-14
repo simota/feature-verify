@@ -797,27 +797,40 @@ def command_words(command):
             yield from (word.strip("'\"") for word in arg.split())
 
 
-def runner_paths(paths, command):
+def runner_paths(paths, command, cwd_in_repo=None):
     """The PATHS a run's COMMAND names itself (`python suite.py`, --config=suite.py,
     RUNNER=tools/suite.py, sh -c 'python suite.py'). Which other files it reads (an inherited
     $RUNNER, a script calling another) cannot be told from it; run_capture.py also confines a
-    mutation to the files the pinned change modified."""
+    mutation to the files the pinned change modified. CWD_IN_REPO, the run's directory relative
+    to the top of its repository, resolves a path that climbs out of it (../suite.py)."""
     values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
-    # ./suite.py, tools/../suite.py and ../suite.py (from a directory below the runner's) all
-    # name suite.py: what is left after the leading ".." is compared by its tail.
-    named = {re.sub(r"^(?:\.\./)+", "", posixpath.normpath(value))
-             for value in values if value and not value.startswith("-")} - {".", ".."}
-    # Paths are relative to the repository; a command may name its script relative to its cwd or
-    # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
-    return sorted(path for path in paths
-                  if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for arg in named))
+    named, exact = set(), set()
+    for value in values:
+        if not value or value.startswith("-"):
+            continue
+        norm = posixpath.normpath(value)
+        if norm == ".." or norm.startswith("../"):
+            if cwd_in_repo is None:
+                # A record from before the run's directory was kept: compare what follows the
+                # climb by its tail (looser, so it can only refuse more).
+                named.add(re.sub(r"^(?:\.\./)+", "", norm))
+            else:
+                exact.add(posixpath.normpath(posixpath.join(cwd_in_repo, norm)))
+        elif norm != ".":
+            named.add(norm)
+    named -= {".", ".."}
+    # Paths are relative to the repository; a command may name its script relative to its cwd, to
+    # a directory a shell `cd`s into, or absolutely (python /repo/suite.py), so a shared tail of
+    # whole components is a match.
+    return sorted(path for path in paths if path in exact
+                  or any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for arg in named))
 
 
-def mutates_test(file, classname, paths, command=()):
+def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     """True when a mutation diff changes test code, the file the case is defined in, or a file the
     run's COMMAND names: a test broken by editing a test or its runner shows nothing about the
     feature."""
-    if any(is_test_path(path) for path in paths) or runner_paths(paths, command):
+    if any(is_test_path(path) for path in paths) or runner_paths(paths, command, cwd_in_repo):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -893,7 +906,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
                     if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
                                                                    case.get("classname", ""),
                                                                    (mutated or {}).get(r["id"], ()),
-                                                                   r.get("command", ()))]
+                                                                   r.get("command", ()), r.get("cwd_in_repo"))]
         red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
                for r, failed in failing if r["id"] not in tampered]
         if shown is not None:

@@ -13,7 +13,7 @@ violation you do not understand.
                 "checks": [{"run": "RUN-001", "test": "classname::name", "level": "unit", "proof": true}],
                 "observations": [{"artifact": "ART-006", "level": "visual", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"}],
                 "verdict": "Verified", "rationale": "…"}],
-  "runs": [{"id": "RUN-001", "level": "unit", "label": "head", "command": ["…"], "cwd": "…", "commit": "<sha>",
+  "runs": [{"id": "RUN-001", "level": "unit", "label": "head", "command": ["…"], "cwd": "…", "cwd_in_repo": ".", "commit": "<sha>",
             "dirty": false, "overlay": ["…/playwright.verify.config.ts"], "exit_code": 0, "timed_out": false, "started": "…", "duration_s": 3.2,
             "log": "ART-001", "junit_artifact": "ART-002", "artifacts": ["ART-003"],
             "junit": {"tests": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "cases": [{"name": "…", "classname": "…", "status": "passed"}]}}],
@@ -100,7 +100,9 @@ command (`playwright.config.ts`, `pytest.ini`, `package.json`, `pyproject.toml`,
 `Makefile`, `pom.xml`, …), no submodule moved to another commit — and not the
 file the cited test is defined in (its `file`, or what its classname names): a
 test broken by editing test code shows nothing, and neither does one broken by
-editing a file the run's command names (`python suite.py`). These are
+editing a file the run's command names (`python suite.py`; a path that climbs
+out of the run's directory through a parent is resolved against its
+`cwd_in_repo`). These are
 conventions, not a proof, and which other files a command reads (a runner script, an inherited
 `$RUNNER`) cannot be told from it, so `run_capture.py` refuses a mutation
 outside the non-test files the pinned change modified, and a mutant run counts only in a record with a pinned base;

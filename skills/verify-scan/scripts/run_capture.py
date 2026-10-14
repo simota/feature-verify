@@ -325,6 +325,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
     requester = Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve()
     own = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    cwd_in_repo = Path(os.path.relpath(cwd.resolve(), own)).as_posix()
     # A worktree inside the requester's checkout is an untracked directory there: later head runs
     # in it would be dirty.
     if args.label != "head" and (own == requester or requester in own.parents):
@@ -339,7 +340,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if besides:
             raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
         outside = mutation_outside_feature(cwd, meta, mutation)
-        runners = runner_paths(diff_paths(mutation), args.command)
+        runners = runner_paths(diff_paths(mutation), args.command, cwd_in_repo)
         if runners and not outside:
             outside = f"it changes {runners[0]}, which the command runs"
         if outside:
@@ -419,7 +420,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             with registering(out, record):
                 run_id = next_id("RUN", record["runs"])
                 run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
-                       "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
+                       "cwd": str(cwd), "cwd_in_repo": cwd_in_repo, "commit": commit, "dirty": dirty,
+                       "exit_code": exit_code,
                        "timed_out": timed_out, "started": started, "duration_s": duration}
                 if dirty:
                     run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"

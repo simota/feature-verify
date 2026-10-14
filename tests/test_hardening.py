@@ -744,6 +744,13 @@ class EvidenceGate(unittest.TestCase):
                          ["pkg/suite.py"])
         self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "tools/../suite.py"]), ["suite.py"])
         self.assertEqual(vrecord.runner_paths(["src/cart.py"], ["make", "-C", "..", "test"]), [])
+        # With the run's directory known, a climb resolves exactly: tools/sub's ../runner.py is
+        # tools/runner.py, not src/runner.py.
+        self.assertEqual(vrecord.runner_paths(["src/runner.py", "tools/runner.py"], ["python", "../runner.py"],
+                                              "tools/sub"), ["tools/runner.py"])
+        self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "../suite.py"], "."), [])
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/runner.py"], ["python", "../runner.py"], "tools/sub"))
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
@@ -1009,6 +1016,15 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("shot.png is an untracked file in the checkout; delete it now", text)
         shot.unlink()
+        # Hidden only by a local exclude, it still makes later runs dirty: the warning stands.
+        exclude = self.repo / ".git/info/exclude"
+        exclude.write_text(exclude.read_text() + "local.png\n")
+        local = self.repo / "local.png"
+        local.write_bytes(fixtures.PNG + b"local")
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(local))
+        self.assertEqual(code, 0, text)
+        self.assertIn("local.png is an untracked file in the checkout; delete it now", text)
+        local.unlink()
         (self.repo / "out").mkdir()
         ignored = self.repo / "out/shot.png"                   # out/ is ignored: nothing to warn about
         ignored.write_bytes(fixtures.PNG + b"2")
@@ -1720,6 +1736,7 @@ class CaptureAndMerge(unittest.TestCase):
                                     "--cwd", str(tree / "sub"), "--junit", "out/junit.xml", "--",
                                     sys.executable, "-c", FAILING_SUITE)
         self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved()["runs"][-1]["cwd_in_repo"], "sub")
         mutation = next(a for a in self.saved()["artifacts"] if a["id"] == self.saved()["runs"][-1]["mutation"])
         self.assertIn("status.txt", (self.out / mutation["path"]).read_text())
 

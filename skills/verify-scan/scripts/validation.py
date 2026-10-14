@@ -168,6 +168,8 @@ def validate_record(record):
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
         text(run.get("cwd"), f"{run['id']}.cwd")
+        if "cwd_in_repo" in run:
+            text(run["cwd_in_repo"], f"{run['id']}.cwd_in_repo")
         list_value(run.get("command"), f"{run['id']}.command")
         require(all(isinstance(arg, str) for arg in run["command"]), f"{run['id']}.command: expected strings")
         require(type(run.get("dirty")) is bool and type(run.get("timed_out")) is bool,

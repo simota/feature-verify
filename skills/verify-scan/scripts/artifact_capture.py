@@ -90,21 +90,20 @@ def path_dependent_filters(repo):
     return drivers
 
 
-def leftover_advice(top, path):
+def leftover_advice(repo, top, path, others):
     """What to do with a capture PATH saved inside the checkout: excused for this capture only, it
-    makes every later run dirty unless the repository ignores it. Asked of the repository that owns
-    it (a submodule's, if it lies in one); best effort, as the capture is already recorded."""
-    if top not in path.parents:
+    makes every later run dirty unless the repository's own .gitignore ignores it. Judged as a
+    later run is (dirty_reason: a submodule's own ignores count, local excludes do not); best
+    effort, as the capture is already recorded. A tracked file the capture overwrote never gets
+    here: the checkout was refused as dirty."""
+    if top.resolve() not in path.resolve().parents:
         return None
     try:
-        status = git(path.parent, "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all",
-                     "--", path.name)
+        if dirty_reason(repo, others) is None:
+            return None
     except RecordError:
         return None
-    # A tracked file the capture overwrote never gets here: the checkout was refused as dirty.
-    if status.startswith("??"):
-        return f"{path} is an untracked file in the checkout; delete it now, or every later run there is dirty"
-    return None
+    return f"{path.resolve()} is an untracked file in the checkout; delete it now, or every later run there is dirty"
 
 
 def main(argv=None):
@@ -170,7 +169,7 @@ def main(argv=None):
             for entry in entries:
                 print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
             for path in paths:
-                advice = leftover_advice(Path(top), path.resolve())
+                advice = leftover_advice(repo, Path(top), path, [p for p in paths if p != path])
                 if advice:
                     print(f"warning: {advice}", file=sys.stderr)
     except RecordError as exc:
