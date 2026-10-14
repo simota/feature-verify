@@ -468,6 +468,12 @@ class EvidenceGate(unittest.TestCase):
         self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][-1]["id"]   # cite the failing run
         self.assertEqual(self.result()["checks"][0][0], "failed")
         self.assertIn("· falsified<", page())
+        # A cited run that cannot count for another reason (its log is gone) keeps the label too.
+        self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][0]["id"]
+        log = next(a for a in self.data["artifacts"] if a["id"] == self.data["runs"][0]["log"])
+        (self.out / log["path"]).unlink()
+        self.assertEqual(self.result()["checks"][0][0], "weak")
+        self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)

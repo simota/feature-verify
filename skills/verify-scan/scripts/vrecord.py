@@ -853,13 +853,19 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     run = runs.get(check["run"])
     if run is None:
         return "missing", f"cites unknown run {check['run']}"
+    # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
+    # a bad head run never reads as a missing falsification.
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        return "weak", f"{run['id']} is not a clean run at the pinned head"
-    if run.get("level") != check["level"]:
-        return "weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}"
-    if run["id"] in invalid:
-        return "weak", invalid[run["id"]]
+        problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
+    elif run.get("level") != check["level"]:
+        problem = ("weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}")
+    elif run["id"] in invalid:
+        problem = ("weak", invalid[run["id"]])
+    else:
+        problem = None
     case = find_case(run, check["test"])
+    if case is None and problem:
+        return problem
     if case is None:
         found = [c for c in run["junit"]["cases"] if case_matches(check["test"], c)] if "junit" in run else []
         if found:
@@ -913,8 +919,8 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         if shown is not None:
             shown["falsified"] = bool(red)
 
-    # The cited case's own status counts only after the counterexample is known, so a bad head run
-    # does not read as a missing falsification.
+    if problem:
+        return problem
     if case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
     if case["status"] != "passed":
