@@ -680,6 +680,21 @@ class CaptureAndMerge(unittest.TestCase):
         overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
         self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
 
+    def test_overlay_must_be_the_exact_file_the_command_names(self):
+        (self.repo / "configs").mkdir()
+        (self.repo / "configs/a.verify.config.json").write_text("{}\n")
+        code, text = self.run_suite("unit", "head", extra=("--overlay", "configs/a.verify.config.json"),
+                                    command=("--config", "other/a.verify.config.json"))
+        self.assertEqual(code, 1, text)
+        self.assertIn("does not name this overlay", text)
+        for named in ("configs/a.verify.config.json", "./configs/a.verify.config.json",
+                      str(self.repo / "configs/a.verify.config.json")):
+            with self.subTest(named=named):
+                code, text = self.run_suite("unit", "head", extra=("--overlay", "configs/a.verify.config.json"),
+                                            command=("--config", named))
+                self.assertEqual(code, 0, text)
+                self.assertFalse(self.saved()["runs"][-1]["dirty"])
+
     def test_mutant_run_keeps_its_tracked_diff_and_refuses_untracked_only_changes(self):
         (self.repo / "junk.txt").write_text("untracked")
         code, text = self.run_suite("unit", "mutant", status="fail")

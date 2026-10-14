@@ -174,9 +174,10 @@ def capture_in_checkout(args, out, meta, cwd):
         if not OVERLAY_NAME.fullmatch(path.name) or TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
                               "not a test or source file")
-        # The command must load the overlay, so the exemption covers what the run actually reads.
-        if not any(arg == given or arg.endswith(("=" + given, "/" + path.name)) or arg == path.name
-                   or arg == str(path) for arg in args.command):
+        # The command must load the overlay, so the exemption covers what the run actually reads:
+        # an argument (or the value of --opt=VALUE) that resolves to this exact file.
+        candidates = [part for arg in args.command for part in (arg, arg.partition("=")[2]) if part]
+        if not any((cwd / candidate).resolve() == path for candidate in candidates):
             raise RecordError(f"{given}: the command does not name this overlay (pass it as --config {given})")
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     commit, dirty_before = git_commit(cwd), dirty_reason(cwd, overlay)

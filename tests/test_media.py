@@ -188,6 +188,14 @@ class Dashboard(unittest.TestCase):
         self.assertIn("Partial 1", text)
         self.assertIn("AC-001 Partial: e2e: no evidence cited", text)
 
+    def test_summary_gives_the_rationale_of_a_not_applicable_criterion(self):
+        self.merge({"criteria": [{"id": "AC-001", "statement": "Old export", "levels": ["unit"],
+                                  "verdict": "NotApplicable", "rationale": "export was removed"}],
+                    "decisions": ["AC-001 is out of scope"]})
+        page, text = self.page()
+        self.assertIn("AC-001 NotApplicable: export was removed", text)
+        self.assertNotIn("no evidence cited", text)
+
     def test_keyframes_link_into_their_video_and_credit_it(self):
         video = self.scratch / "clip.webm"
         video.write_bytes(b"video")

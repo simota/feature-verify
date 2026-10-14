@@ -378,6 +378,13 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
     return "".join(parts)
 
 
+def verdict_reason(c, result):
+    """Why a criterion is not Verified: its rationale when declared out of scope, else the first gaps."""
+    if result["computed"] == "NotApplicable":
+        return c.get("rationale", "")
+    return "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
+
+
 def summary_lines(record, evaluation):
     tally = {v: 0 for v in VERDICTS}
     for result in evaluation.values():
@@ -388,8 +395,7 @@ def summary_lines(record, evaluation):
         result = evaluation[c["id"]]
         if result["computed"] == "Verified":
             continue
-        reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
-        lines.append(f"{c['id']} {result['computed']}: {reasons or c.get('rationale', '')}")
+        lines.append(f"{c['id']} {result['computed']}: {verdict_reason(c, result)}")
     return lines
 
 
@@ -437,7 +443,8 @@ def render_locked(out, lang):
         cells = "".join(
             f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
             if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
-        reason = next((f"{lvl}: {n}" for lvl, (s, n) in result["levels"].items() if s != "ok"), "")
+        reason = (c.get("rationale", "") if result["computed"] == "NotApplicable"
+                  else next((f"{lvl}: {n}" for lvl, (s, n) in result["levels"].items() if s != "ok"), ""))
         parts.append(f'<tr><td><a href="#{esc(c["id"])}">{esc(c["id"])}</a></td>'
                      f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')
