@@ -6,6 +6,7 @@ declared `verdict` may be more cautious than the computed one, never stronger.
 """
 import contextlib
 import datetime
+import fnmatch
 import fcntl
 import hashlib
 import json
@@ -31,6 +32,8 @@ COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
+MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
+                  ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
 
@@ -140,11 +143,18 @@ def locked(out):
         yield
 
 
-def git(repo, *args):
+# Settings that would let local state answer for the checkout: replacement objects, a file
+# system monitor that reports nothing changed, and attributes outside the repository.
+GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}")
+
+
+def git(repo, *args, stdin=None):
+    # GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_* and the like would point git at another repository or index.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
         # surrogateescape: paths and diffs need not be UTF-8, and must not crash a capture.
-        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                                encoding="utf-8", errors="surrogateescape")
+        result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True,
+                                input=stdin, encoding="utf-8", errors="surrogateescape", env=env)
     except OSError as exc:
         raise RecordError(f"cannot run git: {exc}", code=2) from exc
     if result.returncode != 0:
@@ -156,26 +166,63 @@ def git_commit(repo, ref="HEAD"):
     return git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
 
-def git_dirty(repo, allow=()):
-    """True when tracked files differ from the commit, or when a file that is neither tracked
-    nor ignored by the repository's own .gitignore files exists: a new test or source file that
-    is not committed yet. ALLOW lists untracked files a run uses on purpose (an e2e overlay
-    config); ignored test output never counts.
+# Operating-system and editor files that a global ignore usually hides and no test reads.
+WORKSTATION_FILES = (".DS_Store", "._*", "Thumbs.db", "desktop.ini", "*.swp", "*.swo", "*~")
+WORKSTATION_DIRS = (".idea", ".vscode", ".fleet")
+
+
+def workstation_file(name):
+    parts = PurePosixPath(name).parts
+    return (any(fnmatch.fnmatchcase(parts[-1], pattern) for pattern in WORKSTATION_FILES)
+            or any(part in WORKSTATION_DIRS for part in parts[:-1]))
+
+
+def dirty_reason(repo, allow=()):
+    """Why the checkout differs from its commit, or None when it is clean.
+
+    Dirty: a tracked file differs from the commit, or a file that is neither tracked nor
+    ignored by the repository's own .gitignore files exists (a new test or source file that is
+    not committed yet). ALLOW lists untracked files a run uses on purpose (an e2e overlay
+    config); ignored test output never counts, and neither do operating-system and editor
+    files (WORKSTATION_FILES, WORKSTATION_DIRS) that a global ignore would hide.
 
     Local settings cannot hide a change: .git/info/exclude and core.excludesFile are not
-    consulted, and an index entry marked assume-unchanged, or skip-worktree while the file is
-    present (git status and git diff would not look at it), counts as dirty."""
-    if git(repo, "status", "--porcelain", "--untracked-files=no"):
-        return True
+    consulted, a non-empty .git/info/attributes counts (it can install a clean filter), and
+    an index entry marked assume-unchanged or skip-worktree is compared by content, since
+    git status and git diff would not look at it."""
+    changed = git(repo, "status", "--porcelain", "--untracked-files=no")
+    if changed:
+        return f"tracked change: {changed.splitlines()[0].strip()}"
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
-    for entry in git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/").split("\0"):
-        tag, _, name = entry.partition(" ")
-        if tag.islower() or (tag == "S" and os.path.lexists(top / name)):
-            return True
+    attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
+    attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
+    if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
+                                    for line in attributes.read_text(errors="replace").splitlines()):
+        return f"{attributes} sets attributes outside the repository"
+    hidden = [entry.partition(" ")[2] for entry in git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/")
+              .split("\0") if entry and (entry[0].islower() or entry[0] == "S")]
+    present = [name for name in hidden if os.path.lexists(top / name)]
+    if present:
+        staged = {}
+        for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in present]).split("\0"):
+            if entry:
+                info, _, name = entry.partition("\t")
+                staged[name] = info.split()[1]
+        hashed = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name in present))
+        for name, digest in zip(present, hashed.splitlines()):
+            if staged.get(name) != digest:
+                return f"{name} is marked assume-unchanged or skip-worktree and differs from the index"
     allowed = {Path(p).resolve() for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                     "--full-name", "--", ":/")
-    return any((top / name).resolve() not in allowed for name in untracked.split("\0") if name)
+    for name in untracked.split("\0"):
+        if name and (top / name).resolve() not in allowed and not workstation_file(name):
+            return f"untracked file {name}"
+    return None
+
+
+def git_dirty(repo, allow=()):
+    return dirty_reason(repo, allow) is not None
 
 
 def git_tree_digest(repo):

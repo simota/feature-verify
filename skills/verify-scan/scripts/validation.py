@@ -170,10 +170,10 @@ def validate_record(record):
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
                 f"{run['id']}: invalid exit_code")
-        for key in ("log", "junit_artifact"):
+        for key in ("log", "junit_artifact", "overlay_artifact", "mutation"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
-        for key in ("junit_problem", "checkout_problem"):
+        for key in ("junit_problem", "checkout_problem", "dirty_reason"):
             if key in run:
                 text(run[key], f"{run['id']}.{key}")
         if "duration_s" in run:

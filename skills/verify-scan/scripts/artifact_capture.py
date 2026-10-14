@@ -7,8 +7,10 @@ For evidence a browser tool produced during a manual walk-through (e.g. a
 DevTools or Playwright MCP screenshot of the running app). Each FILE is copied
 into OUT/evidence/<kind>/, hashed, and stamped with the commit and dirty state
 of DIR (default: `meta.repo`); DIR must be a clean checkout of the pinned
-head, though the FILEs themselves may sit untracked inside it; a FILE
-committed to the repository (a design mock, a fixture image) is refused. The file must have been written within the last
+head, though the FILEs themselves may sit untracked inside it. Each FILE must
+have a suffix of its kind (.png .jpg .jpeg .webp, .webm .mp4 .mov, .zip), and
+a FILE whose bytes are committed at head (a design mock, a fixture image, or a
+copy of one) is refused. The file must have been written within the last
 `--max-age` seconds (default 3600), so an old picture cannot stand in for the
 build under review. Prefer `run_capture.py --collect`: a test run ties the
 picture to an assertion, a manual capture only to a commit.
@@ -23,7 +25,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, RecordError, git, git_commit, git_dirty, load, locked, register_artifact, registering, save,
+    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, load, locked, register_artifact, registering, save,
 )
 
 
@@ -43,22 +45,25 @@ def main(argv=None):
             record = load(args.out)
             repo = Path(args.repo or record["meta"]["repo"])
             paths = [Path(name) for name in args.files]
-            # A browser tool may save the capture inside the checkout; the capture itself is not a change.
-            commit, dirty = git_commit(repo), git_dirty(repo, paths)
-            if commit != record["meta"]["head"] or dirty:
-                raise RecordError(f"{repo} is at {commit[:12]}{' (dirty)' if dirty else ''}, "
-                                  "not a clean checkout of the pinned head")
-            top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
-            inside = [str(p.resolve()) for p in paths if top in p.resolve().parents]
-            tracked = {(top / name).resolve() for name in
-                       (git(repo, "ls-files", "-z", "--full-name", "--", *inside) if inside else "").split("\0")
-                       if name}
             for path in paths:
                 if not path.is_file() or path.is_symlink():
                     raise RecordError(f"{path}: not a regular file")
-                if path.resolve() in tracked:
-                    raise RecordError(f"{path}: committed to the repository; a picture in the repository "
-                                      "is not a capture of the running feature")
+                if MEDIA_SUFFIXES.get(path.suffix.lower()) != args.kind:
+                    raise RecordError(f"{path}: not a {args.kind} file "
+                                      f"({', '.join(s for s, k in MEDIA_SUFFIXES.items() if k == args.kind)})")
+            # A browser tool may save the capture inside the checkout; the capture itself is not a change.
+            commit, reason = git_commit(repo), dirty_reason(repo, paths)
+            if commit != record["meta"]["head"] or reason:
+                raise RecordError(f"{repo} is at {commit[:12]}{f' ({reason})' if reason else ''}, "
+                                  "not a clean checkout of the pinned head")
+            # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
+            committed = {line.split()[2] for line in git(repo, "ls-tree", "-r", "HEAD").splitlines()
+                         if len(line.split()) > 2 and line.split()[1] == "blob"}
+            hashes = git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()
+            for path, blob in zip(paths, hashes):
+                if blob in committed:
+                    raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
+                                      "in the repository is not a capture of the running feature")
                 age = time.time() - path.stat().st_mtime
                 if age > args.max_age or age < -1:
                     raise RecordError(f"{path}: stale or future-dated; capture it again")

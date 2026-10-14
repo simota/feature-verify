@@ -82,7 +82,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(quiet(record.main, "init", str(self.out), "--feature", "cart total",
                                "--repo", str(self.repo), "--head", "HEAD", "--base", "HEAD~1")[0], 0)
 
-    def run_suite(self, level, label, cwd=None, status=None, extra=()):
+    def run_suite(self, level, label, cwd=None, status=None, extra=(), command=()):
         env = dict(os.environ)
         if status:
             os.environ["SUITE_STATUS"] = status
@@ -91,7 +91,7 @@ class Pipeline(unittest.TestCase):
                     "--collect", "out/media", *extra]
             if cwd:
                 args += ["--cwd", str(cwd)]
-            return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", PNG.hex())
+            return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", PNG.hex(), *command)
         finally:
             os.environ.clear()
             os.environ.update(env)
@@ -257,7 +257,8 @@ class Pipeline(unittest.TestCase):
     def test_untracked_file_makes_the_run_dirty_unless_named_as_overlay(self):
         (self.repo / "suite.verify.config.json").write_text("{}\n")
         self.run_suite("unit", "head")
-        self.run_suite("unit", "head", extra=("--overlay", "suite.verify.config.json"))
+        self.run_suite("unit", "head", extra=("--overlay", "suite.verify.config.json"),
+                       command=("--config", "suite.verify.config.json"))
         runs = json.loads((self.out / "verification.json").read_text())["runs"]
         self.assertTrue(runs[0]["dirty"])
         self.assertFalse(runs[1]["dirty"])
@@ -267,7 +268,7 @@ class Pipeline(unittest.TestCase):
         for name in ("test_new.py", "conftest.py", "shim.py", "cart.config.spec.ts"):
             with self.subTest(name=name):
                 (self.repo / name).write_text("# uncommitted\n")
-                code, output = self.run_suite("unit", "head", extra=("--overlay", name))
+                code, output = self.run_suite("unit", "head", extra=("--overlay", name), command=("--config", name))
                 self.assertEqual(code, 1, output)
                 self.assertIn("runner config", output)
 
@@ -283,6 +284,10 @@ class Pipeline(unittest.TestCase):
         self.run_suite("unit", "head")
         self.merge({"criteria": [{"id": "AC-001", "statement": "Old export", "levels": ["unit"],
                                   "verdict": "NotApplicable", "rationale": "export was removed"}]})
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("AC-001 is NotApplicable; name it", output)
+        self.merge({"decisions": ["AC-001 is out of scope: the export was removed"]})
         code, output = self.gate()
         self.assertEqual(code, 0, output)
 

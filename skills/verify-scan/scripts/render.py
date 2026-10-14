@@ -140,6 +140,10 @@ def href(art):
     return esc(quote(artifact_path(art["path"]).as_posix(), safe="/"))
 
 
+def link(art, label):
+    return f'<a href="{href(art)}">{esc(label)}</a>' if art else esc(label)
+
+
 def human_bytes(count):
     for unit in ("B", "KB", "MB"):
         if count < 1024 or unit == "MB":
@@ -331,9 +335,13 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
                    if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{href(log)}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
-        overlays = "".join(f'<br><span class="note">overlay {esc(Path(o).name)} '
+        overlays = "".join(f'<br><span class="note">overlay {link(arts.get(run.get("overlay_artifact")), Path(o).name)} '
                            f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
                            for o in run.get("overlay", []))
+        if run.get("mutation"):
+            overlays += f'<br><span class="note">{link(arts.get(run["mutation"]), "mutation.diff")}</span>'
+        if run.get("dirty_reason"):
+            overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
         parts.append(f'<tr id="{esc(run["id"])}"><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
                      f'<td>{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
                      f'{" (dirty)" if run.get("dirty") else ""}{overlays}</td>'
