@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import shlex
 import shutil
@@ -802,7 +803,10 @@ def runner_paths(paths, command):
     $RUNNER, a script calling another) cannot be told from it; run_capture.py also confines a
     mutation to the files the pinned change modified."""
     values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
-    named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
+    # ./suite.py, tools/../suite.py and ../suite.py (from a directory below the runner's) all
+    # name suite.py: what is left after the leading ".." is compared by its tail.
+    named = {re.sub(r"^(?:\.\./)+", "", posixpath.normpath(value))
+             for value in values if value and not value.startswith("-")} - {".", ".."}
     # Paths are relative to the repository; a command may name its script relative to its cwd or
     # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
     return sorted(path for path in paths

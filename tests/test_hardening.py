@@ -739,6 +739,11 @@ class EvidenceGate(unittest.TestCase):
         for shell in ("python suite.py; echo done", "python suite.py|tee log", "python suite.py&&true", "(python suite.py)"):
             self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", shell]), shell)
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["python", "../suite.py"]), ["pkg/suite.py"])
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "python ../../pkg/./suite.py"]),
+                         ["pkg/suite.py"])
+        self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "tools/../suite.py"]), ["suite.py"])
+        self.assertEqual(vrecord.runner_paths(["src/cart.py"], ["make", "-C", "..", "test"]), [])
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
