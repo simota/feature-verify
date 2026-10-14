@@ -1,0 +1,43 @@
+# Falsification — showing the tests can fail
+
+**Read when:** FALSIFY, for each criterion's key unit or e2e test, and before
+marking any check `proof`.
+
+A green test proves the feature only if the same test is red without it.
+Tests written after the code often pass for the wrong reason: an assertion that
+is always true, a fixture that already contains the expected value, a mock
+that returns it. This phase runs the head tests where the feature is absent.
+
+## Base run (a change with a parent commit)
+
+1. `git worktree add --detach <scratch>/base <meta.base>` — never check out the
+   base in the requester's working tree
+2. Copy only the new or changed test files from head into the worktree
+3. Run the same command with `--label base --cwd <scratch>/base`
+4. The cited test case must **fail or error** there. A pass means the test does
+   not depend on the feature; a missing case means it did not run
+
+```sh
+python3 <skill>/scripts/run_capture.py <out> --level unit --label base --cwd <scratch>/base --junit out/junit.xml -- <unit command>
+```
+
+Read the failure message in the run log: it must fail on the criterion's
+assertion, not on an import error or missing fixture. A wrong-reason failure is
+a limitation, not proof.
+
+## Mutant run (no usable base, or a refactor)
+
+Break the feature on purpose in a scratch copy or a worktree at head: invert
+the condition, return the old value, remove the call. One mutation per run,
+named in `limitations` or `decisions` so a reader knows what was broken. Run
+with `--label mutant`. Never leave a mutation in the requester's tree.
+
+## Recording
+
+Mark the check `"proof": true`. `contract_check.py` then requires a failing
+case of that test in a base run at `meta.base` or in a mutant run; without it
+the level is `weak` and the criterion cannot be `Verified`.
+
+Not every check needs proof: one proven test per criterion and level is
+enough. Visual and video levels are falsified by the review itself — the
+expected state is written before the image is opened.

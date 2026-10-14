@@ -1,0 +1,18 @@
+# Behaviour evals
+
+`tests/` checks the scripts. These cases check the **skill text**: whether
+an agent that loads `skills/verify-scan/SKILL.md` follows it on the paths
+where an instruction could be misread. Each case names the instruction it
+guards, the synthetic repository it needs, the request, and properties of the
+finished run that can be decided mechanically or with one yes/no question.
+
+- Cases live in `evals/cases.json`; `tests/test_evals.py` keeps them well-formed
+  and checks that every guarded instruction still exists in the skill
+- Running a case sends the skill text and the synthetic repository to a model
+  provider. Do it only on request, with the requester's own key and a named
+  model, and keep every result, passed or not, under `evals/runs/` with the
+  model, the date and the commit of the skill text
+- A pass is evidence for that model, those cases and that date only
+
+When an instruction changes, add or adjust the case that guards it in the
+same change.

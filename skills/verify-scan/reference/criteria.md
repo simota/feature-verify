@@ -1,0 +1,50 @@
+# Acceptance criteria — what "verified" is measured against
+
+**Read when:** SCOPE, before opening any test file; again in PLAN when a test
+seems to cover something no criterion names.
+
+## Source first, tests second
+
+Derive criteria from what the feature was asked to do, in this order: the
+requester's words, the issue or ticket, the spec or design doc, the PR
+description, then the UI copy and API contract. Cite the source in `source`
+(`issue #42`, `docs/spec.md:31`, `PR description`). When the only source is the
+code itself, say so — the criterion then states what the code does, and the
+summary flags that nobody stated what it should do.
+
+## One observable behaviour per criterion
+
+A criterion is a sentence a third person could check without asking you:
+
+- an actor, a starting state, an action and an observable result
+  (`A signed-in buyer with two items sees the cart total 1,200 after removing one`)
+- the unhappy paths the source implies: invalid input, empty state, no
+  permission, network failure, the boundary values of any limit
+- non-functional requirements only when the source names them, with a number
+
+Split a sentence with "and" into two criteria when each half could fail alone.
+Do not invent requirements the source does not imply; list suspected gaps as
+`decisions` instead.
+
+## Levels
+
+| Level | Required when | Evidence |
+|---|---|---|
+| `unit` | The behaviour is logic that can run without the app: calculation, validation, state transition, formatting, permission rule | A passing test case in a head unit run |
+| `e2e` | The behaviour crosses a boundary: UI to API, API to database, a full user flow, routing, auth | A passing test case in two head e2e runs |
+| `visual` | The result is something a user sees: layout, text, an error message, a disabled state, a chart | A screenshot from a head run, reviewed |
+| `video` | The result is a sequence or a transition: a multi-step flow, an animation, a loading state, a toast that disappears | Keyframes from a recorded head-run video, reviewed |
+
+Pick the smallest set that would catch the feature being wrong. Every
+criterion needs `unit` or `e2e`; a picture alone never verifies behaviour.
+
+## Fragment
+
+```json
+{"criteria": [
+  {"id": "AC-001", "statement": "…", "source": "issue #42", "levels": ["unit", "e2e", "visual"]}
+]}
+```
+
+Merge with `scripts/record.py merge <out> <fragment>`; checks, observations
+and verdicts are added in later fragments.

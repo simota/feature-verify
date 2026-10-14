@@ -1,0 +1,56 @@
+# Unit tests — mapping, running and judging
+
+**Read when:** PLAN and RUN, for every criterion with the `unit` level.
+
+## Map before running
+
+For each criterion, read the candidate tests and keep only those whose
+assertion would fail if the criterion were false. Reject a test as evidence
+when it:
+
+- asserts only that no exception was raised, or that a mock was called
+- mocks the very unit whose behaviour the criterion describes
+- compares against a value computed by the code under test (a tautological oracle)
+- is skipped, marked expected-failure, or guarded by an environment flag that is off
+- covers a neighbouring case, not the boundary the criterion names
+
+Record what is missing as a gap. Write a new test only when the requester asked
+for tests; place it beside the existing ones in the repository's framework and
+style. A new test changes the tree: commit it with the requester's go-ahead and
+start over in a new output directory with `record.py init --head <that commit>`
+(`SKILL.md`, *Test changes*); runs from an uncommitted tree never count.
+
+## Emit JUnit XML
+
+| Framework | Flag |
+|---|---|
+| pytest | `--junitxml=out/junit.xml` |
+| unittest | run through `pytest`, or `python -m xmlrunner` if the repo already uses it |
+| Jest | `jest-junit` reporter (`JEST_JUNIT_OUTPUT_FILE=out/junit.xml`) |
+| Vitest | `--reporter=junit --outputFile=out/junit.xml` |
+| Go | `gotestsum --junitfile out/junit.xml` |
+| JUnit / Gradle / Maven | the XML in `build/test-results` or `target/surefire-reports` |
+| RSpec | `rspec_junit_formatter` |
+
+Use a path the repository ignores, so the run stays clean.
+
+## Run
+
+```sh
+python3 <skill>/scripts/run_capture.py <out> --level unit --label head --junit out/junit.xml -- <the repo's unit test command>
+```
+
+Run the whole suite once, not only the cited tests: a criterion's test passing
+while a neighbouring test fails is still worth a limitation. Cite a test by
+`classname::name` exactly as the JUnit file names it; `run_capture.py` prints
+the counts, and the record holds every case.
+
+## Check fragment
+
+```json
+{"criteria": [{"id": "AC-001", "checks": [
+  {"run": "RUN-001", "test": "tests.test_cart::test_total_after_remove", "level": "unit", "proof": true}
+]}]}
+```
+
+`checks` replaces the whole list; send every check of the criterion together.

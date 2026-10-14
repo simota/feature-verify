@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Register a screenshot, video or trace taken outside a recorded test run.
+
+    python3 artifact_capture.py OUT --kind screenshot|video|trace [--repo DIR] [--note TEXT] FILE [FILE ...]
+
+For evidence a browser tool produced during a manual walk-through (e.g. a
+DevTools or Playwright MCP screenshot of the running app). Each FILE is copied
+into OUT/evidence/<kind>/, hashed, and stamped with the commit and dirty state
+of DIR (default: `meta.repo`). The file must have been written within the last
+`--max-age` seconds (default 3600), so an old picture cannot stand in for the
+build under review. Prefer `run_capture.py --collect`: a test run ties the
+picture to an assertion, a manual capture only to a commit.
+
+Exit codes: 0 registered, 1 refused (reason on stderr), 2 unreadable record.
+"""
+import argparse
+from pathlib import Path
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vrecord import RecordError, git_commit, git_dirty, load, register_artifact, save  # noqa: E402
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("out")
+    parser.add_argument("--kind", choices=("screenshot", "video", "trace"), required=True)
+    parser.add_argument("--repo")
+    parser.add_argument("--note")
+    parser.add_argument("--max-age", type=float, default=3600)
+    parser.add_argument("files", nargs="+")
+    args = parser.parse_args(argv)
+    try:
+        record = load(args.out)
+        repo = Path(args.repo or record["meta"]["repo"])
+        commit, dirty = git_commit(repo), git_dirty(repo)
+        if commit != record["meta"]["head"] or dirty:
+            raise RecordError(f"{repo} is at {commit[:12]}{' (dirty)' if dirty else ''}, "
+                              "not a clean checkout of the pinned head")
+        for name in args.files:
+            path = Path(name)
+            if path.is_file() and time.time() - path.stat().st_mtime > args.max_age:
+                raise RecordError(f"{path} is older than {int(args.max_age)}s; capture it again")
+            entry = register_artifact(args.out, record, path, args.kind, commit=commit,
+                                      manual=True, note=args.note)
+            print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
+        save(args.out, record)
+    except RecordError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return exc.code
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

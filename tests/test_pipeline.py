@@ -1,0 +1,230 @@
+"""End-to-end checks of the capture → merge → render → gate pipeline.
+
+Each test builds a throwaway Git repository whose "test suite" is a small
+Python script that writes JUnit XML (and a screenshot) the way pytest, Vitest
+or Playwright would, so no real test framework or browser is needed.
+"""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import shutil
+import tempfile
+import textwrap
+import time
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "verify-scan" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import artifact_capture  # noqa: E402
+import contract_check  # noqa: E402
+import record  # noqa: E402
+import render  # noqa: E402
+import run_capture  # noqa: E402
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+SUITE = textwrap.dedent("""\
+    import os, sys
+    from pathlib import Path
+    status = os.environ.get("SUITE_STATUS") or Path("status.txt").read_text().strip()
+    body = "" if status == "pass" else "<failure message='boom'/>"
+    Path("out").mkdir(exist_ok=True)
+    Path("out/junit.xml").write_text(
+        "<testsuites><testsuite name='s'>"
+        "<testcase classname='cart' name='test_total'>" + body + "</testcase>"
+        "<testcase classname='cart' name='test_other'/>"
+        "</testsuite></testsuites>")
+    Path("out/media").mkdir(exist_ok=True)
+    Path("out/media/cart.png").write_bytes(bytes.fromhex(sys.argv[1]))
+    sys.exit(0 if status == "pass" else 1)
+""")
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    *args], check=True, capture_output=True)
+
+
+def quiet(func, *args):
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        code = func(list(args))
+    return code, buffer.getvalue()
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = self.tmp / "app"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / ".gitignore").write_text("out/\n")
+        (self.repo / "suite.py").write_text(SUITE)
+        (self.repo / "status.txt").write_text("fail\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "base")
+        (self.repo / "status.txt").write_text("pass\n")
+        git(self.repo, "commit", "-q", "-am", "feature")
+        self.out = self.tmp / "report"
+        self.scratch = self.tmp / "scratch"
+        self.scratch.mkdir()
+        self.assertEqual(quiet(record.main, "init", str(self.out), "--feature", "cart total",
+                               "--repo", str(self.repo), "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+
+    def run_suite(self, level, label, cwd=None, status=None):
+        env = dict(os.environ)
+        if status:
+            os.environ["SUITE_STATUS"] = status
+        try:
+            args = [str(self.out), "--level", level, "--label", label, "--junit", "out/junit.xml",
+                    "--collect", "out/media"]
+            if cwd:
+                args += ["--cwd", str(cwd)]
+            return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", PNG.hex())
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def base_worktree(self):
+        tree = self.tmp / "base"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        return tree
+
+    def merge(self, fragment):
+        path = self.scratch / f"frag-{time.time_ns()}.json"
+        path.write_text(json.dumps(fragment))
+        return quiet(record.main, "merge", str(self.out), str(path))
+
+    def criterion(self, **overrides):
+        c = {"id": "AC-001", "statement": "The cart shows the total", "levels": ["unit", "e2e", "visual"],
+             "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit", "proof": True},
+                        {"run": "RUN-002", "test": "cart.test_total", "level": "e2e"}],
+             "observations": [{"artifact": "ART-006", "level": "visual", "expected": "total 1,200",
+                               "observed": "total 1,200", "matches": True, "reviewer": "agent"}],
+             "verdict": "Verified"}
+        c.update(overrides)
+        return c
+
+    def merge_criterion(self, **overrides):
+        """Merge `expected` first, as PLAN does, then the evidence."""
+        first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
+                                          "levels": ["unit", "e2e", "visual"], "expected": {"visual": "total 1,200"}}]})
+        self.assertEqual(first[0], 0, first[1])
+        return self.merge({"criteria": [self.criterion(**overrides)]})
+
+    def full_run(self):
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)   # RUN-001: ART-001 log, 002 junit, 003 png
+        self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-002: ART-004..006
+        self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-003: ART-007..009
+        self.assertEqual(self.run_suite("unit", "base", cwd=self.base_worktree())[0], 0)  # RUN-004 red
+
+    def gate(self):
+        quiet(render.main, str(self.out))
+        return quiet(contract_check.main, str(self.out))
+
+    def test_complete_evidence_passes(self):
+        self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        code, output = self.gate()
+        self.assertEqual(code, 0, output)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("evidence/screenshot/ART-006-cart.png", page)
+
+    def test_tampered_screenshot_is_caught(self):
+        self.full_run()
+        self.merge_criterion()
+        (self.out / "evidence/screenshot/ART-006-cart.png").write_bytes(b"edited")
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("no longer matches its captured SHA-256", output)
+
+    def test_proof_without_failing_base_is_not_verified(self):
+        self.run_suite("unit", "head")
+        self.run_suite("e2e", "head")
+        self.run_suite("e2e", "head")
+        self.merge_criterion()
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("never shown to fail without the feature", output)
+
+    def test_single_e2e_run_is_not_enough(self):
+        self.run_suite("unit", "head")
+        self.run_suite("e2e", "head")
+        self.run_suite("unit", "base", cwd=self.base_worktree())
+        self.merge_criterion(
+            checks=[{"run": "RUN-001", "test": "cart::test_total", "level": "unit"},
+                    {"run": "RUN-002", "test": "cart::test_total", "level": "e2e"}])
+        code, output = self.gate()
+        self.assertIn("2 are required", output)
+
+    def test_failing_head_run_forces_failed(self):
+        self.full_run()
+        self.run_suite("e2e", "head", status="fail")  # RUN-005: flaky e2e
+        self.merge_criterion()
+        code, output = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("evidence shows a failure", output)
+        self.merge({"criteria": [{"id": "AC-001", "verdict": "Failed"}],
+                    "limitations": ["AC-001 e2e is flaky (RUN-005)"]})
+        self.assertEqual(self.gate()[0], 0)
+
+    def test_stale_junit_is_not_evidence(self):
+        self.run_suite("unit", "head")
+        old = time.time() - 600
+        os.utime(self.repo / "out/junit.xml", (old, old))
+        code, _ = quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                        "--junit", "out/junit.xml", "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 0)
+        run = json.loads((self.out / "verification.json").read_text())["runs"][-1]
+        self.assertNotIn("junit", run)
+        self.assertIn("not written by this run", run["junit_problem"])
+
+    def test_observation_needs_expected_merged_first(self):
+        self.full_run()
+        code, output = self.merge({"criteria": [self.criterion(expected={"visual": "total 1,200"})]})
+        self.assertEqual(code, 1)
+        self.assertIn("before opening any image", output)
+        self.assertEqual(self.merge_criterion()[0], 0)
+        code, output = self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "anything"}}]})
+        self.assertEqual(code, 1)
+        self.assertIn("cannot change", output)
+
+    def test_no_render_tolerates_existing_dashboard(self):
+        self.full_run()
+        self.merge_criterion()
+        quiet(render.main, str(self.out))
+        self.merge({"next_steps": ["re-judge"]})
+        code, output = quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 0, output)
+
+    def test_fragment_cannot_write_runs_or_pins(self):
+        self.assertEqual(self.merge({"runs": []})[0], 1)
+        self.assertEqual(self.merge({"meta": {"head": "0" * 40}})[0], 1)
+
+    def test_manual_screenshot_needs_clean_head(self):
+        shot = self.scratch / "shot.png"
+        shot.write_bytes(PNG)
+        self.assertEqual(quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))[0], 0)
+        (self.repo / "status.txt").write_text("edited\n")
+        self.assertEqual(quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))[0], 1)
+
+    def test_unexpected_output_and_stale_dashboard(self):
+        self.full_run()
+        self.merge_criterion()
+        quiet(render.main, str(self.out))
+        self.merge({"next_steps": ["ship"]})
+        (self.out / "notes.txt").write_text("x")
+        code, output = quiet(contract_check.main, str(self.out))
+        self.assertIn("unexpected output notes.txt", output)
+        self.assertIn("not rendered from the current verification.json", output)
+
+
+if __name__ == "__main__":
+    unittest.main()
