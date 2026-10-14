@@ -603,6 +603,18 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", failed=True, xml=xml("c04", True))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
+    def test_a_cited_project_is_kept_when_every_run_holds_one(self):
+        def xml(project, failing=False):
+            return (f"<testsuite hostname='{project}'><testcase classname='cart.spec.ts' name='total'>"
+                    + ("<failure/>" if failing else "") + "</testcase></testsuite>")
+        head = self.add_run(level="e2e", xml=xml("chromium"))
+        self.criterion(head, proof=True)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.add_run(level="e2e", xml=xml("chromium"))
+        self.add_run(level="e2e", label="base", failed=True, xml=xml("firefox", True))
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        self.add_run(level="e2e", label="base", failed=True, xml=xml("chromium", True))
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+
     def test_hostnames_are_projects_only_where_a_run_reports_projects(self):
         def xml(projects, failing=False):
             return "<testsuites>" + "".join(
@@ -644,6 +656,8 @@ class EvidenceGate(unittest.TestCase):
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "/work/repo/suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["runner", "--config=suite.py"]))
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
                   '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')
         self.assertEqual(vrecord.diff_paths(quoted), {"src/café.py"})
@@ -1133,8 +1147,10 @@ class CaptureAndMerge(unittest.TestCase):
         (extra / ".gitignore").write_text("*\n")
         (extra / "cart.spec.ts").write_text("// uncommitted\n")
         (extra / "CACHEDIR.TAG").write_text("")
-        (extra / "pyvenv.cfg").write_text("")
-        self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
+        for config in ("", "home\n", "home =\n"):
+            with self.subTest(config=config):
+                (extra / "pyvenv.cfg").write_text(config)
+                self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
 
     def test_only_the_repositorys_own_ignore_files_exempt_a_directory(self):
         (self.repo / "e2e").mkdir()

@@ -292,7 +292,8 @@ def tool_marker(directory):
             return True
     with contextlib.suppress(OSError):
         config = (directory / "pyvenv.cfg").read_text(errors="replace")
-        return any(line.partition("=")[0].strip() == "home" for line in config.splitlines())
+        return any(key.strip() == "home" and sep and value.strip()
+                   for key, sep, value in (line.partition("=") for line in config.splitlines()))
     return False
 
 
@@ -761,7 +762,9 @@ def mutates_test(file, classname, paths, command=()):
     nothing about the feature."""
     if any(is_test_path(path) for path in paths):
         return True
-    named = {arg.removeprefix("./") for arg in command if arg and not arg.startswith("-")}
+    # A runner file may also be an option's value (--config=suite.py).
+    values = (arg.partition("=")[2] if arg.startswith("-") else arg for arg in command)
+    named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
     # Paths are relative to the repository; a command may name its script relative to its cwd or
     # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
     if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for path in paths for arg in named):
@@ -806,6 +809,10 @@ def _check_status(check, record, runs, invalid, mutated=None):
                 if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
 
     projects = known_projects(runs, check["level"]) if check["level"] == "e2e" else frozenset()
+    # A citation that names the cited case's suite as its project (chromium::...) makes it one, even
+    # when every run held a single project.
+    if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
+        projects |= {case["suite"]}
 
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]
