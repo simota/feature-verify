@@ -666,6 +666,13 @@ def mutated_files(out, record, invalid):
         except (RecordError, OSError):
             continue
         paths = set()
+        # A submodule moved to another commit shows only its two commit IDs: what changed inside is
+        # unknown, so it is never a mutation of the feature alone. (`-dirty` marks content changes,
+        # which tracked_diff spells out file by file.)
+        commits = {sign: line.split()[-1].removesuffix("-dirty") for line in diff.splitlines()
+                   for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
+        if commits.get("-") != commits.get("+"):
+            paths.add(OPAQUE_SUBMODULE_CHANGE)
         for line in diff.splitlines():
             if line.startswith(("--- a/", "+++ b/")):
                 paths.add(line[6:].rstrip("\t"))
@@ -677,16 +684,25 @@ def mutated_files(out, record, invalid):
     return result
 
 
+OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 # Test code by the conventions of common runners: a test directory, a test or spec file, a test
-# helper or a runner's configuration. A mutation is meant to break the feature, never these.
+# helper, a runner's configuration, or a manifest that defines the test command (`npm test`).
+# A mutation is meant to break the feature, never these. This is a guard, not a proof: the
+# mutation diff stays linked from the report for a reader to judge.
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
              "testdata", "cypress", "playwright"}
 TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
                        r"|.*(?:Test|Tests|Spec|IT)\.[^.]+|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
-                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*)$")
+                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
+                       r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
+                       r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
+                       r"|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|build\.sbt|.*\.csproj|mix\.exs"
+                       r"|composer\.json|phpunit\.xml(?:\.dist)?)$")
 
 
 def is_test_path(path):
+    if path == OPAQUE_SUBMODULE_CHANGE:
+        return True
     parts = PurePosixPath(path).parts
     return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
@@ -762,14 +778,18 @@ def _check_status(check, record, runs, invalid, mutated=None):
                    if r.get("level") == check["level"] and r["id"] not in invalid
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")))]
-        red = [r["id"] + (f" ({cases[0]['message']})" if cases[0].get("message") else "")
-               for r in counter for cases in [same_test(r)]
-               if len(cases) == 1 and cases[0]["status"] in FAILING
-               and not (r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
-                                                                case.get("classname", ""),
-                                                                (mutated or {}).get(r["id"], ())))]
+        failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
+                   if len(cases) == 1 and cases[0]["status"] in FAILING]
+        tampered = [r["id"] for r, _ in failing
+                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                                                                   case.get("classname", ""),
+                                                                   (mutated or {}).get(r["id"], ()))]
+        red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
+               for r, failed in failing if r["id"] not in tampered]
         if not red:
-            return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
+            why = (f"; mutant {', '.join(tampered)} changed test code, a runner's configuration or a submodule commit"
+                   if tampered else " (no failing base/mutant run)")
+            return "weak", f"{check['test']} was never shown to fail without the feature{why}"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 

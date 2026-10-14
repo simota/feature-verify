@@ -562,6 +562,7 @@ class EvidenceGate(unittest.TestCase):
         mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing,
                               diff="--- a/tests/test_cart.py\n+++ b/tests/test_cart.py\n")
         self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        self.assertIn(f"mutant {mutant['id']} changed test code", self.result()["checks"][0][1])
         mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
         del mutant["mutation"]
         self.assertEqual(self.result()["computed"], "Unverified", self.result())
@@ -622,7 +623,12 @@ class EvidenceGate(unittest.TestCase):
                  ("", "CartTest", ["tests/cart_test.cc"], True),
                  ("", "cart", ["src/testing/helpers.py"], True),
                  ("", "cart.spec.ts", ["playwright.config.ts"], True),
-                 ("", "cart", ["src/contest.py", "src/latest.py"], False)]
+                 ("", "cart", ["src/contest.py", "src/latest.py"], False),
+                 ("", "cart", ["package.json"], True),
+                 ("", "cart", ["backend/pyproject.toml"], True),
+                 ("", "cart", ["Makefile"], True),
+                 ("", "cart", ["src/packages.json"], False),
+                 ("", "cart", [vrecord.OPAQUE_SUBMODULE_CHANGE], True)]
         for file, classname, paths, expected in cases:
             with self.subTest(classname=classname, paths=paths):
                 self.assertEqual(vrecord.mutates_test(file, classname, paths), expected)
@@ -1360,6 +1366,22 @@ class CaptureAndMerge(unittest.TestCase):
         saved = json.loads((out / vrecord.RECORD).read_text())
         diff = next(a for a in saved["artifacts"] if a["id"] == saved["runs"][-1]["mutation"])
         self.assertIn("+++ b/vendor/tests/test_lib.py", (out / diff["path"]).read_text())
+
+    def test_a_submodule_moved_to_another_commit_is_no_mutation_of_the_feature(self):
+        diff = ("diff --git a/vendor b/vendor\nindex 1111111..2222222 160000\n--- a/vendor\n+++ b/vendor\n"
+                "@@ -1 +1 @@\n-Subproject commit 1111111\n+Subproject commit 2222222\n")
+        dirty = diff.replace("+Subproject commit 2222222", "+Subproject commit 1111111-dirty")
+        for text, opaque in ((diff, True), (dirty, False)):
+            with self.subTest(opaque=opaque):
+                out = self.tmp / f"opaque-{opaque}"
+                fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+                saved = vrecord.load(out)
+                source = self.scratch / "mutation.diff"
+                source.write_text(text)
+                art = vrecord.register_artifact(out, saved, source, "other", run="RUN-001", commit=saved["meta"]["head"])
+                saved["runs"].append({"id": "RUN-001", "label": "mutant", "mutation": art["id"]})
+                paths = vrecord.mutated_files(out, saved, {})["RUN-001"]
+                self.assertEqual(vrecord.OPAQUE_SUBMODULE_CHANGE in paths, opaque, paths)
 
     def test_copy_of_a_filtered_committed_image_is_refused(self):
         (self.repo / ".gitattributes").write_text("*.png text eol=crlf\n")
