@@ -24,20 +24,25 @@ start over in a new output directory with `record.py init --head <that commit>`
 
 | Framework | Flag |
 |---|---|
-| pytest | `--junitxml=out/junit.xml` |
+| pytest | `--junitxml=<ignored>/junit.xml` |
 | unittest | run through `pytest`, or `python -m xmlrunner` if the repo already uses it |
-| Jest | `jest-junit` reporter (`JEST_JUNIT_OUTPUT_FILE=out/junit.xml`) |
-| Vitest | `--reporter=junit --outputFile=out/junit.xml` |
-| Go | `gotestsum --junitfile out/junit.xml` |
+| Jest | `jest-junit` reporter (`JEST_JUNIT_OUTPUT_FILE=<ignored>/junit.xml`) |
+| Vitest | `--reporter=junit --outputFile=<ignored>/junit.xml` |
+| Go | `gotestsum --junitfile <ignored>/junit.xml` |
 | JUnit / Gradle / Maven | one XML per class in `build/test-results` or `target/surefire-reports`; `--junit` reads one file, so run a single class, or merge the reports into one file inside the captured command with a tool the repository already uses (otherwise the exit code disagrees with the partial JUnit and the run does not count) |
 | RSpec | `rspec_junit_formatter` |
 
-Use a path the repository ignores, so the run stays clean.
+`<ignored>` is a directory the repository's own `.gitignore` already ignores
+(check with `git check-ignore -v`), never inside the output directory: any
+other file the run writes makes it dirty. Global ignores do not count, so a
+cache the repository does not ignore itself is dirt too — for pytest, run with
+`PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` when `__pycache__/` or
+`.pytest_cache/` is not in `.gitignore`.
 
 ## Run
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level unit --label head --junit out/junit.xml -- <the repo's unit test command>
+python3 <skill>/scripts/run_capture.py <out> --level unit --label head --junit <ignored>/junit.xml -- <the repo's unit test command>
 ```
 
 Run the whole suite once, not only the cited tests: a criterion's test passing

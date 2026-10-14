@@ -11,7 +11,9 @@ every criterion with the `visual` or `video` level.
    host provides one; it may ask the requester for permission) against the
    locally running head build, registered with
    `scripts/artifact_capture.py <out> --kind screenshot <file>` — tied to a
-   commit only; say so in the observation. Without such a tool, this source is
+   commit only; say so in the observation. Save the file outside the
+   checkout (in scratch): a capture left in the repository is an untracked
+   file that makes every later run dirty. Without such a tool, this source is
    unavailable: say so in `limitations`
 
 Never cite an image from an earlier run, a design mock, or a picture in the

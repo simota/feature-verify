@@ -11,6 +11,26 @@ data. Never point e2e tests at a shared, staging or production URL. If the app
 cannot start here, record the limitation and the exact command, and judge the
 affected criteria on the remaining levels.
 
+When the Playwright config has a `webServer`, let Playwright start the app and
+do not start it yourself: `run_capture.py` sets `CI=1`, and configs commonly
+set `reuseExistingServer: !process.env.CI`, so an app you already started makes
+the run fail on a port in use.
+
+Run from the directory that holds the runner's config (`--cwd` when it is not
+`meta.repo`, as in a monorepo): Playwright resolves `outputDir` and the JUnit
+output name against the config's directory, so `--junit` and `--collect` are
+written relative to it too.
+
+## Output paths
+
+`--junit` and `--collect` point at paths the repository's own `.gitignore`
+already ignores — check with `git check-ignore -v <path>` — never inside the
+output directory. Anything else the run writes is an untracked file that makes
+the run dirty. Global ignores and `.git/info/exclude` do not count; operating-
+system and editor files (`.DS_Store`, `.idea/`) are the only exception. The
+Playwright template ignores `/test-results/` and `/playwright-report/`, so the
+commands below write there.
+
 ## Capture settings
 
 Make the test runner produce the evidence, so each picture belongs to a test
@@ -23,26 +43,42 @@ Tracked tests and config stay untouched. For Playwright, screenshots and
 videos have no command-line switch, so add an **untracked overlay config**
 next to the repository's own config (same directory, so relative paths such as
 `testDir` resolve the same way). It adds no assertion and changes no tracked
-file; name it with `--overlay` on every run so it is recorded and does not make
-the run dirty (any other untracked, unignored file does), and delete it after
-the runs. `run_capture.py` accepts only a runner-config name (`*.config.ts`,
-`*.config.json`, …) as an overlay, never a test or source file:
+file. Rules `run_capture.py` enforces:
+
+- one overlay per run, named like a runner config (`*.config.ts`,
+  `*.config.json`, …), never a test or source file
+- named with `--overlay` and loaded by the command itself (`--config <path>`),
+  so the exemption covers what the run actually reads
+- recorded with its hash and copied into the evidence
+
+Create it just before the e2e runs and delete it after them: while it exists,
+every other run (the unit suite) sees an untracked file and is dirty.
 
 ```ts
-// playwright.verify.config.ts — untracked, removed after the runs
+// playwright.verify.config.ts — untracked, created before the e2e runs, removed after
 import base from './playwright.config';
 import { defineConfig } from '@playwright/test';
 export default defineConfig(base, {
-  use: { screenshot: 'on', video: 'on', trace: 'retain-on-failure' },
+  use: { screenshot: 'on', trace: 'retain-on-failure',
+         video: { mode: 'on', size: base.use?.viewport ?? { width: 1280, height: 720 } } },
   outputDir: 'test-results', retries: 0,
 });
 ```
 
 `screenshot: 'on'` captures the page at the end of each test, after its
-assertions. For Cypress, pass `--config video=true` and
-`--reporter mocha-junit-reporter` on the command line. When the runner offers
-no way to capture without a tracked change, the `visual`/`video` levels rest on
-manual screenshots (`reference/visual-evidence.md`) or stay unverified with a
+assertions. Playwright records video at a reduced size unless `size` is set;
+the setting above keeps keyframes at the viewport's size.
+
+With several projects (`chromium`, `firefox`, …), each case appears once per
+project; cite it with the project first (`chromium::cart.spec.ts::total`), or
+run one project with `--project`.
+
+For Cypress, `--config video=true` needs no file change, but a JUnit reporter
+does unless the repository already has one installed (`mocha-junit-reporter`):
+without it there is no JUnit, so the e2e level stays unverified with a
+limitation rather than a package change. When the runner offers no way to
+capture without a tracked change, the `visual`/`video` levels rest on manual
+screenshots (`reference/visual-evidence.md`) or stay unverified with a
 limitation.
 
 ### With test changes (only when asked)
@@ -62,11 +98,13 @@ this output directory — the record keeps every run. A failure caused by the
 environment (the app was not up yet, a port in use) is still recorded: fix the
 environment and start over in a new output directory, naming the discarded
 directory in `decisions`. Do not retry until green: retries hide flakiness, so
-every run has retries off and writes JUnit to the path given to `--junit`:
+every run has retries off and writes JUnit to the path given to `--junit`.
+`run_capture.py` prints `DIRTY (<reason>)` when a head run will not count; fix
+the reason before the second run.
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit out/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=out/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
 ```
 
 With test changes committed, drop `--overlay` and `--config` and keep the rest.

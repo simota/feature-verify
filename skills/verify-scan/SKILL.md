@@ -52,13 +52,13 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Test changes | New or changed tests, test config and fixtures are made only when the requester asked for them, and they change the tree. Commit them with the requester's go-ahead, then start over in a new output directory with `record.py init --head <that commit>`. Runs from an uncommitted tree never count |
 | Criterion IDs | `AC-001`…, assigned once in SCOPE, in the order of the source document. Never renumbered |
 | Required levels | Each criterion lists the levels it needs from `unit`, `e2e`, `visual`, `video` (`reference/criteria.md` §Levels); at least one of `unit`/`e2e` |
-| Freshness | Evidence counts only from clean runs at the pinned `head`: a changed tracked file or an untracked file the repository does not ignore makes a run dirty, except one named with `run_capture.py --overlay`. JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
+| Freshness | Evidence counts only from clean runs at the pinned `head`: a changed tracked file or an untracked file the repository's own `.gitignore` does not ignore makes a run dirty, except the one overlay config named with `run_capture.py --overlay` and loaded by the command's `--config`. Write JUnit and media only to ignored paths (`reference/unit-tests.md`, `reference/e2e.md`). JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
 | Falsification | A check marked `proof` must also fail in a `base` run (new tests overlaid on the old code) or a `mutant` run (`reference/falsification.md`). A test that cannot fail proves nothing |
 | Stability | An e2e check needs at least two passing head runs and no failing one. Every clean head run of a level counts against that level's checks, so each one passes `--junit`: a head run whose results cannot be read keeps the whole level from `ok` |
 | Visual review | The agent opens every cited screenshot and keyframe with its image-reading tool before writing the observation; each criterion's `expected` text is merged in PLAN, before any image is opened, and `record.py` refuses an observation whose `expected` differs (`reference/visual-evidence.md`) |
 | Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger, and a more cautious one is what the report counts. Every non-`Verified` criterion, `NotApplicable` included, is named in `limitations` or `decisions` |
 | Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`) |
-| Gate | `scripts/contract_check.py <out>` passes before the chat summary. When it cannot pass, the summary's first line says which criteria are not verified and why |
+| Gate | `scripts/contract_check.py <out>` passes before the chat summary. When it cannot pass, the line after the verdict counts says which criteria are not verified and why |
 
 | Verdict | Means |
 |---|---|

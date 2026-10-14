@@ -34,8 +34,8 @@ Run from the source repository's root (the skill itself cites them as `scripts/.
 ```sh
 S=skills/verify-scan/scripts
 python3 $S/record.py init out --feature "cart total" --repo ../app --head HEAD --base main
-python3 $S/run_capture.py out --level unit --label head --junit out/junit.xml -- pytest --junitxml=out/junit.xml
-python3 $S/run_capture.py out --level e2e --label head --junit out/junit.xml --collect test-results -- npx playwright test
+python3 $S/run_capture.py out --level unit --label head --junit .pytest-out/junit.xml -- pytest --junitxml=.pytest-out/junit.xml  # a path ../app ignores
+# e2e: see skills/verify-scan/reference/e2e.md (overlay config, --reporter=junit, --retries=0, ignored paths)
 python3 $S/keyframes.py out ART-012 --scene 0.3   # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/render.py out
