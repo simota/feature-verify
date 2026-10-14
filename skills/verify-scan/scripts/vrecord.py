@@ -6,6 +6,7 @@ declared `verdict` may be more cautious than the computed one, never stronger.
 """
 import contextlib
 import datetime
+import errno
 import fnmatch
 import fcntl
 import hashlib
@@ -131,19 +132,35 @@ def save(out, record):
 
 
 @contextlib.contextmanager
-def locked(out):
-    """Serialize cooperating readers/writers; missing directories are input errors."""
+def locked(out, write=True):
+    """Serialize cooperating readers/writers; missing directories are input errors.
+
+    A writer holds the lock exclusively and first removes temporary files a killed writer left
+    behind. A reader of a read-only output directory (an archived report) takes a shared lock
+    when it can open the lock file, and none when it cannot create one."""
     path = Path(out) / LOCK
     try:
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
-        raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
-    # Only opening and locking are access errors; failures inside the block keep their own meaning.
-    with os.fdopen(fd, "a") as fh:
+        if write or exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM) or not Path(out).is_dir():
+            raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
         try:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            yield
+            return
+        except OSError as inner:
+            raise RecordError(f"{out}: cannot access record ({inner})", code=2) from inner
+    # Only opening and locking are access errors; failures inside the block keep their own meaning.
+    with os.fdopen(fd, "rb") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
         except OSError as exc:
             raise RecordError(f"{out}: cannot lock record ({exc})", code=2) from exc
+        if write:
+            for leftover in Path(out).glob(".verification.*.tmp"):
+                with contextlib.suppress(OSError):
+                    leftover.unlink()
         yield
 
 
@@ -153,7 +170,7 @@ GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"c
                  "-c", "diff.external=", "-c", "color.ui=false")
 
 
-def git(repo, *args, stdin=None):
+def git(repo, *args, stdin=None, ok_codes=(0,)):
     # GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_* and the like would point git at another repository or index.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
@@ -162,7 +179,7 @@ def git(repo, *args, stdin=None):
                                 input=stdin, encoding="utf-8", errors="surrogateescape", env=env)
     except OSError as exc:
         raise RecordError(f"cannot run git: {exc}", code=2) from exc
-    if result.returncode != 0:
+    if result.returncode not in ok_codes:
         raise RecordError(f"git {' '.join(args)} failed in {repo}: {result.stderr.strip()}", code=2)
     return result.stdout if "-z" in args else result.stdout.rstrip("\n")
 
@@ -231,21 +248,32 @@ def dirty_reason(repo, allow=()):
     # tool-owned directories that ship their own (.pytest_cache, a virtualenv, node_modules).
     rules = git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore",
                 "--full-name", "--", ":(top,glob)**/.gitignore", ":(top,glob)**/.gitattributes")
-    for name in rules.split("\0"):
-        if name and not tool_owned(top, name):
-            return f"untracked {name} changes which files git reports"
+    names = [name for name in rules.split("\0") if name and not workstation_file(name)]
+    # A directory the repository's own rules already ignore (htmlcov/, dist/) hides nothing new.
+    # (No trailing slash: with one, check-ignore would also apply the directory's own .gitignore.)
+    directories = sorted({PurePosixPath(name).parent.as_posix() for name in names
+                          if PurePosixPath(name).parent.as_posix() != "."})
+    ignored = set(git(top, "check-ignore", "-z", "--stdin", stdin="".join(f"{d}\0" for d in directories),
+                      ok_codes=(0, 1)).split("\0")) if directories else set()
+    for name in names:
+        directory = PurePosixPath(name).parent.as_posix()
+        if directory in ignored or tool_owned(repo, top, name):
+            continue
+        return f"untracked {name} changes which files git reports"
     return None
 
 
-def tool_owned(top, name):
-    """True for a file inside a cache or environment a tool created and ignores itself."""
+def tool_owned(repo, top, name):
+    """True for a file inside a cache or environment a tool created and ignores itself: a
+    `node_modules` tree, or a directory marked by CACHEDIR.TAG or pyvenv.cfg. The directory must
+    hold no tracked file, so a marker dropped beside committed tests exempts nothing."""
     parts = PurePosixPath(name).parts[:-1]
-    if "node_modules" in parts:
-        return True
     for depth in range(len(parts), 0, -1):
         directory = top.joinpath(*parts[:depth])
-        if (directory / "CACHEDIR.TAG").is_file() or (directory / "pyvenv.cfg").is_file():
-            return True
+        if (parts[depth - 1] == "node_modules" or (directory / "CACHEDIR.TAG").is_file()
+                or (directory / "pyvenv.cfg").is_file()):
+            relative = "/".join(parts[:depth])
+            return not git(repo, "ls-files", "-z", "--full-name", "--", f":(top){relative}/")
     return False
 
 
@@ -391,6 +419,11 @@ def register_artifact(out, record, src, kind, **fields):
     if not src.is_file() or src.is_symlink():
         raise RecordError(f"{src}: not a regular file")
     art_id = next_id("ART", record["artifacts"])
+    # A writer killed after copying evidence but before saving the record leaves unreferenced
+    # ART-NNN files; never reuse their IDs, or every later capture collides with them.
+    evidence = Path(out) / "evidence"
+    while any(evidence.glob(f"*/{art_id}-*")):
+        art_id = f"ART-{int(art_id.split('-')[1]) + 1:03d}"
     name = evidence_name(src.name)
     if kind in TEXT_KINDS:
         # Logs, JUnit and configs are written by the code under test; a .txt suffix keeps a browser
@@ -497,6 +530,11 @@ def run_problem(run, broken):
     return None
 
 
+def without_messages(junit):
+    return {**junit, "cases": [{key: value for key, value in case.items() if key != "message"}
+                               for case in junit["cases"]]}
+
+
 def run_evidence_problems(out, record, broken):
     """Bind parsed results to the exact hashed XML and artifacts owned by this run."""
     from junit import parse_junit
@@ -516,7 +554,9 @@ def run_evidence_problems(out, record, broken):
             continue
         try:
             captured = parse_junit(safe_artifact_path(out, arts[run["junit_artifact"]]["path"]))
-            if captured != run["junit"]:
+            # Failure messages were added to the parse later and are informational only, so a record
+            # written before them still matches its captured XML.
+            if captured != run["junit"] and without_messages(captured) != run["junit"]:
                 problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
         except (RecordError, OSError) as exc:
             problems[run["id"]] = f"{run['id']}: {exc}"

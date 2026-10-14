@@ -117,6 +117,11 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | exit code disagrees with its JUnit | Pointing `--junit` at the file this command writes |
 | not rendered from the current verification.json | Running `render.py` after the last merge (JUDGE's `--no-render` skips this check) |
 | merge expected[…] in PLAN, before opening any image | Merging the criterion's `expected` in its own earlier fragment, then the observation repeating it verbatim |
+| is Verified without a falsified check | Marking its key test `proof` after a base or mutant run, or naming it in `limitations` with why no test could be falsified |
+| is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
+| has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
+| requires no automated level | Adding `unit` or `e2e` to its `levels` in a new output directory: levels never shrink, and a criterion is corrected only there |
+| unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
 
 Never edit `verification.json` by hand to make the gate pass.

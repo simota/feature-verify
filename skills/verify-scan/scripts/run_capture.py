@@ -105,29 +105,60 @@ def fresh_files(directory, since, before=None, until=None):
 
 @contextlib.contextmanager
 def capture_lock(cwd, timeout):
-    """Two captures in one checkout must not race over the same JUnit/media files."""
+    """Two captures in one checkout must not race over the same JUnit/media files.
+
+    Yields the lock file's descriptor: `execute` writes the test's process group into it while
+    the command runs, so a capture that was killed outright (SIGKILL) leaves a trace, and the
+    next capture refuses while that group is still alive and could write into its evidence."""
     lock = Path(git(cwd, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "a") as handle:
+    try:
         deadline = time.monotonic() + timeout
         while True:
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
                     raise RecordError(f"{cwd}: another capture still owns the checkout")
                 time.sleep(0.05)
-        yield
+        left = os.pread(fd, 32, 0).decode("ascii", "replace").strip()
+        if left.isdigit() and group_alive(int(left)):
+            raise RecordError(f"{cwd}: a capture that was killed left its test processes running (process "
+                              f"group {left}); stop them (kill -- -{left}) and capture again")
+        os.ftruncate(fd, 0)
+        yield fd
+    finally:
+        os.close(fd)
 
 
-def execute(command, cwd, log, timeout):
-    """Bound the whole non-detached process group, including shell grandchildren."""
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def filesystem_now(fd):
+    """The file system's own clock: freshness compares file times with file times, so a skewed
+    network or VM mount does not make a run's own output look stale or future-dated."""
+    os.utime(fd)
+    return os.fstat(fd).st_mtime
+
+
+def execute(command, cwd, log, timeout, lock_fd=None):
+    """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
+    the group's ID is kept in the capture lock while it runs."""
     try:
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
                                    env={**os.environ, "CI": "1"}, start_new_session=True)
     except OSError as exc:
         raise RecordError(f"cannot start {command[0]!r}: {exc}") from exc
+    if lock_fd is not None:
+        os.pwrite(lock_fd, str(process.pid).encode(), 0)
     try:
         try:
             return process.wait(timeout=timeout), False
@@ -140,6 +171,8 @@ def execute(command, cwd, log, timeout):
             # Gone, or (macOS) only zombies left in the group: nothing to stop.
             pass
         process.wait()
+        if lock_fd is not None:
+            os.ftruncate(lock_fd, 0)
 
 
 def snapshot(source, destination):
@@ -162,11 +195,17 @@ def capture(args):
     out = Path(args.out)
     meta = load(out)["meta"]
     cwd = Path(args.cwd or meta["repo"]).resolve()
-    with capture_lock(cwd, args.timeout):
-        capture_in_checkout(args, out, meta, cwd)
+    # The command's results are lost if they cannot be written, so find that out before running it.
+    with locked(out):
+        try:
+            tempfile.TemporaryFile(dir=out / "evidence").close()
+        except OSError as exc:
+            raise RecordError(f"{out}: cannot write evidence ({exc})", code=2) from exc
+    with capture_lock(cwd, args.timeout) as lock_fd:
+        capture_in_checkout(args, out, meta, cwd, lock_fd)
 
 
-def capture_in_checkout(args, out, meta, cwd):
+def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
@@ -206,6 +245,8 @@ def capture_in_checkout(args, out, meta, cwd):
             directories.append(directory)
     before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
     started, wall, monotonic = utc_now(), time.time(), time.monotonic()
+    if lock_fd is not None:
+        wall = min(wall, filesystem_now(lock_fd))
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         log_path = scratch / "output.log"
@@ -213,8 +254,10 @@ def capture_in_checkout(args, out, meta, cwd):
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         with log_path.open("wb") as log:
-            exit_code, timed_out = execute(args.command, cwd, log, args.timeout)
+            exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
         ended = time.time()
+        if lock_fd is not None:
+            ended = max(ended, filesystem_now(lock_fd))
         duration = round(time.monotonic() - monotonic, 2)
         checkout_problem, dirty_after = None, None
         try:
@@ -233,8 +276,11 @@ def capture_in_checkout(args, out, meta, cwd):
                 state = file_state(junit)
                 if state is None:
                     raise RecordError(f"{junit} was not created by this run (missing or not a regular file)")
-                if state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
-                    raise RecordError(f"{junit} was not written by this run (unchanged or stale)")
+                if state == before_junit:
+                    raise RecordError(f"{junit} was not written by this run (unchanged)")
+                if not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    raise RecordError(f"{junit} was written at {state[3] / 1e9:.1f}, outside this run "
+                                      f"({wall:.1f}-{ended:.1f})")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
             except (RecordError, OSError) as exc:
@@ -297,7 +343,8 @@ def capture_in_checkout(args, out, meta, cwd):
                 record["runs"].append(run)
                 save(out, record)
     summary = run.get("junit")
-    unusable = run_problem(run, {}) if args.label == "head" else None
+    # A dirty head run is already left out of every check, so it cannot block a level.
+    unusable = run_problem(run, {}) if args.label == "head" and not run.get("dirty") else None
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
@@ -328,6 +375,9 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=1800)
     args = parser.parse_args(options)
     args.command = command
+    # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's
+    # process group is killed and nothing is half-registered.
+    previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         capture(args)
     except RecordError as exc:
@@ -336,7 +386,14 @@ def main(argv=None):
     except OSError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return 2
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     return 0
+
+
+def interrupted(signum, frame):
+    raise SystemExit(128 + signum)
 
 
 if __name__ == "__main__":

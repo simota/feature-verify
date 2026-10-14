@@ -55,10 +55,11 @@ Mark the check `"proof": true`. `contract_check.py` then requires a failing
 case of that test in a base run at `meta.base` or in a mutant run; without it
 the level is `weak` and the criterion cannot be `Verified`.
 
-Not every check needs proof: one proven test per criterion and level is
-enough. The gate does not demand one — a level whose checks carry no `proof`
-can still be `ok` — so marking the key test of each criterion `proof` is this
-phase's job, and a criterion left without one is named in `limitations`.
+Not every check needs proof: one proven test per criterion is enough. A level
+whose checks carry no `proof` can still be `ok`, but `contract_check.py`
+refuses a `Verified` criterion with no `proof` check that is not named in
+`limitations` or `decisions` — with why no test could be falsified (`AC-004:
+no base run — the test predates the feature, and no mutation keeps the API`).
 
 Visual and video levels are falsified by the review itself — the expected
 state is written before the image is opened.
