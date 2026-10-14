@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import shlex
 import shutil
@@ -170,7 +171,9 @@ def locked(out, write=True):
 GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
                  "-c", "diff.external=", "-c", "color.ui=false",
                  # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
-                 "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false")
+                 "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
+                 # ...and stay relative to the top of the repository whatever directory git runs in.
+                 "-c", "diff.relative=false")
 
 
 def git(repo, *args, stdin=None, ok_codes=(0,)):
@@ -763,7 +766,10 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
              "testdata", "cypress", "playwright"}
 TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
-                       r"|.*(?:Test|Tests|Spec|IT)\.[^.]+|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
+                       # CartTest.py, CartSpec.scala; CartIT.java and APIIT.java are JVM integration
+                       # tests (AUDIT.py is not).
+                       r"|.*(?:Test|Tests|Spec)\.[^.]+|.*IT\.(?:java|kt|kts|scala|groovy)"
+                       r"|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
                        r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
                        r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
@@ -791,19 +797,45 @@ def command_words(command):
             yield from (word.strip("'\"") for word in arg.split())
 
 
-def mutates_test(file, classname, paths, command=()):
+def runner_paths(paths, command, cwd_in_repo=None):
+    """The PATHS a run's COMMAND names itself (`python suite.py`, --config=suite.py,
+    RUNNER=tools/suite.py, sh -c 'python suite.py'). Which other files it reads (an inherited
+    $RUNNER, a script calling another) cannot be told from it; run_capture.py also confines a
+    mutation to the files the pinned change modified. CWD_IN_REPO, the run's directory relative
+    to the top of its repository, resolves a path that climbs out of it (../suite.py)."""
+    words = list(command_words(command))
+    values = [part for word in words for part in (word, word.partition("=")[2])]
+    # A shell that changes directory first (sh -c 'cd pkg/sub && python ../suite.py') climbs from
+    # somewhere the record does not know.
+    moves = any(word in ("cd", "pushd") for word in words)
+    named, exact = set(), set()
+    for value in values:
+        if not value or value.startswith("-"):
+            continue
+        norm = posixpath.normpath(value)
+        if norm == ".." or norm.startswith("../"):
+            if cwd_in_repo is None or moves:
+                # Where the climb starts is not known (a record from before the run's directory
+                # was kept, or a shell cd): compare what follows it by its tail, which is looser
+                # and so can only refuse more.
+                named.add(re.sub(r"^(?:\.\./)+", "", norm))
+            else:
+                exact.add(posixpath.normpath(posixpath.join(cwd_in_repo, norm)))
+        elif norm != ".":
+            named.add(norm)
+    named -= {".", ".."}
+    # Paths are relative to the repository; a command may name its script relative to its cwd, to
+    # a directory a shell `cd`s into, or absolutely (python /repo/suite.py), so a shared tail of
+    # whole components is a match.
+    return sorted(path for path in paths if path in exact
+                  or any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for arg in named))
+
+
+def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     """True when a mutation diff changes test code, the file the case is defined in, or a file the
-    run's COMMAND names (`python suite.py`): a test broken by editing a test or its runner shows
-    nothing about the feature."""
-    if any(is_test_path(path) for path in paths):
-        return True
-    # A runner file may also be the value of an option or assignment (--config=suite.py,
-    # RUNNER=tools/suite.py), or a word of a shell string (sh -c 'python suite.py').
-    values = [part for word in command_words(command) for part in (word, word.partition("=")[2])]
-    named = {value.removeprefix("./") for value in values if value and not value.startswith("-")}
-    # Paths are relative to the repository; a command may name its script relative to its cwd or
-    # absolutely (python /repo/suite.py), so a shared tail of whole components is a match.
-    if any(path == arg or path.endswith("/" + arg) or arg.endswith("/" + path) for path in paths for arg in named):
+    run's COMMAND names: a test broken by editing a test or its runner shows nothing about the
+    feature."""
+    if any(is_test_path(path) for path in paths) or runner_paths(paths, command, cwd_in_repo):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -814,19 +846,26 @@ def mutates_test(file, classname, paths, command=()):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
-def _check_status(check, record, runs, invalid, mutated=None):
-    """Return (status, note) for one unit/e2e check."""
+def _check_status(check, record, runs, invalid, mutated=None, shown=None):
+    """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
+    usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
     run = runs.get(check["run"])
     if run is None:
         return "missing", f"cites unknown run {check['run']}"
+    # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
+    # a bad head run never reads as a missing falsification.
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        return "weak", f"{run['id']} is not a clean run at the pinned head"
-    if run.get("level") != check["level"]:
-        return "weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}"
-    if run["id"] in invalid:
-        return "weak", invalid[run["id"]]
+        problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
+    elif run.get("level") != check["level"]:
+        problem = ("weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}")
+    elif run["id"] in invalid:
+        problem = ("weak", invalid[run["id"]])
+    else:
+        problem = None
     case = find_case(run, check["test"])
+    if case is None and problem:
+        return problem
     if case is None:
         found = [c for c in run["junit"]["cases"] if case_matches(check["test"], c)] if "junit" in run else []
         if found:
@@ -834,10 +873,6 @@ def _check_status(check, record, runs, invalid, mutated=None):
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
             return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
         return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
-    if case["status"] in HEAD_FAILING:
-        return "failed", f"{check['test']} {case['status']} in {run['id']}"
-    if case["status"] != "passed":
-        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
@@ -865,6 +900,32 @@ def _check_status(check, record, runs, invalid, mutated=None):
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
         projects |= {case["suite"]}
 
+    if check.get("proof"):
+        # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
+        counter = [r for r in runs.values()
+                   if r.get("level") == check["level"] and r["id"] not in invalid
+                   and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
+                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
+                       and "base" in meta))]
+        failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
+                   if len(cases) == 1 and cases[0]["status"] in FAILING]
+        tampered = [r["id"] for r, _ in failing
+                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                                                                   case.get("classname", ""),
+                                                                   (mutated or {}).get(r["id"], ()),
+                                                                   r.get("command", ()), r.get("cwd_in_repo"))]
+        red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
+               for r, failed in failing if r["id"] not in tampered]
+        if shown is not None:
+            shown["falsified"] = bool(red)
+
+    if problem:
+        return problem
+    if case["status"] in HEAD_FAILING:
+        return "failed", f"{check['test']} {case['status']} in {run['id']}"
+    if case["status"] != "passed":
+        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
+
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]
     found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
@@ -886,23 +947,8 @@ def _check_status(check, record, runs, invalid, mutated=None):
     if check["level"] == "e2e" and len(statuses) < MIN_E2E_REPEATS:
         return "weak", f"{check['test']} passed in {len(statuses)} e2e run(s); {MIN_E2E_REPEATS} are required"
     if check.get("proof"):
-        # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
-        counter = [r for r in runs.values()
-                   if r.get("level") == check["level"] and r["id"] not in invalid
-                   and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
-                   or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
-                       and "base" in meta))]
-        failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
-                   if len(cases) == 1 and cases[0]["status"] in FAILING]
-        tampered = [r["id"] for r, _ in failing
-                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
-                                                                   case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()),
-                                                                   r.get("command", ()))]
-        red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
-               for r, failed in failing if r["id"] not in tampered]
         if not red:
-            why = (f"; mutant {', '.join(tampered)} changed test code, a runner's configuration or a submodule commit"
+            why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, the runner its command names, a runner's configuration or a submodule commit"
                    if tampered else " (no failing base/mutant run)")
             return "weak", f"{check['test']} was never shown to fail without the feature{why}"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
@@ -985,7 +1031,9 @@ def evaluate_all(out, record):
     mutated = mutated_files(out, record, invalid)
     result = {}
     for c in record.get("criteria", []):
-        checks = [_check_status(ch, record, runs, invalid, mutated) for ch in c.get("checks", [])]
+        shown = [{} for _ in c.get("checks", [])]
+        checks = [_check_status(ch, record, runs, invalid, mutated, info)
+                  for ch, info in zip(c.get("checks", []), shown)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
         levels = {}
@@ -1014,5 +1062,6 @@ def evaluate_all(out, record):
         else:
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
-                           "checks": checks, "observations": observations}
+                           "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
+                           "observations": observations}
     return result, broken, invalid

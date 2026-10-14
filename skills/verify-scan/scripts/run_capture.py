@@ -17,9 +17,10 @@ uses on purpose, such as the e2e overlay config (reference/e2e.md): one file,
 named like a runner config (`*.config.ts`, `*.config.json`, ...), not a test
 file, and named by the command itself (`--config PATH`). It is recorded with its
 hash in the run's `overlay` and copied into the evidence (`overlay_artifact`).
-Why a run is dirty is recorded in `dirty_reason`. A `mutant` run needs a change
-to tracked files; the diff is kept as the run's `mutation` artifact, so a
-reader sees what was broken.
+Why a run is dirty is recorded in `dirty_reason`. A `mutant` run needs a pinned
+base and a change to tracked files only, all of them non-test files the pinned
+change modified (`git diff --name-only BASE HEAD`); the diff is kept as the run's
+`mutation` artifact, so a reader sees what was broken.
 
 Freshness: the JUnit file and every collected file must have been written
 after the command started and differ from their pre-run filesystem snapshot.
@@ -40,8 +41,15 @@ new tests against `meta.base` (a worktree with the tests overlaid) and are
 expected to fail; `mutant` runs execute them against a deliberately broken
 feature. See reference/falsification.md.
 
+`--junit` is required, and a relative PATH is resolved against DIR: a run whose
+results cannot be read counts for nothing. A `base` or `mutant` run is refused
+in the requester's checkout (`meta.repo`) or a worktree inside it; use a
+worktree outside it.
+
 The test command's own exit code is recorded, not returned. Exit codes: 0
-recorded, 1 refused (reason on stderr), 2 unreadable record or input.
+recorded and usable, 1 refused before running (reason on stderr), 2 unreadable
+record or input, 3 recorded but it cannot count (why is printed: a dirty or
+unreadable head run, a base or mutant run in which no case failed).
 """
 import argparse
 import contextlib
@@ -61,13 +69,13 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, register_artifact, registering, save, sha256_file,
+    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
-TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
+OVERLAY_TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
 
 
 def file_state(path):
@@ -199,6 +207,8 @@ def execute(command, cwd, log, timeout, lock_fd=None):
         process.wait()
         if lock_fd is not None:
             os.ftruncate(lock_fd, 0)
+        # Recording the group may have failed before the mask was restored; it is stopped now.
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
 
 
 def mutation_outside_feature(cwd, meta, mutation):
@@ -208,11 +218,11 @@ def mutation_outside_feature(cwd, meta, mutation):
     another), but the feature's own files are known. Without a pinned base, or for a change that
     only adds tests, no file is known to be the feature, so a mutant run proves nothing."""
     if "base" not in meta:
-        return "no feature files: no base is pinned (use record.py init --base, or a base run)"
+        return "no feature files: no base is pinned (run record.py init --base <the commit before the feature> in a new output directory)"
     feature = {name for name in feature_files(cwd, meta["base"], meta["head"]) if not is_test_path(name)}
     if not feature:
-        return ("no feature files: the pinned change modifies only tests; name the criterion in limitations "
-                "with why no test could be falsified")
+        return ("no feature files: every file the pinned change modifies is test code or test "
+                "infrastructure; name the criterion in limitations with why no test could be falsified")
     for path in sorted(diff_paths(mutation)):
         if path == OPAQUE_SUBMODULE_CHANGE:
             return "a submodule's commit"
@@ -268,6 +278,9 @@ def capture(args):
         raise RecordError("--timeout must be a finite number greater than zero")
     if not args.command:
         raise RecordError("no command given; put it after `--`")
+    if not args.junit:
+        raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
+                          "head run without them keeps its level from ok in this output directory")
     out = Path(args.out)
     meta = load(out)["meta"]
     cwd = Path(args.cwd or meta["repo"]).resolve()
@@ -278,7 +291,7 @@ def capture(args):
         except OSError as exc:
             raise RecordError(f"{out}: cannot write evidence ({exc})", code=2) from exc
     with capture_lock(cwd, args.timeout) as lock_fd:
-        capture_in_checkout(args, out, meta, cwd, lock_fd)
+        return capture_in_checkout(args, out, meta, cwd, lock_fd)
 
 
 def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
@@ -287,7 +300,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
     for path, given in zip(overlay, args.overlay):
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
-        if not OVERLAY_NAME.fullmatch(path.name) or TEST_NAME.search(path.name):
+        if not OVERLAY_NAME.fullmatch(path.name) or OVERLAY_TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
                               "not a test or source file")
         # The command must load the overlay, so the exemption covers what the run actually reads:
@@ -302,7 +315,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.label != "base" and commit != meta["head"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}")
     if args.label == "base" and "base" not in meta:
-        raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
+        raise RecordError("no base is pinned; run record.py init --base <the commit before the feature> in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
     # A submodule's changes are spelled out file by file, so a test edited inside one is seen.
@@ -310,6 +323,16 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
+    requester = Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve()
+    own = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    cwd_in_repo = Path(os.path.relpath(cwd.resolve(), own)).as_posix()
+    # A worktree inside the requester's checkout is an untracked directory there: later head runs
+    # in it would be dirty.
+    if args.label != "head" and (own == requester or requester in own.parents):
+        where = "is" if own == requester else "is inside"
+        raise RecordError(f"{cwd} {where} the requester's checkout; make the worktree outside it "
+                          f"(git worktree add --detach <scratch>/{args.label} "
+                          f"{(meta['head'] if args.label == 'mutant' else meta.get('base', ''))[:12]}) and pass --cwd")
     if args.label == "mutant":
         # The mutation is the whole change: a new conftest.py or runner beside it is not in the diff
         # the report keeps, and could make the test fail by itself.
@@ -317,6 +340,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if besides:
             raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
         outside = mutation_outside_feature(cwd, meta, mutation)
+        runners = runner_paths(diff_paths(mutation), args.command, cwd_in_repo)
+        if runners and not outside:
+            outside = f"it changes {runners[0]}, which the command runs"
         if outside:
             raise RecordError(f"a mutant run cannot prove anything here: {outside}. Break only the feature's own "
                               "code, a file the change itself modified (git diff --name-only <base> <head>), "
@@ -394,7 +420,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             with registering(out, record):
                 run_id = next_id("RUN", record["runs"])
                 run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
-                       "cwd": str(cwd), "commit": commit, "dirty": dirty, "exit_code": exit_code,
+                       "cwd": str(cwd), "cwd_in_repo": cwd_in_repo, "commit": commit, "dirty": dirty,
+                       "exit_code": exit_code,
                        "timed_out": timed_out, "started": started, "duration_s": duration}
                 if dirty:
                     run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"
@@ -405,7 +432,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                                                                 commit=commit, origin=str(overlay[0]))["id"]
                 if mutation:
                     run["mutation"] = register_artifact(out, record, scratch / "mutation.diff", "other",
-                                                        run=run_id, commit=commit)["id"]
+                                                        run=run_id, commit=commit, origin="mutation.diff")["id"]
                 if checkout_problem:
                     run["checkout_problem"] = checkout_problem
                 run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
@@ -445,6 +472,17 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         # Every clean head run of a level counts against that level's checks (record-schema.md).
         print(f"UNUSABLE ({unusable}): no {args.level} check can be ok in this output directory; fix the "
               "cause and start over in a new one (record-schema.md, Resolving violations)")
+        return 3
+    if args.label == "head" and run.get("dirty"):
+        return 3
+    problem = run_problem(run, {}) if args.label != "head" else None
+    if args.label != "head" and not problem and not run["junit"]["failures"] + run["junit"]["errors"]:
+        problem = "every case passed"
+    if problem:
+        print(f"NO COUNTEREXAMPLE ({problem}): this {args.label} run cannot show a test failing; fix the "
+              "cause and capture it again")
+        return 3
+    return 0
 
 
 def main(argv=None):
@@ -466,7 +504,7 @@ def main(argv=None):
     # process group is killed and nothing is half-registered.
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        capture(args)
+        code = capture(args)
     except RecordError as exc:
         print(f"{'unreadable' if exc.code == 2 else 'refused'}: {exc}", file=sys.stderr)
         return exc.code
@@ -476,7 +514,7 @@ def main(argv=None):
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
-    return 0
+    return code
 
 
 def interrupted(signum, frame):

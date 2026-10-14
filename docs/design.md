@@ -27,7 +27,8 @@
 2. **PLAN** 各基準に既存テストを対応づけ、偽陽性テスト（常に真、対象をモック、
    自己参照オラクル、skip）を除外。足りない分はギャップとして残す
 3. **RUN** unit を 1 回、e2e を 2 回、`run_capture.py` 経由で実行
-4. **FALSIFY** base のワークツリーに新テストを重ねて実行（または意図的に壊した mutant）。
+4. **FALSIFY** base のワークツリーに新テストを重ねて実行（または head のワークツリーで機能の
+   非テストファイルだけを意図的に壊した mutant。どちらも base の固定が必要）。
    該当テストが赤になって初めて `proof` が成立
 5. **OBSERVE** スクショは画像として開いてレビュー。動画は `keyframes.py` で静止画化して
    からレビュー。`expected` は画像を開く前に書く
@@ -69,7 +70,7 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 | 画像を見てから期待値を書く | `expected` は PLAN で先にマージし、観察はそれを一字一句繰り返す（`record.py` が強制） |
 | テスト追加後の未コミット実行 | テスト変更はコミットしてから新しい出力ディレクトリで `init` し直す |
 | 証拠をリポジトリ内に置く | `record.py init` が作業ツリー内の出力ディレクトリを拒否（テストが証拠に触れられず、実行も dirty にならない） |
-| base に head を指定して反証を装う | `init` が `--base` と `head` の同一コミットを拒否（その場合は mutant 実行を使う） |
+| base に head を指定して反証を装う | `init` が `--base` と `head` の同一コミットを拒否（機能の直前のコミット、たとえば対象ブランチとのマージベースを指定する） |
 | 失敗した証拠を後から外す | 記録済みの `statement`・`source` は変更不可、`levels` は増やすのみ、失敗を示す check・観察は削除・編集不可（`record.py` が拒否） |
 | 無変更の mutant で反証を装う | 追跡ファイルに変更のない checkout での mutant 実行を拒否し、差分を証拠として保存。dirty でない mutant は反証に数えない |
 | ローカル設定で未コミットの変更を隠す | `.git/info/exclude`・`core.excludesFile`・置換オブジェクト・fsmonitor・`GIT_*` 環境変数を使わず、assume-unchanged・skip-worktree は種類・実行ビット・内容で比較 |

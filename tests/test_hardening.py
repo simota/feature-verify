@@ -13,6 +13,10 @@ from unittest import mock
 
 import test_pipeline as fixtures
 
+# A suite that fails its one case, as a mutant run is meant to.
+FAILING_SUITE = ("from pathlib import Path; Path('out').mkdir(exist_ok=True); Path('out/junit.xml').write_text("
+                 "\"<testsuite><testcase classname='t' name='t'><failure/></testcase></testsuite>\"); raise SystemExit(1)")
+
 import artifact_capture
 import contract_check
 import keyframes
@@ -400,7 +404,9 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("AC-001 is Partial; name it", text)
         for entry in ("AC-002, AC-001 (Partial): the empty-cart message was not reviewed",
                       "- AC-001 (Partial): not reviewed", "`AC-001` partial", "**AC-001**: partial",
-                      "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認"):
+                      "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認",
+                      "1. AC-001 (Partial): not reviewed", "2) AC-001: partial", "+ AC-001: partial",
+                      "・AC-001: 未確認"):
             with self.subTest(entry=entry):
                 self.data["decisions"] = [entry]
                 vrecord.save(self.out, self.data)
@@ -444,6 +450,30 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("1/2 passed, 1 failing, 0 skipped", page)
         self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
                       '<td><code>chromium::cart.spec.ts::total</code></td>', page)
+
+    def test_a_proof_check_is_called_falsified_only_once_it_is(self):
+        self.criterion(self.add_run(), proof=True)
+
+        def page():
+            vrecord.save(self.out, self.data)
+            self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+            return (self.out / "dashboard.html").read_text()
+        self.assertIn("· falsification required", page())
+        self.assertNotIn("· falsified<", page())
+        self.add_run(label="base", failed=True)
+        self.assertIn("· falsified<", page())
+        self.add_run(failed=True)                     # an unstable head run: still falsified
+        self.assertNotEqual(self.result()["checks"][0][0], "ok")
+        self.assertIn("· falsified<", page())
+        self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][-1]["id"]   # cite the failing run
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        self.assertIn("· falsified<", page())
+        # A cited run that cannot count for another reason (its log is gone) keeps the label too.
+        self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][0]["id"]
+        log = next(a for a in self.data["artifacts"] if a["id"] == self.data["runs"][0]["log"])
+        (self.out / log["path"]).unlink()
+        self.assertEqual(self.result()["checks"][0][0], "weak")
+        self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
@@ -699,12 +729,14 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["backend/pyproject.toml"], True),
                  ("", "cart", ["Makefile"], True),
                  ("", "cart", ["src/packages.json"], False),
-                 ("", "cart", [vrecord.OPAQUE_SUBMODULE_CHANGE], True)]
+                 ("", "cart", [vrecord.OPAQUE_SUBMODULE_CHANGE], True),
+                 ("", "cart", ["src/AUDIT.py"], False),                    # not an integration test
+                 ("", "cart", ["src/AuditIT.py"], False),
+                 ("", "cart", ["src/main/java/CartIT.java"], True),
+                 ("", "cart", ["src/main/java/APIIT.java"], True)]
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
-        renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
-        self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "/work/repo/suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["runner", "--config=suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", "python suite.py --fast"]))
@@ -716,6 +748,22 @@ class EvidenceGate(unittest.TestCase):
         for shell in ("python suite.py; echo done", "python suite.py|tee log", "python suite.py&&true", "(python suite.py)"):
             self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["sh", "-c", shell]), shell)
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["runner", "--retries=0"]))
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["python", "../suite.py"]), ["pkg/suite.py"])
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "python ../../pkg/./suite.py"]),
+                         ["pkg/suite.py"])
+        self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "tools/../suite.py"]), ["suite.py"])
+        self.assertEqual(vrecord.runner_paths(["src/cart.py"], ["make", "-C", "..", "test"]), [])
+        # With the run's directory known, a climb resolves exactly: tools/sub's ../runner.py is
+        # tools/runner.py, not src/runner.py.
+        self.assertEqual(vrecord.runner_paths(["src/runner.py", "tools/runner.py"], ["python", "../runner.py"],
+                                              "tools/sub"), ["tools/runner.py"])
+        self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "../suite.py"], "."), [])
+        self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "cd pkg/sub && python ../suite.py"], "."),
+                         ["pkg/suite.py"])
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/runner.py"], ["python", "../runner.py"], "tools/sub"))
+        renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
+        self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
                   '--- "a/src/caf\\303\\251.py"\n+++ "b/src/caf\\303\\251.py"\n')
         self.assertEqual(vrecord.diff_paths(quoted), {"src/café.py"})
@@ -827,9 +875,18 @@ class CaptureAndMerge(unittest.TestCase):
     setUp = fixtures.Pipeline.setUp
     merge = fixtures.Pipeline.merge
     run_suite = fixtures.Pipeline.run_suite
+    head_worktree = fixtures.Pipeline.head_worktree
+    base_worktree = fixtures.Pipeline.base_worktree
 
     def saved(self):
         return json.loads((self.out / vrecord.RECORD).read_text())
+
+    def requester(self):
+        """A clone at the same commits: the requester's own checkout, which a mutant run must leave alone."""
+        clone = self.tmp / "requester"
+        if not clone.exists():
+            subprocess.run(["git", "clone", "-q", str(self.repo), str(clone)], check=True, capture_output=True)
+        return clone
 
     def capture_command(self, script, *extra):
         return fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
@@ -839,14 +896,14 @@ class CaptureAndMerge(unittest.TestCase):
         target = self.repo / "out/junit.xml"
         target.parent.mkdir()
         target.write_text("<testsuite><testcase name='old'/></testsuite>")
-        self.assertEqual(self.capture_command("pass")[0], 0)
+        self.assertEqual(self.capture_command("pass")[0], 3)   # recorded; it cannot count
         self.assertNotIn("junit", self.saved()["runs"][-1])
 
     def test_recent_unchanged_media_is_not_recollected(self):
         target = self.repo / "out/media/old.png"
         target.parent.mkdir(parents=True)
         target.write_bytes(fixtures.PNG)
-        self.assertEqual(self.capture_command("pass", "--collect", "out/media")[0], 0)
+        self.assertEqual(self.capture_command("pass", "--collect", "out/media")[0], 3)   # recorded; it cannot count
         self.assertEqual(self.saved()["runs"][-1]["artifacts"], [])
 
     def test_symlinked_junit_is_recorded_as_unusable_not_a_crash(self):
@@ -855,12 +912,12 @@ class CaptureAndMerge(unittest.TestCase):
         target = self.repo / "out/junit.xml"
         target.parent.mkdir()
         target.symlink_to(source)
-        self.assertEqual(self.capture_command("pass")[0], 0)
+        self.assertEqual(self.capture_command("pass")[0], 3)   # recorded; it cannot count
         self.assertNotIn("junit", self.saved()["runs"][-1])
 
     def test_checkout_modified_by_command_is_not_a_clean_head_run(self):
         code, text = self.capture_command("from pathlib import Path; Path('status.txt').write_text('changed')")
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 3, text)   # recorded; it cannot count
         run = self.saved()["runs"][-1]
         self.assertTrue(run["dirty"] or run.get("checkout_problem"))
 
@@ -924,7 +981,7 @@ class CaptureAndMerge(unittest.TestCase):
             "from pathlib import Path; Path('out').mkdir(exist_ok=True); "
             "Path('out/media').symlink_to(%r, target_is_directory=True)" % str(self.scratch),
             "--collect", "out/media")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 3, output)   # recorded; it cannot count
         run = self.saved()["runs"][-1]
         self.assertTrue(run["capture_problems"])
         self.assertTrue(run["log"])
@@ -939,14 +996,20 @@ class CaptureAndMerge(unittest.TestCase):
                                  "--kind", "screenshot", "--max-age", age, str(source))[0], 1)
         future = time.time() + 600
         os.utime(source, (future, future))
-        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out),
-                         "--kind", "screenshot", str(source))[0], 1)
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(source))
+        self.assertEqual(code, 1)
+        self.assertIn("in the future", text)
+        past = time.time() - 7200
+        os.utime(source, (past, past))
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(source))
+        self.assertEqual(code, 1)
+        self.assertIn("ago, more than --max-age 3600", text)
         self.assertEqual(self.saved()["artifacts"], [])
 
 
     def test_non_utf8_change_by_the_command_is_recorded(self):
         code, text = self.capture_command("from pathlib import Path; Path('status.txt').write_bytes(b'\\xff\\xfe')")
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 3, text)   # recorded; it cannot count
         run = self.saved()["runs"][-1]
         self.assertTrue(run["dirty"] or run.get("checkout_problem"))
 
@@ -962,8 +1025,51 @@ class CaptureAndMerge(unittest.TestCase):
         shot.write_bytes(fixtures.PNG)
         code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))
         self.assertEqual(code, 0, text)
+        self.assertIn("shot.png is an untracked file in the checkout; delete it now", text)
+        shot.unlink()
+        # Hidden only by a local exclude, it still makes later runs dirty: the warning stands.
+        exclude = self.repo / ".git/info/exclude"
+        exclude.write_text(exclude.read_text() + "local.png\n")
+        local = self.repo / "local.png"
+        local.write_bytes(fixtures.PNG + b"local")
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(local))
+        self.assertEqual(code, 0, text)
+        self.assertIn("local.png is an untracked file in the checkout; delete it now", text)
+        local.unlink()
+        (self.repo / "out").mkdir()
+        ignored = self.repo / "out/shot.png"                   # out/ is ignored: nothing to warn about
+        ignored.write_bytes(fixtures.PNG + b"2")
+        code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(ignored))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("warning", text)
         (self.repo / "other.txt").write_text("uncommitted")
-        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(shot))[0], 1)
+        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", str(ignored))[0], 1)
+
+    def test_a_capture_in_an_ignored_submodule_path_or_over_a_tracked_file(self):
+        module = self.scratch / "module"
+        module.mkdir()
+        fixtures.git(module, "init", "-q")
+        (module / ".gitignore").write_text("shots/\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "ignore shots")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/shot.png").write_bytes(fixtures.PNG + b"old")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor and a committed picture")
+        out = self.tmp / "advice"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
+        (self.repo / "vendor/shots").mkdir()
+        inside = self.repo / "vendor/shots/shot.png"           # ignored by the submodule that owns it
+        inside.write_bytes(fixtures.PNG + b"sub")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(inside))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("warning", text)
+        tracked = self.repo / "docs/shot.png"                  # a browser overwrote a committed file
+        tracked.write_bytes(fixtures.PNG + b"new")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(tracked))
+        self.assertEqual(code, 1, text)                        # refused, never "delete it"
+        self.assertIn("tracked change: M docs/shot.png", text)
 
     def test_init_refuses_base_equal_to_head_and_output_inside_the_repo(self):
         for out, base in ((self.tmp / "fresh", "HEAD"), (self.repo / "out" / "report", "HEAD~1")):
@@ -978,7 +1084,7 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f",
                                         "--repo", str(self.repo), "--head", "HEAD")[0], 0)
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--junit", "out/junit.xml", "--", sys.executable, "-c", "pass")
         self.assertEqual(code, 1)
         self.assertIn("no base is pinned", text)
 
@@ -1080,12 +1186,42 @@ class CaptureAndMerge(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(self.scratch / "other-index")}):
             self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_a_run_needs_junit_and_a_mutant_its_own_worktree(self):
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                    "--", sys.executable, "suite.py")
+        self.assertEqual(code, 1, text)
+        self.assertIn("--junit PATH is required", text)
+        (self.repo / "status.txt").write_text("fail\n")
+        code, text = self.run_suite("unit", "mutant")
+        self.assertEqual(code, 1, text)
+        self.assertIn("is the requester's checkout", text)
+        (self.repo / "status.txt").write_text("pass\n")
+        (self.repo / ".gitignore").write_text("out/\nscratch/\n")       # even where git would not see it
+        nested = self.repo / "scratch/mutant"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(nested), "HEAD")
+        (nested / "status.txt").write_text("fail\n")
+        code, text = self.run_suite("unit", "mutant", cwd=nested)
+        self.assertEqual(code, 1, text)
+        self.assertIn("is inside the requester's checkout", text)
+        self.assertEqual(self.saved()["runs"], [])
+
+    def test_a_base_run_without_readable_results_says_it_proves_nothing(self):
+        tree = self.base_worktree()
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 3, text)
+        self.assertIn("NO COUNTEREXAMPLE", text)
+        code, text = self.run_suite("unit", "base", status="pass", cwd=tree)
+        self.assertEqual(code, 3, text)
+        self.assertIn("NO COUNTEREXAMPLE (every case passed)", text)
+
     def test_unchanged_checkout_cannot_record_a_mutant_run(self):
-        code, text = self.run_suite("unit", "mutant", status="fail")
+        tree = self.head_worktree()
+        code, text = self.run_suite("unit", "mutant", status="fail", cwd=tree)
         self.assertEqual(code, 1, text)
         self.assertIn("mutant run needs the feature broken", text)
-        (self.repo / "status.txt").write_text("fail\n")
-        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        (tree / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
         self.assertTrue(self.saved()["runs"][-1]["dirty"])
 
     def test_unregistrable_media_name_keeps_the_run(self):
@@ -1157,7 +1293,7 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("does not name this overlay", text)
         code, text = self.run_suite("unit", "head", extra=("--overlay", "a.verify.config.json"),
                                     command=("--config=a.verify.config.json",))
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 3, text)   # recorded; it cannot count
         run = self.saved()["runs"][-1]
         self.assertTrue(run["dirty"])                            # b.verify.config.json is not exempt
         self.assertIn("b.verify.config.json", run["dirty_reason"])
@@ -1276,9 +1412,10 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertNotIn("UNUSABLE", text)
 
     def test_coloured_local_diff_config_does_not_reach_the_mutation_diff(self):
-        fixtures.git(self.repo, "config", "color.diff", "always")
-        (self.repo / "status.txt").write_text("fail\n")
-        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        tree = self.head_worktree()
+        fixtures.git(tree, "config", "color.diff", "always")
+        (tree / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
         run = self.saved()["runs"][-1]
         diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
         self.assertNotIn("\x1b[", (self.out / diff["path"]).read_text())
@@ -1303,7 +1440,7 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("  ART-003 screenshot ", text)
         (self.repo / "out/junit.xml").unlink()
         code, text = self.capture_command("pass")                 # writes no JUnit
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 3, text)   # recorded; it cannot count
         self.assertIn("was not created by this run", self.saved()["runs"][-1]["junit_problem"])
         self.assertIn("UNUSABLE (", text)
         self.assertIn("no unit check can be ok in this output directory", text)
@@ -1365,7 +1502,8 @@ class CaptureAndMerge(unittest.TestCase):
         marker = self.scratch / "survivor"
         script = f"import time, pathlib; time.sleep(3); pathlib.Path({str(marker)!r}).touch()"
         capture = subprocess.Popen([sys.executable, str(fixtures.SCRIPTS / "run_capture.py"), str(self.out),
-                                    "--level", "unit", "--label", "head", "--", sys.executable, "-c", script],
+                                    "--level", "unit", "--label", "head", "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", script],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1)
         capture.terminate()
@@ -1409,7 +1547,7 @@ class CaptureAndMerge(unittest.TestCase):
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")
         code, text = self.run_suite("unit", "head")
-        self.assertEqual(code, 0, text)
+        self.assertEqual(code, 3, text)   # recorded; it cannot count
         self.assertIn("DIRTY (untracked file notes.txt): this head run does not count", text)
 
     def test_many_committed_images_do_not_grow_the_git_command_line(self):
@@ -1445,14 +1583,15 @@ class CaptureAndMerge(unittest.TestCase):
                 self.assertFalse(self.saved()["runs"][-1]["dirty"])
 
     def test_mutant_run_keeps_its_tracked_diff_and_refuses_untracked_only_changes(self):
-        (self.repo / "junk.txt").write_text("untracked")
-        code, text = self.run_suite("unit", "mutant", status="fail")
+        tree = self.head_worktree()
+        (tree / "junk.txt").write_text("untracked")
+        code, text = self.run_suite("unit", "mutant", status="fail", cwd=tree)
         self.assertEqual(code, 1, text)
         self.assertIn("no tracked change", text)
-        (self.repo / "junk.txt").unlink()
-        (self.repo / "status.txt").write_text("fail\n")
-        fixtures.git(self.repo, "config", "diff.noprefix", "true")      # the diff's paths stay readable
-        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        (tree / "junk.txt").unlink()
+        (tree / "status.txt").write_text("fail\n")
+        fixtures.git(tree, "config", "diff.noprefix", "true")      # the diff's paths stay readable
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
         run = self.saved()["runs"][-1]
         diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
         self.assertIn("+fail", (self.out / diff["path"]).read_text())
@@ -1470,17 +1609,19 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
         fixtures.git(self.repo, "commit", "-q", "-m", "vendor")
         out = self.tmp / "submodule-out"
-        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.requester()),
                        "--head", "HEAD", "--base", "HEAD~1")         # the change adds the submodule
         (self.repo / "vendor/tests/test_lib.py").write_text("assert False\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--cwd", str(self.repo), "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", FAILING_SUITE)
         self.assertEqual(code, 1, text)
         self.assertIn("vendor/tests/test_lib.py (test code)", text)
         fixtures.git(self.repo / "vendor", "checkout", "--", "tests")
         (self.repo / "vendor/lib.py").write_text("ok = False\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--cwd", str(self.repo), "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", FAILING_SUITE)
         self.assertEqual(code, 0, text)
         saved = json.loads((out / vrecord.RECORD).read_text())
         diff = next(a for a in saved["artifacts"] if a["id"] == saved["runs"][-1]["mutation"])
@@ -1501,17 +1642,19 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo / "vendor", "-c", "protocol.file.allow=always", "pull", "-q", "origin", "HEAD")
         fixtures.git(self.repo, "commit", "-q", "-am", "vendor v2")             # the feature: lib.py inside
         out = self.tmp / "moved-submodule"
-        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.requester()),
                        "--head", "HEAD", "--base", "HEAD~1")
         (self.repo / "vendor/harness.py").write_text("ok = False\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--cwd", str(self.repo), "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", FAILING_SUITE)
         self.assertEqual(code, 1, text)
         self.assertIn("vendor/harness.py (not part of the feature)", text)
         fixtures.git(self.repo / "vendor", "checkout", "--", "harness.py")
         (self.repo / "vendor/lib.py").write_text("x = 0\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--cwd", str(self.repo), "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", FAILING_SUITE)
         self.assertEqual(code, 0, text)
 
     def test_files_changed_inside_nested_submodules_are_the_feature(self):
@@ -1559,23 +1702,54 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("vendor/lib.py", run_capture.feature_files(self.repo, base, head))
 
     def test_a_mutation_must_stay_inside_the_feature(self):
+        tree = self.head_worktree()
         # The pinned change modified status.txt only; suite.py is the test runner the command names.
-        (self.repo / "suite.py").write_text((self.repo / "suite.py").read_text() + "\nraise SystemExit(1)\n")
-        code, text = self.run_suite("unit", "mutant")
+        (tree / "suite.py").write_text((tree / "suite.py").read_text() + "\nraise SystemExit(1)\n")
+        code, text = self.run_suite("unit", "mutant", cwd=tree)
         self.assertEqual(code, 1, text)
         self.assertIn("suite.py (not part of the feature)", text)
-        fixtures.git(self.repo, "checkout", "--", "suite.py")
-        (self.repo / "status.txt").write_text("fail\n")
-        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        fixtures.git(tree, "checkout", "--", "suite.py")
+        (tree / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
 
     def test_a_mutant_run_changes_nothing_but_tracked_feature_code(self):
-        (self.repo / "status.txt").write_text("fail\n")
-        (self.repo / "conftest.py").write_text("raise SystemExit(1)\n")   # untracked, beside the mutation
-        code, text = self.run_suite("unit", "mutant")
+        tree = self.head_worktree()
+        (tree / "status.txt").write_text("fail\n")
+        (tree / "conftest.py").write_text("raise SystemExit(1)\n")   # untracked, beside the mutation
+        code, text = self.run_suite("unit", "mutant", cwd=tree)
         self.assertEqual(code, 1, text)
         self.assertIn("untracked file conftest.py", text)
-        (self.repo / "conftest.py").unlink()
-        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        (tree / "conftest.py").unlink()
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)
+
+    def test_a_mutation_of_the_runner_the_command_names_is_refused(self):
+        # The feature changed suite.py too, so it is a feature file; the command still runs it.
+        (self.repo / "suite.py").write_text(fixtures.SUITE + "# feature\n")
+        fixtures.git(self.repo, "commit", "-q", "-am", "feature touches the runner")
+        out = self.tmp / "runner"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        tree = self.head_worktree()
+        (tree / "suite.py").write_text(fixtures.SUITE + "raise SystemExit(1)\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--",
+                                    sys.executable, "suite.py", fixtures.PNG.hex())
+        self.assertEqual(code, 1, text)
+        self.assertIn("it changes suite.py, which the command runs", text)
+
+    def test_a_mutation_is_read_from_the_top_of_the_repository(self):
+        # diff.relative would leave a mutation outside the run's directory out of its diff.
+        fixtures.git(self.repo, "config", "diff.relative", "true")
+        tree = self.head_worktree()
+        (tree / "status.txt").write_text("fail\n")
+        (tree / "sub").mkdir()
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "mutant",
+                                    "--cwd", str(tree / "sub"), "--junit", "out/junit.xml", "--",
+                                    sys.executable, "-c", FAILING_SUITE)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved()["runs"][-1]["cwd_in_repo"], "sub")
+        mutation = next(a for a in self.saved()["artifacts"] if a["id"] == self.saved()["runs"][-1]["mutation"])
+        self.assertIn("status.txt", (self.out / mutation["path"]).read_text())
 
     def test_a_copy_through_a_path_dependent_filter_is_refused(self):
         # A clean filter given the path (%f) stores the same bytes differently at each path.
@@ -1594,11 +1768,13 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
         self.assertEqual(code, 1, text)
         self.assertIn("same bytes are committed", text)
+        fixtures.git(self.repo, "config", "filter.custom.process", "./tools/filter-daemon")
         fixtures.git(self.repo, "config", "filter.lfsish.process", "git-lfs filter-process")
         fixtures.git(self.repo, "config", "filter.plain.clean", "cat")
         drivers = artifact_capture.path_dependent_filters(self.repo)   # plus any the machine configures
-        self.assertLessEqual({"pathy", "lfsish"}, drivers)
+        self.assertLessEqual({"pathy", "custom"}, drivers)
         self.assertNotIn("plain", drivers)
+        self.assertNotIn("lfsish", drivers)                            # LFS stores content, not paths
 
     def test_a_change_that_only_adds_tests_cannot_be_proven_by_a_mutant(self):
         (self.repo / "tests").mkdir()
@@ -1606,14 +1782,15 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "add", "tests")
         fixtures.git(self.repo, "commit", "-q", "-m", "tests only")
         out = self.tmp / "tests-only"
-        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.requester()),
                        "--head", "HEAD", "--base", "HEAD~1")
         (self.repo / "status.txt").write_text("fail\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
-                                    "--", sys.executable, "-c", "pass")
+                                    "--cwd", str(self.repo), "--junit", "out/junit.xml",
+                                    "--", sys.executable, "-c", FAILING_SUITE)
         # No file is known to be the feature, so which ones the tests read cannot be bounded.
         self.assertEqual(code, 1, text)
-        self.assertIn("modifies only tests", text)
+        self.assertIn("is test code or test infrastructure", text)
 
     def test_a_submodule_moved_to_another_commit_is_no_mutation_of_the_feature(self):
         diff = ("diff --git a/vendor b/vendor\nindex 1111111..2222222 160000\n--- a/vendor\n+++ b/vendor\n"

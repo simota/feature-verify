@@ -65,7 +65,7 @@ def init(args):
         "feature": args.feature,
         "repo": str(repo),
         "head": git_commit(repo, args.head),
-        "lang": args.lang,
+        "lang": args.lang or "ja",
         "assessor": args.assessor or "",
         "created": utc_now(),
     }
@@ -73,7 +73,7 @@ def init(args):
         meta["base"] = git_commit(repo, args.base)
         if meta["base"] == meta["head"]:
             raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
-                              "(omit --base and use a mutant run instead)")
+                              "(pass the commit before the feature, such as the merge base with the target branch)")
     out.mkdir(parents=True, exist_ok=True)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}
@@ -84,6 +84,8 @@ def init(args):
         save(out, record)
     print(f"created {out / 'verification.json'} head={meta['head'][:12]}"
           + (f" base={meta['base'][:12]}" if "base" in meta else ""))
+    if not args.lang:
+        print("note: no --lang given; the report will be in Japanese (pass --lang en for English)", file=sys.stderr)
 
 
 def check_expected_first(c, prior, earlier):
@@ -126,8 +128,19 @@ def check_scope_kept(c, prior, failed):
 def merge(args):
     out = Path(args.out)
     with locked(out):
-        merge_locked(out, args.fragments)
+        record = merge_locked(out, args.fragments)
     print(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}")
+    # A typo in a cited ID is merged (a later capture may still record it) but said at once,
+    # not first at the gate.
+    runs = {run["id"] for run in record["runs"]}
+    arts = {art["id"] for art in record["artifacts"]}
+    for c in record["criteria"]:
+        for check in c.get("checks", []):
+            if check["run"] not in runs:
+                print(f"warning: {c['id']} cites {check['run']}, which is not a recorded run", file=sys.stderr)
+        for obs in c.get("observations", []):
+            if obs["artifact"] not in arts:
+                print(f"warning: {c['id']} cites {obs['artifact']}, which is not a recorded artifact", file=sys.stderr)
 
 
 def merge_locked(out, fragments):
@@ -179,6 +192,7 @@ def merge_locked(out, fragments):
                     record[section].append(item)
     record["criteria"].sort(key=lambda c: c["id"])
     save(out, record)
+    return record
 
 
 def main(argv=None):
@@ -190,7 +204,7 @@ def main(argv=None):
     p.add_argument("--repo", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--base")
-    p.add_argument("--lang", choices=("ja", "en"), default="ja")
+    p.add_argument("--lang", choices=("ja", "en"))
     p.add_argument("--assessor")
     p.set_defaults(func=init)
     p = sub.add_parser("merge")

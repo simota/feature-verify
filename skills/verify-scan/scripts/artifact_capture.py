@@ -77,15 +77,33 @@ def representative_media_paths(repo):
 
 def path_dependent_filters(repo):
     """Filter drivers that are given the file's path: a clean command using %f, or a long-running
-    `process` filter, which receives a pathname with every request."""
+    `process` filter, which receives a pathname with every request. Git LFS's own process filter
+    stores a pointer to the content alone, so it is checked once per attribute set like a plain
+    filter: a repository with thousands of LFS media files would otherwise run it per file."""
     config = git(repo, "config", "-z", "--get-regexp", r"^filter\..*\.(clean|process)$", ok_codes=(0, 1))
     drivers = set()
     for entry in config.split("\0"):
         key, _, command = entry.partition("\n")
         driver, _, kind = key[len("filter."):].rpartition(".")
-        if kind == "process" or "%f" in command:
+        if (kind == "process" and command.split()[:2] != ["git-lfs", "filter-process"]) or "%f" in command:
             drivers.add(driver)
     return drivers
+
+
+def leftover_advice(repo, top, path, others):
+    """What to do with a capture PATH saved inside the checkout: excused for this capture only, it
+    makes every later run dirty unless the repository's own .gitignore ignores it. Judged as a
+    later run is (dirty_reason: a submodule's own ignores count, local excludes do not); best
+    effort, as the capture is already recorded. A tracked file the capture overwrote never gets
+    here: the checkout was refused as dirty."""
+    if top.resolve() not in path.resolve().parents:
+        return None
+    try:
+        if dirty_reason(repo, others) is None:
+            return None
+    except RecordError:
+        return None
+    return f"{path.resolve()} is an untracked file in the checkout; delete it now, or every later run there is dirty"
 
 
 def main(argv=None):
@@ -139,14 +157,21 @@ def main(argv=None):
                     raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
                                       "in the repository is not a capture of the running feature")
                 age = time.time() - path.stat().st_mtime
-                if age > args.max_age or age < -1:
-                    raise RecordError(f"{path}: stale or future-dated; capture it again")
+                if age < -1:
+                    raise RecordError(f"{path}: modified {-age:.0f}s in the future; check the clock and capture it again")
+                if age > args.max_age:
+                    raise RecordError(f"{path}: modified {age:.0f}s ago, more than --max-age {args.max_age:g}; "
+                                      "capture it again")
             with registering(args.out, record):
                 entries = [register_artifact(args.out, record, path, args.kind, commit=commit,
                                              manual=True, note=args.note) for path in paths]
                 save(args.out, record)
             for entry in entries:
                 print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
+            for path in paths:
+                advice = leftover_advice(repo, Path(top), path, [p for p in paths if p != path])
+                if advice:
+                    print(f"warning: {advice}", file=sys.stderr)
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

@@ -64,9 +64,9 @@ def violations_locked(out, allow, render):
     # quoted later in an entry, as in issue text, does not tell a reader that criterion has a gap.
     leading = set()
     for entry in record.get("limitations", []) + record.get("decisions", []):
-        # A list bullet or emphasis may come first; IDs may be joined as lists or ranges (AC-001〜AC-003
+        # A list bullet (-, *, •, +, ・, 1. or 1)) or emphasis may come first; IDs may be joined as lists or ranges (AC-001〜AC-003
         # names its two ends).
-        head = re.match(r"\s*(?:[-*•]\s+)?((?:[\[`*(]*AC-[0-9]+(?![0-9])[\]`*)]*[\s,、・/&〜~–-]*(?:and\s+)?)+)",
+        head = re.match(r"\s*(?:(?:[-*•+・]|[0-9]+[.)])\s*)?((?:[\[`*(]*AC-[0-9]+(?![0-9])[\]`*)]*[\s,、・/&〜~–-]*(?:and\s+)?)+)",
                         entry)
         leading.update(re.findall(r"AC-[0-9]+", head.group(1)) if head else ())
 

@@ -18,9 +18,13 @@ that returns it. This phase runs the head tests where the feature is absent.
 3. Copy only the new or changed test files from head into the worktree; for an
    e2e run, also copy the overlay config and name it with `--overlay` and
    `--config` as at head
-4. Run the same command with `--label base --cwd <scratch>/base`
+4. Run the same command with `--label base --cwd <scratch>/base`; a relative
+   `--junit` path is resolved against `--cwd`
 5. The cited test case must **fail or error** there. A pass means the test does
-   not depend on the feature; a missing case means it did not run
+   not depend on the feature; a missing case means it did not run.
+   `run_capture.py` exits 3 with `NO COUNTEREXAMPLE` when no case failed for
+   the right kind of reason (all passed, no readable results, the run was
+   killed): fix the cause and capture again
 6. `git worktree remove --force <scratch>/base` when done, so the requester's
    repository keeps no worktree
 
@@ -37,21 +41,26 @@ assertion works — enough for a happy path, not for an unhappy path (an error,
 a rejection, a limit): for those, add a mutant run that keeps the API and
 breaks the check.
 
-## Mutant run (no usable base, or a refactor)
+## Mutant run (the base cannot run the new tests, or the test passes there)
 
-Break the feature on purpose in a worktree at `meta.head`, with dependencies
-installed as for a base run (`run_capture.py`
-refuses a mutant run at any other commit, and on a checkout with no change to
+Break the feature on purpose in its own worktree at `meta.head`
+(`git worktree add --detach <scratch>/mutant <meta.head>`), with dependencies
+installed as for a base run (`run_capture.py` refuses a base or mutant run in
+the requester's checkout (`meta.repo`) or a worktree inside it, a mutant run at
+any other commit, and on a checkout with no change to
 tracked files: a failure there is a head failure, not proof; the diff is kept
 as the run's `mutation` artifact): invert the condition, return the
 old value, remove the call — in the feature's code, never in the test.
 A mutant run needs a pinned base whose change modifies at least one non-test
 file, and may break only those files (`git diff --name-only <base> <head>`):
 `run_capture.py` refuses any other mutation, and one of test code, a test helper,
-the runner's configuration or a submodule's commit. Which files a test command
+a file the command names (`python suite.py`), the runner's configuration or a
+submodule's commit. Which files a test command
 reads cannot be told from the command, but the feature's own files are known.
-Without a pinned base, or for a change that only adds tests, no mutant can prove
-anything: use a base run, or name the criterion in `limitations` with why. The
+Without a pinned base, start over in a new output directory with
+`record.py init --base <the commit before the feature>`. For a change that only
+adds tests no mutant can prove anything: name the criterion in `limitations`
+with why. The
 mutation is the checkout's only change: an untracked file beside it (a new
 `conftest.py`) is refused too. Files the repository ignores (dependencies, build output)
 are read by every run alike and are not checked; a workspace prepared to
