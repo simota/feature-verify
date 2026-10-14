@@ -565,6 +565,22 @@ class CaptureAndMerge(unittest.TestCase):
                 fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "suite.py")
         self.assertFalse(vrecord.git_dirty(self.repo))
 
+    def test_deleted_hidden_index_file_is_dirty_outside_a_sparse_checkout(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag=flag):
+                fixtures.git(self.repo, "update-index", flag, "suite.py")
+                (self.repo / "suite.py").rename(self.scratch / "suite.py")
+                self.assertIn("is missing", vrecord.dirty_reason(self.repo))
+                (self.scratch / "suite.py").rename(self.repo / "suite.py")
+                fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "suite.py")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/guide.txt").write_text("guide\n")
+        fixtures.git(self.repo, "add", "docs")
+        fixtures.git(self.repo, "commit", "-q", "-m", "docs")
+        fixtures.git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/")
+        self.assertFalse((self.repo / "docs/guide.txt").exists())
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
     def test_ignore_stat_and_workstation_files_are_not_dirt(self):
         fixtures.git(self.repo, "config", "core.ignoreStat", "true")
         fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py", "status.txt", ".gitignore")

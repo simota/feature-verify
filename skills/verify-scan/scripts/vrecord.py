@@ -189,7 +189,8 @@ def dirty_reason(repo, allow=()):
     Local settings cannot hide a change: .git/info/exclude and core.excludesFile are not
     consulted, a non-empty .git/info/attributes counts (it can install a clean filter), and
     an index entry marked assume-unchanged or skip-worktree is compared by content, since
-    git status and git diff would not look at it."""
+    git status and git diff would not look at it; such an entry missing from the work tree
+    counts too, unless it is skip-worktree in a sparse checkout."""
     changed = git(repo, "status", "--porcelain", "--untracked-files=no")
     if changed:
         return f"tracked change: {changed.splitlines()[0].strip()}"
@@ -199,9 +200,16 @@ def dirty_reason(repo, allow=()):
     if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
                                     for line in attributes.read_text(errors="replace").splitlines()):
         return f"{attributes} sets attributes outside the repository"
-    hidden = [entry.partition(" ")[2] for entry in git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/")
-              .split("\0") if entry and (entry[0].islower() or entry[0] == "S")]
-    present = [name for name in hidden if os.path.lexists(top / name)]
+    entries = [(entry[0], entry.partition(" ")[2]) for entry in
+               git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/").split("\0") if entry]
+    hidden = [(tag, name) for tag, name in entries if tag.islower() or tag == "S"]
+    sparse = git(repo, "config", "--bool", "--default", "false", "core.sparseCheckout") == "true"
+    for tag, name in hidden:
+        # A deleted file is a change git status no longer reports; only a sparse checkout leaves
+        # skip-worktree files out of the work tree on purpose.
+        if not os.path.lexists(top / name) and (tag != "S" or not sparse):
+            return f"{name} is marked assume-unchanged or skip-worktree and is missing"
+    present = [name for _, name in hidden if os.path.lexists(top / name)]
     if present:
         staged = {}
         for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", *[f":/{n}" for n in present]).split("\0"):
