@@ -222,5 +222,40 @@ class Dashboard(unittest.TestCase):
         self.assertIn("(via ART-004)", page)
 
 
+    def test_contact_sheet_is_an_overview_not_evidence_and_matches_the_cited_extraction(self):
+        video = self.scratch / "clip.webm"
+        video.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
+        record = json.loads((self.out / vrecord.RECORD).read_text())
+        frame = self.scratch / "frame-001.png"
+        frame.write_bytes(fixtures.PNG)
+        head = record["meta"]["head"]
+        for at in (0.0, 1.0):                                # first extraction: ART-002, ART-003
+            vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001", commit=head,
+                                      at_s=at)
+        vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001", commit=head,
+                                  sheet=True, frames=["ART-002", "ART-003"])          # ART-004
+        vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001", commit=head,
+                                  at_s=5.0)                                           # ART-005
+        vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001", commit=head,
+                                  sheet=True, frames=["ART-005"])                     # ART-006, newest
+        vrecord.save(self.out, record)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "toast", "levels": ["unit", "video"],
+                                  "expected": {"video": "toast appears"}}]})
+
+        def observe(artifact):
+            self.merge({"criteria": [{"id": "AC-001", "observations": [
+                {"artifact": artifact, "level": "video", "expected": "toast appears", "observed": "toast appears",
+                 "matches": True}]}]})
+            return vrecord.evaluate(self.out, json.loads((self.out / vrecord.RECORD).read_text()))[0]["AC-001"]
+
+        self.assertEqual(observe("ART-004")["levels"]["video"][0], "weak")
+        self.assertEqual(observe("ART-003")["levels"]["video"][0], "ok")
+        page, _ = self.page()
+        sheet = page.split("<details><summary>Contact sheet", 1)[1].split("</details>", 1)[0]
+        self.assertIn("ART-004", sheet)
+        self.assertNotIn("ART-006", sheet)
+
+
 if __name__ == "__main__":
     unittest.main()

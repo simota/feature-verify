@@ -279,9 +279,12 @@ def filmstrip(video, arts, broken, cited, t):
             f'<div class="{"cited" if f["id"] in cited else ""}">{media(f, t, video, compact=True)}'
             + (f'<span class="tag">{esc(t["cited_tag"])}</span>' if f["id"] in cited else "") + "</div>"
             for f in frames) + "</div>")
-    for sheet in sheets[-1:]:
-        parts.append(f'<details{" open" if sheet["id"] in cited else ""}><summary>{esc(t["sheet"])} '
-                     f'{esc(sheet["id"])}</summary>{media(sheet, t)}</details>')
+    # Each extraction has its own sheet: show the one tiling the cited frames, else the displayed ones.
+    shown = {f["id"] for f in frames}
+    matching = ([s for s in sheets if cited & set(s.get("frames", []))]
+                or [s for s in sheets if shown & set(s.get("frames", []))] or sheets)
+    for sheet in matching[-1:]:
+        parts.append(f'<details><summary>{esc(t["sheet"])} {esc(sheet["id"])}</summary>{media(sheet, t)}</details>')
     return "".join(parts)
 
 

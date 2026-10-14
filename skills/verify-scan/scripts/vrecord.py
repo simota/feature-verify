@@ -521,6 +521,9 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         source = arts.get(art.get("derived_from", ""))
         if art["kind"] != "keyframe" or not source or source["kind"] != "video":
             return "weak", f"{art['id']} is not a keyframe extracted from a captured video"
+        if art.get("sheet"):
+            # A downscaled overview; the review cites the single frames before, during and after.
+            return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
         if source["id"] in broken:
             return "weak", broken[source["id"]]
     origin = source if obs["level"] == "video" else art

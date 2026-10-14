@@ -36,7 +36,7 @@ interval position used when ffmpeg reported none) and `width`/`height`. A
 contact sheet of all frames in order (`sheet: true`) is registered too: open it
 first to see the whole sequence in one image read, then open the single frames
 that show the state before, the transition and the state after, and cite each
-in its own observation, naming its time in `observed`. Without ffmpeg, the
+in its own observation (a sheet cited as evidence is `weak`), naming its time in `observed`. Without ffmpeg, the
 `video` level stays unverified and the limitation names the command.
 
 ## Review protocol
