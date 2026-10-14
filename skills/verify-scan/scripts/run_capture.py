@@ -231,7 +231,8 @@ def feature_files(cwd, base, head, prefix=""):
         # :old-mode new-mode old-id new-id status NUL path NUL
         fields = git(cwd, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none",
                      base, head, "--").split("\0")
-        entries = [(info.split()[1], info.split()[2], info.split()[3], name)
+        # A submodule that replaced a file or directory (old mode not 160000) is new: no old commit.
+        entries = [(info.split()[1], info.split()[2] if info.split()[0] == ":160000" else None, info.split()[3], name)
                    for info, name in zip(fields[0::2], fields[1::2]) if info.startswith(":")]
     else:
         # mode type id TAB path NUL

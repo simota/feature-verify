@@ -851,12 +851,12 @@ def _check_status(check, record, runs, invalid, mutated=None):
         return case_identity(c, other.get("cwd"))[1:] == cited[1:]
 
     def may_be_this_test(other):
-        # A failure is never hidden by a guess about projects: only a project a run names
-        # explicitly (Playwright's repeated case) tells a case apart from the cited one.
-        # The cited case's project: its own, or its suite when the citation or a run names it one.
+        # A failure is never hidden by a guess about projects: only a known project (a run's
+        # repeated case, a suite a citation or a counting run names) tells a case apart from the
+        # cited one, read the same way for both.
         own = case_identity(case, run.get("cwd"), projects)[0]
-        return [c for c in other["junit"]["cases"]
-                if any_project(other, c) and (not c.get("project") or not own or c["project"] == own)]
+        return [c for c in other["junit"]["cases"] if any_project(other, c)
+                and (not own or case_identity(c, other.get("cwd"), projects)[0] in ("", own))]
 
     projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
                 else frozenset())

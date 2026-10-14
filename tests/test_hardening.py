@@ -613,6 +613,8 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", xml=xml(["chromium"]))
         self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["firefox"]))
         self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.add_run(level="e2e", failed=True, xml=xml(["firefox"], ["firefox"]))     # a known project's run
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
         self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["chromium"]))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
@@ -1538,6 +1540,23 @@ class CaptureAndMerge(unittest.TestCase):
         head = vrecord.git(self.repo, "rev-parse", "HEAD")
         self.assertEqual(run_capture.feature_files(self.repo, base, head), {"outer/nested/src.py"})
         self.assertIn("outer/nested/other.py", run_capture.feature_files(self.repo, None, head))
+
+    def test_a_submodule_that_replaces_a_file_is_new(self):
+        module = self.scratch / "lib"
+        module.mkdir()
+        fixtures.git(module, "init", "-q")
+        (module / "lib.py").write_text("x = 1\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "v1")
+        (self.repo / "vendor").write_text("placeholder\n")                  # a file, then a submodule there
+        fixtures.git(self.repo, "add", "vendor")
+        fixtures.git(self.repo, "commit", "-q", "-m", "placeholder")
+        base = vrecord.git(self.repo, "rev-parse", "HEAD")
+        fixtures.git(self.repo, "rm", "-q", "vendor")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor as a submodule")
+        head = vrecord.git(self.repo, "rev-parse", "HEAD")
+        self.assertIn("vendor/lib.py", run_capture.feature_files(self.repo, base, head))
 
     def test_a_mutation_must_stay_inside_the_feature(self):
         # The pinned change modified status.txt only; suite.py is the test runner the command names.
