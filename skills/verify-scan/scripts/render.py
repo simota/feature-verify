@@ -19,9 +19,10 @@ import hashlib
 import html
 from pathlib import Path
 import sys
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import LEVELS, RECORD, RecordError, evaluate, load  # noqa: E402
+from vrecord import LEVELS, RECORD, RecordError, atomic_write, evaluate, load, locked  # noqa: E402
 
 TEXT = {
     "ja": {"title": "機能検証レポート", "feature": "対象機能", "head": "検証コミット", "base": "比較ベース",
@@ -72,7 +73,8 @@ def chip(status):
 
 
 def media(art):
-    src = esc(art["path"])
+    from validation import artifact_path
+    src = esc(quote(artifact_path(art["path"]).as_posix(), safe="/"))
     caption = f'{esc(art["id"])} · {esc(art["kind"])} · sha256:{esc(art["sha256"][:12])}'
     if art["kind"] == "video":
         body = f'<video controls preload="metadata" src="{src}"></video>'
@@ -81,11 +83,16 @@ def media(art):
     return f"<figure>{body}<figcaption>{caption}</figcaption></figure>"
 
 
-def render(out, lang):
-    out = Path(out)
+def render(out, lang=None):
+    with locked(out):
+        render_locked(Path(out), lang)
+
+
+def render_locked(out, lang):
     record = load(out)
+    lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
-    evaluation, _ = evaluate(out, record)
+    evaluation, broken = evaluate(out, record)
     arts = {a["id"]: a for a in record["artifacts"]}
     meta = record["meta"]
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
@@ -95,6 +102,8 @@ def render(out, lang):
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
+             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+             'img-src \'self\' data:; media-src \'self\'; style-src \'unsafe-inline\'; base-uri \'none\'">',
              f'<meta name="verify-scan-source" content="sha256:{digest}">',
              f"<title>{esc(t['title'])}</title><style>{CSS}</style></head><body><main>",
              f"<h1>{esc(t['title'])}</h1>",
@@ -130,10 +139,12 @@ def render(out, lang):
             art = arts.get(obs["artifact"])
             parts.append(f'<p><strong>{esc(obs["artifact"])}</strong> ({esc(obs["level"])}) — '
                          f'{esc(t["expected"])}: {esc(obs["expected"])} / {esc(t["observed"])}: {esc(obs["observed"])}</p>')
-            if art:
-                if art.get("derived_from") in arts:
-                    figures.append(media(arts[art["derived_from"]]))
-                figures.append(media(art))
+            if art and art["id"] not in broken:
+                source = arts.get(art.get("derived_from"))
+                if source and source["kind"] == "video" and source["id"] not in broken:
+                    figures.append(media(source))
+                if art["kind"] in {"screenshot", "keyframe", "video"}:
+                    figures.append(media(art))
         if figures:
             parts.append('<div class="gallery">' + "".join(dict.fromkeys(figures)) + "</div>")
         parts.append("</section>")
@@ -146,7 +157,7 @@ def render(out, lang):
         results = (f'{j["passed"]}/{j["tests"]} passed, {j["failures"] + j["errors"]} failing, {j["skipped"]} skipped'
                    if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
-        log_cell = f'<a href="{esc(log["path"])}">{esc(log["id"])}</a>' if log else "—"
+        log_cell = f'<a href="{esc(quote(log["path"], safe="/"))}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
         parts.append(f'<tr><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td><td>{esc(run["label"])}</td>'
                      f'<td><code>{esc(run["commit"][:12])}</code>{" (dirty)" if run.get("dirty") else ""}</td>'
                      f'<td>{esc(run.get("exit_code"))}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
@@ -158,7 +169,7 @@ def render(out, lang):
                      + ("<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>" if items
                         else f'<p class="note">{esc(t["none"])}</p>'))
     parts.append("</main></body></html>\n")
-    (out / "dashboard.html").write_text("".join(parts), encoding="utf-8")
+    atomic_write(out / "dashboard.html", "".join(parts))
     print(f"rendered {out / 'dashboard.html'}")
 
 
@@ -168,7 +179,7 @@ def main(argv=None):
     parser.add_argument("--lang", choices=("ja", "en"))
     args = parser.parse_args(argv)
     try:
-        render(args.out, args.lang or load(args.out)["meta"].get("lang", "ja"))
+        render(args.out, args.lang)
     except RecordError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return exc.code

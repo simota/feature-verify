@@ -35,8 +35,33 @@ Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 | `failed` | A cited test failed or errored at head, failed in another head run (flaky), or an observation does not match |
 | `missing` | Nothing cited, an unknown run or artifact, or the test is not in the run's results |
 
-A level takes `failed` if any item failed, else `ok` if any item is ok. The
-computed verdict follows the table in `SKILL.md`.
+A level takes `failed` if any item failed. Otherwise **all cited items** must be
+`ok`; a missing or weak item prevents that level from being `ok`. The computed
+verdict follows the table in `SKILL.md`. This deliberately replaces the former
+"any passing item" rule, which could hide missing checks or observations.
+
+Every reader validates record shape, field types, enum values, unique IDs and
+JUnit counts. Duplicate JSON keys and non-finite numbers are refused. A check
+must identify one case uniquely, including across repetitions. Parsed results
+are compared with the hashed XML, and log/JUnit artifacts must belong to the
+run that cites them. Repeated and counterexample runs use the same integrity
+and completion checks as the directly cited run; counterexamples additionally
+match its level and case identity. Skipped or ambiguous results are not passes.
+
+Visual/video evidence from a run requires a valid clean head run; keyframes also
+require an intact, pinned source video. Manual captures are explicitly marked
+`manual`, not inferred solely from their commit field.
+
+`expected` text cannot be removed or replaced after the first merge. An
+observation must repeat text from an earlier merge call, even if several
+fragments are supplied together. Start a new output directory to correct a
+planned expectation rather than rewriting the evidence contract.
+
+Capture may add `checkout_problem`, `capture_problems`, and `overlay_sha256` to
+a run, and `origin` to an artifact. These preserve runtime checkout changes,
+media collection diagnostics, overlay hashes and original file locations.
+The record and dashboard use one shared lock and atomic writes. The internal
+`.verification.lock` is the only implicitly allowed hidden output.
 
 ## Resolving violations
 

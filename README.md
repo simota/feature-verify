@@ -51,7 +51,30 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `render.py` | `dashboard.html` from the record |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings |
 
-Python 3.9+ standard library and `git`. `ffmpeg` only for keyframes.
+Python 3.9+ standard library and `git` on POSIX systems (Linux/macOS).
+The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed only for
+keyframes; extraction has a bounded timeout (`keyframes.py --timeout`).
+
+## Evidence integrity and limits
+
+Every cited check and observation must satisfy its level; one passing item
+cannot hide another missing or weak item. Repeated and counterexample runs
+must finish normally, have intact run-owned logs and JUnit, and agree with the
+captured XML. Counterexamples must use the same level and test identity.
+Ambiguous test names are not evidence; prefer a unique qualified selector.
+
+Expectations are immutable after their first merge, not merely after an
+observation. Correcting an expectation requires a new output directory. This
+prevents clearing observations and retroactively rewriting what was expected.
+
+Hashes detect changed evidence relative to the record; they are not signatures
+or an independent attestation. A party that can edit both the record and the
+files can fabricate a self-consistent bundle. Use a trusted local or disposable
+environment. The recorder does not prove that an app served the pinned build,
+that a failure had the right cause, or that a human/agent actually reviewed an
+image. Those remain explicit review obligations. It also cannot detect changes
+that a test makes and restores between the before/after checkout checks.
+Detached processes or external services require separate lifecycle management.
 
 ## Development
 

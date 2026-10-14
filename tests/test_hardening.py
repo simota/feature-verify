@@ -1,0 +1,428 @@
+"""Adversarial regressions for the evidence gate, capture and record boundaries."""
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import test_pipeline as fixtures
+
+import artifact_capture
+import contract_check
+import keyframes
+import record
+import render
+import run_capture
+import vrecord
+
+
+class EvidenceGate(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+        self.data = {"schema_version": 1,
+                     "meta": {"head": "a" * 40, "base": "b" * 40, "repo": str(self.out),
+                              "feature": "gate", "lang": "en", "created": vrecord.utc_now()},
+                     "criteria": [], "runs": [], "artifacts": [],
+                     "limitations": [], "decisions": [], "next_steps": []}
+        (self.out / "evidence").mkdir()
+
+    def add_run(self, *, level="unit", label="head", failed=False, xml=None, **fields):
+        rid = vrecord.next_id("RUN", self.data["runs"])
+        commit = self.data["meta"]["base" if label == "base" else "head"]
+        run = {"id": rid, "level": level, "label": label, "commit": commit,
+               "dirty": False, "exit_code": int(failed), "timed_out": False,
+               "started": vrecord.utc_now(), "duration_s": 0.1,
+               "cwd": str(self.out), "command": ["fixture"], "artifacts": []}
+        log = self.out / "fixture.log"
+        log.write_text("fixture output\n")
+        source = self.out / "fixture.xml"
+        source.write_text(xml or ("<testsuite><testcase classname='cart' name='total'>"
+                                  + ("<failure/>" if failed else "")
+                                  + "</testcase></testsuite>"))
+        run["log"] = vrecord.register_artifact(self.out, self.data, log, "log", run=rid, commit=commit)["id"]
+        run["junit_artifact"] = vrecord.register_artifact(self.out, self.data, source, "junit",
+                                                        run=rid, commit=commit)["id"]
+        run["junit"] = run_capture.parse_junit(source)
+        run.update(fields)
+        self.data["runs"].append(run)
+        log.unlink()
+        source.unlink()
+        return run
+
+    def criterion(self, run, *, proof=False, **fields):
+        criterion = {"id": "AC-001", "statement": "total is correct", "levels": [run["level"]],
+                     "checks": [{"run": run["id"], "test": "cart::total", "level": run["level"],
+                                 "proof": proof}], "verdict": "Verified"}
+        criterion.update(fields)
+        self.data["criteria"] = [criterion]
+        return criterion
+
+    def result(self):
+        return vrecord.evaluate(self.out, self.data)[0]["AC-001"]
+
+    def assert_not_verified(self):
+        self.assertNotEqual(self.result()["computed"], "Verified")
+
+    def test_all_checks_are_required_not_just_one_pass(self):
+        run = self.add_run()
+        criterion = self.criterion(run)
+        criterion["checks"].append({"run": run["id"], "test": "missing", "level": "unit"})
+        self.assert_not_verified()
+
+    def test_ambiguous_short_test_name_is_not_a_pass(self):
+        run = self.add_run(xml="<testsuite><testcase classname='a' name='total'/>"
+                               "<testcase classname='b' name='total'/></testsuite>")
+        self.criterion(run)["checks"][0]["test"] = "total"
+        self.assert_not_verified()
+
+    def test_invalid_repetitions_never_count(self):
+        run = self.add_run(level="e2e")
+        repeated = self.add_run(level="e2e")
+        self.criterion(run)
+        for fields in ({"timed_out": True, "exit_code": None}, {"exit_code": 9}):
+            with self.subTest(fields=fields):
+                prior = copy.deepcopy(repeated)
+                repeated.update(fields)
+                self.assert_not_verified()
+                repeated.clear()
+                repeated.update(prior)
+
+    def test_tampered_repetition_never_counts(self):
+        run = self.add_run(level="e2e")
+        repeated = self.add_run(level="e2e")
+        self.criterion(run)
+        art = next(a for a in self.data["artifacts"] if a["id"] == repeated["junit_artifact"])
+        (self.out / art["path"]).write_text("tampered")
+        self.assert_not_verified()
+
+    def test_timed_out_counterexample_is_not_proof(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(label="base", failed=True, timed_out=True, exit_code=None)
+        self.assert_not_verified()
+
+    def test_counterexample_must_have_the_same_level(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(level="e2e", label="base", failed=True)
+        self.assert_not_verified()
+
+    def test_counterexample_needs_consistent_exit_status(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(label="base", failed=True, exit_code=0)
+        self.assert_not_verified()
+
+    def test_tampered_counterexample_is_not_proof(self):
+        self.criterion(self.add_run(), proof=True)
+        base = self.add_run(label="base", failed=True)
+        art = next(a for a in self.data["artifacts"] if a["id"] == base["log"])
+        (self.out / art["path"]).write_text("tampered")
+        self.assert_not_verified()
+
+    def test_missing_log_or_junit_reference_is_not_evidence(self):
+        run = self.add_run()
+        self.criterion(run)
+        for key in ("log", "junit_artifact"):
+            with self.subTest(key=key):
+                value = run.pop(key)
+                self.assert_not_verified()
+                run[key] = value
+
+    def test_cached_results_must_match_the_hashed_xml(self):
+        run = self.add_run(failed=True)
+        run["exit_code"] = 0
+        run["junit"]["cases"][0]["status"] = "passed"
+        run["junit"].update(passed=1, failures=0)
+        self.criterion(run)
+        self.assert_not_verified()
+
+    def test_artifact_from_a_dirty_run_is_not_visual_evidence(self):
+        run = self.add_run()
+        dirty_run = self.add_run(dirty=True)
+        criterion = self.criterion(run)
+        shot = self.out / "shot.png"
+        shot.write_bytes(fixtures.PNG)
+        art = vrecord.register_artifact(self.out, self.data, shot, "screenshot",
+                                        run=dirty_run["id"], commit=run["commit"])
+        criterion["levels"].append("visual")
+        criterion["expected"] = {"visual": "total"}
+        criterion["observations"] = [{"level": "visual", "artifact": art["id"],
+                                       "expected": "total", "observed": "total", "matches": True}]
+        self.assert_not_verified()
+
+    def test_unreadable_successful_repetition_is_not_ignored(self):
+        self.criterion(self.add_run(level="e2e"))
+        self.add_run(level="e2e")
+        unknown = self.add_run(level="e2e")
+        unknown.pop("junit")
+        unknown["junit_problem"] = "truncated XML"
+        self.assert_not_verified()
+
+    def test_unknown_verdict_is_rejected_on_load(self):
+        self.criterion(self.add_run())["verdict"] = "Perfect"
+        (self.out / vrecord.RECORD).write_text(json.dumps(self.data))
+        self.assertEqual(fixtures.quiet(contract_check.main, str(self.out), "--no-render")[0], 2)
+
+    def test_duplicate_ids_are_rejected_on_load(self):
+        run = self.add_run()
+        self.criterion(run)
+        self.data["runs"].append(copy.deepcopy(run))
+        (self.out / vrecord.RECORD).write_text(json.dumps(self.data))
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.load(self.out)
+
+    def test_non_object_json_is_a_controlled_input_error(self):
+        for value in (None, [], 1, "record"):
+            with self.subTest(value=value):
+                (self.out / vrecord.RECORD).write_text(json.dumps(value))
+                self.assertEqual(fixtures.quiet(contract_check.main, str(self.out))[0], 2)
+                self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        (self.out / vrecord.RECORD).write_text('{"schema_version":1,"schema_version":1}')
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.load(self.out)
+
+    def test_symlinked_artifact_destination_cannot_escape(self):
+        with tempfile.TemporaryDirectory() as outside:
+            (self.out / "evidence/screenshot").symlink_to(outside, target_is_directory=True)
+            src = self.out / "shot.png"
+            src.write_bytes(fixtures.PNG)
+            with self.assertRaises(vrecord.RecordError):
+                vrecord.register_artifact(self.out, self.data, src, "screenshot")
+            self.assertEqual(list(Path(outside).iterdir()), [])
+
+    def test_existing_artifact_destination_is_not_overwritten(self):
+        src = self.out / "shot.png"
+        src.write_bytes(fixtures.PNG)
+        target = self.out / "evidence/screenshot/ART-001-shot.png"
+        target.parent.mkdir()
+        target.write_bytes(b"keep")
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.register_artifact(self.out, self.data, src, "screenshot")
+        self.assertEqual(target.read_bytes(), b"keep")
+
+    def test_hidden_unexpected_output_is_reported(self):
+        self.criterion(self.add_run())
+        vrecord.save(self.out, self.data)
+        (self.out / ".unexpected").write_text("unexpected")
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("unexpected output .unexpected", text)
+
+    def test_dashboard_directory_is_not_a_rendered_report(self):
+        self.criterion(self.add_run())
+        vrecord.save(self.out, self.data)
+        (self.out / "dashboard.html").mkdir()
+        self.assertEqual(fixtures.quiet(contract_check.main, str(self.out))[0], 1)
+
+    def test_media_urls_encode_filename_reserved_characters(self):
+        page = render.media({"id": "ART-001", "kind": "screenshot", "sha256": "a" * 64,
+                             "path": "evidence/screenshot/ART-001-a#b?.png"})
+        self.assertIn("a%23b%3F.png", page)
+
+    def test_tampered_video_is_refused_before_ffmpeg(self):
+        source = self.out / "video.mp4"
+        source.write_bytes(b"original")
+        art = vrecord.register_artifact(self.out, self.data, source, "video",
+                                        commit=self.data["meta"]["head"], manual=True)
+        vrecord.save(self.out, self.data)
+        (self.out / art["path"]).write_bytes(b"changed")
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run") as execute:
+            code, text = fixtures.quiet(keyframes.main, str(self.out), art["id"])
+        self.assertEqual(code, 1, text)
+        execute.assert_not_called()
+
+    def test_invalid_keyframe_limits_are_refused(self):
+        source = self.out / "video.mp4"
+        source.write_bytes(b"video")
+        art = vrecord.register_artifact(self.out, self.data, source, "video",
+                                        commit=self.data["meta"]["head"], manual=True)
+        vrecord.save(self.out, self.data)
+        for flag, value in (("--every", "0"), ("--every", "nan"), ("--every", "inf"), ("--max", "0")):
+            with self.subTest(flag=flag, value=value), \
+                    mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                    mock.patch.object(keyframes.subprocess, "run") as execute:
+                code, text = fixtures.quiet(keyframes.main, str(self.out), art["id"], flag, value)
+                self.assertEqual(code, 1, text)
+                execute.assert_not_called()
+
+
+    def test_ambiguous_repeat_cannot_hide_a_failure(self):
+        self.criterion(self.add_run(level="e2e"))
+        self.add_run(level="e2e")
+        self.add_run(level="e2e", failed=True, xml="<testsuite>"
+                     "<testcase classname='cart' name='total'/>"
+                     "<testcase classname='cart' name='total'><failure/></testcase></testsuite>")
+        self.assert_not_verified()
+
+    def test_same_case_does_not_confuse_different_files(self):
+        first = {"name": "total", "classname": "", "file": "tests/a.py"}
+        second = {"name": "total", "classname": "", "file": "tests/b.py"}
+        self.assertFalse(vrecord.same_case(first, second))
+
+    def test_nonfinite_json_values_are_rejected(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                data = json.dumps(self.data)[:-1] + ', "extra": ' + constant + '}'
+                (self.out / vrecord.RECORD).write_text(data)
+                with self.assertRaises(vrecord.RecordError):
+                    vrecord.load(self.out)
+
+    def test_junit_namespaces_and_retry_failures(self):
+        source = self.out / "namespaced.xml"
+        source.write_text("<testsuite xmlns='urn:fixture'>"
+                          "<testcase name='pass'/><testcase name='retry'><flakyFailure/></testcase>"
+                          "<testcase name='skip'><skipped/></testcase></testsuite>")
+        results = run_capture.parse_junit(source)
+        self.assertEqual((results["tests"], results["passed"], results["failures"], results["skipped"]),
+                         (3, 1, 1, 1))
+
+    def test_invalid_junit_roots_or_unnamed_cases_are_rejected(self):
+        source = self.out / "invalid.xml"
+        for xml in ("<report><testcase name='pass'/></report>", "<testsuite><testcase/></testsuite>"):
+            with self.subTest(xml=xml):
+                source.write_text(xml)
+                with self.assertRaises(vrecord.RecordError):
+                    run_capture.parse_junit(source)
+
+    def test_timeout_terminates_nondetached_children(self):
+        marker = self.out / "late-child-output"
+        child = "import time; from pathlib import Path; time.sleep(0.8); Path(%r).touch()" % str(marker)
+        parent = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', %r]); time.sleep(10)" % child
+        with (self.out / "process.log").open("wb") as log:
+            status, timed_out = run_capture.execute([sys.executable, "-c", parent], self.out, log, 0.2)
+        self.assertIsNone(status)
+        self.assertTrue(timed_out)
+        time.sleep(1)
+        self.assertFalse(marker.exists(), "a descendant survived the capture timeout")
+
+
+class CaptureAndMerge(unittest.TestCase):
+    setUp = fixtures.Pipeline.setUp
+    merge = fixtures.Pipeline.merge
+    run_suite = fixtures.Pipeline.run_suite
+
+    def saved(self):
+        return json.loads((self.out / vrecord.RECORD).read_text())
+
+    def capture_command(self, script, *extra):
+        return fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                              "--junit", "out/junit.xml", *extra, "--", sys.executable, "-c", script)
+
+    def test_recent_unchanged_junit_is_not_reused(self):
+        target = self.repo / "out/junit.xml"
+        target.parent.mkdir()
+        target.write_text("<testsuite><testcase name='old'/></testsuite>")
+        self.assertEqual(self.capture_command("pass")[0], 0)
+        self.assertNotIn("junit", self.saved()["runs"][-1])
+
+    def test_recent_unchanged_media_is_not_recollected(self):
+        target = self.repo / "out/media/old.png"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(fixtures.PNG)
+        self.assertEqual(self.capture_command("pass", "--collect", "out/media")[0], 0)
+        self.assertEqual(self.saved()["runs"][-1]["artifacts"], [])
+
+    def test_symlinked_junit_is_recorded_as_unusable_not_a_crash(self):
+        source = self.scratch / "outside.xml"
+        source.write_text("<testsuite><testcase name='old'/></testsuite>")
+        target = self.repo / "out/junit.xml"
+        target.parent.mkdir()
+        target.symlink_to(source)
+        self.assertEqual(self.capture_command("pass")[0], 0)
+        self.assertNotIn("junit", self.saved()["runs"][-1])
+
+    def test_checkout_modified_by_command_is_not_a_clean_head_run(self):
+        code, text = self.capture_command("from pathlib import Path; Path('status.txt').write_text('changed')")
+        self.assertEqual(code, 0, text)
+        run = self.saved()["runs"][-1]
+        self.assertTrue(run["dirty"] or run.get("checkout_problem"))
+
+    def test_invalid_fragments_are_refused_without_changing_the_record(self):
+        fragments = [{"criteria": None}, {"criteria": [None]}, {"meta": []},
+                     {"limitations": "not a list"}, {"decisions": [False]},
+                     {"criteria": [{"id": "AC-001", "levels": "unit"}]},
+                     {"criteria": [{"id": "AC-001", "checks": [None]}]},
+                     {"criteria": [{"id": "AC-001", "checks": [
+                         {"run": "RUN-001", "test": "test", "level": "unit", "proof": "false"}]}]},
+                     {"meta": {"lang": "unsupported"}}]
+        original = (self.out / vrecord.RECORD).read_bytes()
+        for fragment in fragments:
+            with self.subTest(fragment=fragment):
+                code, text = self.merge(fragment)
+                self.assertEqual(code, 1, text)
+                self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+
+    def test_duplicate_criterion_ids_in_a_fragment_are_refused(self):
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001"}, {"id": "AC-001"}]})[0], 1)
+
+    def test_expected_cannot_be_removed_or_replaced(self):
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "before"}}]})[0], 0)
+        for expected in ({}, {"visual": "after"}):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "expected": expected}]})[0], 1)
+
+    def test_expected_change_cannot_accompany_an_old_observation(self):
+        self.merge({"criteria": [{"id": "AC-001", "levels": ["unit", "visual"],
+                                  "expected": {"visual": "before"}}]})
+        code, text = self.merge({"criteria": [{"id": "AC-001", "expected": {"visual": "after"},
+                                "observations": [{"artifact": "ART-001", "level": "visual",
+                                                  "expected": "before", "observed": "before", "matches": True}]}]})
+        self.assertEqual(code, 1, text)
+
+    def test_missing_output_directory_is_a_controlled_error(self):
+        missing = str(self.tmp / "missing")
+        for func, args in ((record.main, ["merge", missing, "fragment.json"]),
+                           (artifact_capture.main, [missing, "--kind", "screenshot", "shot.png"]),
+                           (keyframes.main, [missing, "ART-001"])):
+            with self.subTest(func=func.__module__):
+                self.assertEqual(fixtures.quiet(func, *args)[0], 2)
+
+    def test_init_creates_evidence_even_when_nothing_can_run(self):
+        self.assertTrue((self.out / "evidence").is_dir())
+
+    def test_nonfinite_timeout_is_refused_before_execution(self):
+        marker = self.repo / "out/executed"
+        for value in ("0", "-1", "nan", "inf"):
+            with self.subTest(value=value):
+                code, text = self.capture_command(
+                    "from pathlib import Path; Path('out').mkdir(exist_ok=True); "
+                    "Path('out/executed').touch()", "--timeout", value)
+                self.assertEqual(code, 1, text)
+                self.assertFalse(marker.exists())
+
+
+    def test_media_directory_replaced_by_command_keeps_run_diagnostics(self):
+        code, output = self.capture_command(
+            "from pathlib import Path; Path('out').mkdir(exist_ok=True); "
+            "Path('out/media').symlink_to(%r, target_is_directory=True)" % str(self.scratch),
+            "--collect", "out/media")
+        self.assertEqual(code, 0, output)
+        run = self.saved()["runs"][-1]
+        self.assertTrue(run["capture_problems"])
+        self.assertTrue(run["log"])
+        self.assertEqual(run["artifacts"], [])
+
+    def test_manual_capture_rejects_nonfinite_age_and_future_files(self):
+        source = self.scratch / "shot.png"
+        source.write_bytes(fixtures.PNG)
+        for age in ("0", "-1", "nan", "inf"):
+            with self.subTest(age=age):
+                self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out),
+                                 "--kind", "screenshot", "--max-age", age, str(source))[0], 1)
+        future = time.time() + 600
+        os.utime(source, (future, future))
+        self.assertEqual(fixtures.quiet(artifact_capture.main, str(self.out),
+                         "--kind", "screenshot", str(source))[0], 1)
+        self.assertEqual(self.saved()["artifacts"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

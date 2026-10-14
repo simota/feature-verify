@@ -27,21 +27,30 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import AUTOMATED_LEVELS, RANK, RECORD, RecordError, evaluate, load  # noqa: E402
+from vrecord import AUTOMATED_LEVELS, LOCK, RANK, RECORD, RecordError, evaluate, load, locked  # noqa: E402
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
 
 def violations(out, allow, render):
-    out = Path(out)
+    with locked(out):
+        yield from violations_locked(Path(out), allow, render)
+
+
+def violations_locked(out, allow, render):
     record = load(out)
     expected = {RECORD, "evidence", "dashboard.html"} | set(allow)
     optional = set(allow) | (set() if render else {"dashboard.html"})
-    present = {p.name for p in out.iterdir() if not p.name.startswith(".")}
+    present = {p.name for p in out.iterdir() if p.name != LOCK}
     for name in sorted(present - expected):
         yield f"unexpected output {name}; the output set is fixed (use --allow NAME if it was asked for)"
     for name in sorted(expected - present - optional):
         yield f"missing output {name}"
+
+    for name in sorted(present & {RECORD, "evidence", "dashboard.html"}):
+        path = out / name
+        if path.is_symlink() or not (path.is_dir() if name == "evidence" else path.is_file()):
+            yield f"{name} has the wrong file type or is a symlink"
 
     evaluation, broken = evaluate(out, record)
     for problem in broken.values():
@@ -52,6 +61,8 @@ def violations(out, allow, render):
     named = " ".join(record.get("limitations", []) + record.get("decisions", []))
     for c in record["criteria"]:
         cid, computed = c["id"], evaluation[c["id"]]["computed"]
+        if not c.get("statement", "").strip():
+            yield f"{cid} has no acceptance statement"
         declared = c.get("verdict")
         if declared is None:
             yield f"{cid} has no declared verdict"
@@ -68,10 +79,10 @@ def violations(out, allow, render):
             reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
                                 if status != "ok")
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
-        if computed != "Verified" and cid not in named:
+        if computed != "Verified" and not re.search(r"(?<![A-Za-z0-9_-])" + re.escape(cid) + r"(?![0-9])", named):
             yield f"{cid} is {computed}; name it in limitations or decisions"
 
-    if render and (out / "dashboard.html").is_file():
+    if render and (out / "dashboard.html").is_file() and not (out / "dashboard.html").is_symlink():
         digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
         match = STAMP.search((out / "dashboard.html").read_text(encoding="utf-8", errors="replace"))
         if not match or match.group(1) != digest:
