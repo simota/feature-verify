@@ -136,7 +136,8 @@ def execute(command, cwd, log, timeout):
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # Gone, or (macOS) only zombies left in the group: nothing to stop.
             pass
         process.wait()
 
@@ -189,7 +190,7 @@ def capture_in_checkout(args, out, meta, cwd):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
                 if args.label == "mutant" else "")
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.

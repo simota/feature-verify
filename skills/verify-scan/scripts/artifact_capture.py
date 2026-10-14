@@ -82,8 +82,10 @@ def main(argv=None):
                 raise RecordError(f"{repo} is at {commit[:12]}{f' ({reason})' if reason else ''}, "
                                   "not a clean checkout of the pinned head")
             # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
-            committed = {line.split()[2] for line in git(repo, "ls-tree", "-r", "HEAD").splitlines()
-                         if len(line.split()) > 2 and line.split()[1] == "blob"}
+            # --full-tree: meta.repo may be a package inside a monorepo; mocks live anywhere in it.
+            committed = {entry.split()[2] for entry in
+                         git(repo, "ls-tree", "-r", "-z", "--full-tree", "HEAD").split("\0")
+                         if len(entry.split()) > 2 and entry.split()[1] == "blob"}
             hashes = [{blob} for blob in
                       git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()]
             # Filtered files (Git LFS, text normalization) are stored as other blobs than the bytes a

@@ -438,6 +438,12 @@ class EvidenceGate(unittest.TestCase):
                 with self.assertRaises(vrecord.RecordError):
                     run_capture.parse_junit(source)
 
+    def test_a_group_of_zombies_does_not_lose_the_run(self):
+        with mock.patch.object(run_capture.os, "killpg", side_effect=PermissionError("EPERM")), \
+                (self.out / "process.log").open("wb") as log:
+            status, timed_out = run_capture.execute([sys.executable, "-c", "pass"], self.out, log, 10)
+        self.assertEqual((status, timed_out), (0, False))
+
     def test_timeout_terminates_nondetached_children(self):
         marker = self.out / "late-child-output"
         child = "import time; from pathlib import Path; time.sleep(0.8); Path(%r).touch()" % str(marker)
@@ -807,6 +813,48 @@ class CaptureAndMerge(unittest.TestCase):
         data["artifacts"][0]["origin"] = 5
         (self.out / vrecord.RECORD).write_text(json.dumps(data))
         self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
+
+    def test_uncommitted_ignore_or_attribute_files_are_dirty_outside_tool_caches(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        (tests / "test_new.py").write_text("# uncommitted test\n")
+        (tests / ".gitignore").write_text("*\n")                 # hides itself and the test
+        self.assertIn("tests/.gitignore", vrecord.dirty_reason(self.repo) or "")
+        (tests / ".gitignore").unlink()
+        (tests / "test_new.py").unlink()
+        (self.repo / ".gitattributes").write_text("*.txt filter=hide\n")
+        self.assertIn(".gitattributes", vrecord.dirty_reason(self.repo) or "")
+        (self.repo / ".gitattributes").unlink()
+        for cache, marker in ((".pytest_cache", "CACHEDIR.TAG"), (".venv", "pyvenv.cfg"), ("node_modules/x", None)):
+            directory = self.repo / cache
+            directory.mkdir(parents=True)
+            (directory / ".gitignore").write_text("*\n")
+            if marker:
+                (directory / marker).write_text("")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_coloured_local_diff_config_does_not_reach_the_mutation_diff(self):
+        fixtures.git(self.repo, "config", "color.diff", "always")
+        (self.repo / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        run = self.saved()["runs"][-1]
+        diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
+        self.assertNotIn("\x1b[", (self.out / diff["path"]).read_text())
+
+    def test_committed_image_elsewhere_in_a_monorepo_is_refused(self):
+        (self.repo / "design").mkdir()
+        (self.repo / "design/mock.png").write_bytes(fixtures.PNG + b"monorepo mock")
+        (self.repo / "pkg").mkdir()
+        (self.repo / "pkg/README").write_text("package\n")
+        fixtures.git(self.repo, "add", "design", "pkg")
+        fixtures.git(self.repo, "commit", "-q", "-m", "monorepo")
+        out = self.tmp / "pkgreport"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo / "pkg"), "--head", "HEAD")
+        copy = self.scratch / "copy.png"
+        copy.write_bytes(fixtures.PNG + b"monorepo mock")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
 
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")

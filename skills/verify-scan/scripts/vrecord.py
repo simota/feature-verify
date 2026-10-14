@@ -150,7 +150,7 @@ def locked(out):
 # Settings that would let local state answer for the checkout: replacement objects, a file
 # system monitor that reports nothing changed, and attributes outside the repository.
 GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
-                 "-c", "diff.external=")
+                 "-c", "diff.external=", "-c", "color.ui=false")
 
 
 def git(repo, *args, stdin=None):
@@ -225,7 +225,27 @@ def dirty_reason(repo, allow=()):
     for name in untracked.split("\0"):
         if name and (top / name).resolve() not in allowed and not workstation_file(name):
             return f"untracked file {name}"
+    # An uncommitted .gitignore (e.g. `*`) hides itself and the uncommitted tests beside it, and an
+    # uncommitted .gitattributes can install a clean filter; both count, ignored or not, except in
+    # tool-owned directories that ship their own (.pytest_cache, a virtualenv, node_modules).
+    rules = git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore",
+                "--full-name", "--", ":(top,glob)**/.gitignore", ":(top,glob)**/.gitattributes")
+    for name in rules.split("\0"):
+        if name and not tool_owned(top, name):
+            return f"untracked {name} changes which files git reports"
     return None
+
+
+def tool_owned(top, name):
+    """True for a file inside a cache or environment a tool created and ignores itself."""
+    parts = PurePosixPath(name).parts[:-1]
+    if "node_modules" in parts:
+        return True
+    for depth in range(len(parts), 0, -1):
+        directory = top.joinpath(*parts[:depth])
+        if (directory / "CACHEDIR.TAG").is_file() or (directory / "pyvenv.cfg").is_file():
+            return True
+    return False
 
 
 def hidden_entry_change(repo, top, names):
@@ -289,7 +309,7 @@ def git_dirty(repo, allow=()):
 
 def git_tree_digest(repo):
     """Digest of every tracked change relative to HEAD, compared before and after a command."""
-    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
     return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
 
 
