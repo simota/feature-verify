@@ -6,6 +6,7 @@ declared `verdict` may be more cautious than the computed one, never stronger.
 """
 import contextlib
 import datetime
+import errno
 import fnmatch
 import fcntl
 import hashlib
@@ -131,19 +132,35 @@ def save(out, record):
 
 
 @contextlib.contextmanager
-def locked(out):
-    """Serialize cooperating readers/writers; missing directories are input errors."""
+def locked(out, write=True):
+    """Serialize cooperating readers/writers; missing directories are input errors.
+
+    A writer holds the lock exclusively and first removes temporary files a killed writer left
+    behind. A reader of a read-only output directory (an archived report) takes a shared lock
+    when it can open the lock file, and none when it cannot create one."""
     path = Path(out) / LOCK
     try:
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
-        raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
-    # Only opening and locking are access errors; failures inside the block keep their own meaning.
-    with os.fdopen(fd, "a") as fh:
+        if write or exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM) or not Path(out).is_dir():
+            raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
         try:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            yield
+            return
+        except OSError as inner:
+            raise RecordError(f"{out}: cannot access record ({inner})", code=2) from inner
+    # Only opening and locking are access errors; failures inside the block keep their own meaning.
+    with os.fdopen(fd, "rb") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
         except OSError as exc:
             raise RecordError(f"{out}: cannot lock record ({exc})", code=2) from exc
+        if write:
+            for leftover in Path(out).glob(".verification.*.tmp"):
+                with contextlib.suppress(OSError):
+                    leftover.unlink()
         yield
 
 
@@ -402,6 +419,11 @@ def register_artifact(out, record, src, kind, **fields):
     if not src.is_file() or src.is_symlink():
         raise RecordError(f"{src}: not a regular file")
     art_id = next_id("ART", record["artifacts"])
+    # A writer killed after copying evidence but before saving the record leaves unreferenced
+    # ART-NNN files; never reuse their IDs, or every later capture collides with them.
+    evidence = Path(out) / "evidence"
+    while any(evidence.glob(f"*/{art_id}-*")):
+        art_id = f"ART-{int(art_id.split('-')[1]) + 1:03d}"
     name = evidence_name(src.name)
     if kind in TEXT_KINDS:
         # Logs, JUnit and configs are written by the code under test; a .txt suffix keeps a browser

@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -202,9 +203,9 @@ class EvidenceGate(unittest.TestCase):
         src.write_bytes(fixtures.PNG)
         target = self.out / "evidence/screenshot/ART-001-shot.png"
         target.parent.mkdir()
-        target.write_bytes(b"keep")
-        with self.assertRaises(vrecord.RecordError):
-            vrecord.register_artifact(self.out, self.data, src, "screenshot")
+        target.write_bytes(b"keep")          # left by a writer killed before it saved the record
+        entry = vrecord.register_artifact(self.out, self.data, src, "screenshot")
+        self.assertEqual(entry["id"], "ART-002")
         self.assertEqual(target.read_bytes(), b"keep")
 
     def test_hidden_unexpected_output_is_reported(self):
@@ -385,6 +386,17 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("AC-001 is Partial; name it", text)
         self.assertEqual(self.result()["effective"], "Partial")
+
+    def test_a_verified_criterion_without_proof_must_be_named(self):
+        self.criterion(self.add_run())
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 is Verified without a falsified check", text)
+        self.data["limitations"] = ["AC-001: no base run - the test predates the feature"]
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 0, text)
 
     def test_dashboard_counts_flaky_cases_and_marks_project_citations(self):
         xml = ("<testsuites>" + "".join(
@@ -1020,6 +1032,74 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "status.txt").write_text("edited\n")
         (self.repo / "suite.py").write_text("# edited\n")
         self.assertIn("(+1 more)", vrecord.dirty_reason(self.repo))
+
+    def test_a_writer_killed_mid_write_does_not_block_the_next_capture(self):
+        (self.out / "evidence/log").mkdir(parents=True, exist_ok=True)
+        (self.out / "evidence/log/ART-001-output.log.txt").write_text("orphan")   # copied, never saved
+        (self.out / ".verification.abc123.tmp").write_text("{")                  # killed inside atomic_write
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 0, text)
+        self.assertFalse((self.out / ".verification.abc123.tmp").exists())
+        self.assertEqual(self.saved()["runs"][-1]["log"], "ART-002")
+
+    def test_test_processes_left_by_a_killed_capture_block_the_checkout(self):
+        orphan = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        self.addCleanup(orphan.wait)
+        self.addCleanup(lambda: os.killpg(orphan.pid, 9) if run_capture.group_alive(orphan.pid) else None)
+        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+        lock.write_text(str(orphan.pid))
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 1, text)
+        self.assertIn(f"process group {orphan.pid}", text)
+        os.killpg(orphan.pid, 9)
+        orphan.wait()
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)
+        self.assertEqual(lock.read_text(), "")
+
+    def test_sigterm_kills_the_tests_and_records_nothing(self):
+        marker = self.scratch / "survivor"
+        script = f"import time, pathlib; time.sleep(3); pathlib.Path({str(marker)!r}).touch()"
+        capture = subprocess.Popen([sys.executable, str(fixtures.SCRIPTS / "run_capture.py"), str(self.out),
+                                    "--level", "unit", "--label", "head", "--", sys.executable, "-c", script],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        capture.terminate()
+        self.assertEqual(capture.wait(timeout=10), 128 + signal.SIGTERM)
+        time.sleep(3)
+        self.assertFalse(marker.exists(), "the test kept running after run_capture was terminated")
+        self.assertEqual(self.saved()["runs"], [])
+
+    def test_unwritable_output_is_found_before_the_command_runs(self):
+        marker = self.repo / "out/ran"
+        with mock.patch.object(run_capture.tempfile, "TemporaryFile", side_effect=OSError(30, "Read-only file system")):
+            code, text = self.capture_command("from pathlib import Path; Path('out').mkdir(exist_ok=True); "
+                                              "Path('out/ran').touch()")
+        self.assertEqual(code, 2, text)
+        self.assertIn("cannot write evidence", text)
+        self.assertFalse(marker.exists())
+
+    def test_the_gate_reads_a_read_only_output_directory(self):
+        real_open = vrecord.os.open
+
+        def read_only(path, flags, *args):
+            if flags & os.O_CREAT:
+                raise OSError(30, "Read-only file system")
+            return real_open(path, flags, *args)
+
+        with mock.patch.object(vrecord.os, "open", side_effect=read_only):
+            code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertNotEqual(code, 2, text)
+
+    def test_freshness_follows_the_file_systems_clock(self):
+        ahead = 5.0                                  # a network mount whose clock runs 5 s ahead
+        script = ("import os, time; from pathlib import Path; Path('out').mkdir(exist_ok=True); "
+                  "p = Path('out/junit.xml'); p.write_text(\"<testsuite><testcase name='t'/></testsuite>\"); "
+                  f"t = time.time() + {ahead}; os.utime(p, (t, t))")
+        real = run_capture.filesystem_now
+        with mock.patch.object(run_capture, "filesystem_now", side_effect=lambda fd: real(fd) + ahead):
+            code, text = self.capture_command(script)
+        self.assertEqual(code, 0, text)
+        self.assertIn("junit", self.saved()["runs"][-1], self.saved()["runs"][-1].get("junit_problem"))
 
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")

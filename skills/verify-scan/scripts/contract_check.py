@@ -15,8 +15,9 @@ Checks what can be checked mechanically, not whether the feature is good:
   is dirty, off the pinned head, timed out, tampered with, or whose exit code
   disagrees with its JUnit does not count); a computed Failed must be declared
   Failed; NotApplicable needs a rationale
-- a non-Verified criterion, NotApplicable included, is named in `limitations`
-  or `decisions`
+- a non-Verified criterion (by its effective verdict), NotApplicable included,
+  and a Verified one with no `proof` check, is named in `limitations` or
+  `decisions`
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
@@ -34,7 +35,7 @@ STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{6
 
 
 def violations(out, allow, render):
-    with locked(out):
+    with locked(out, write=False):
         yield from violations_locked(Path(out), allow, render)
 
 
@@ -86,6 +87,12 @@ def violations_locked(out, allow, render):
             reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
                                 if status != "ok")
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
+        # A test never shown to fail without the feature may pass for the wrong reason; Verified
+        # without one is allowed only when a human can see that it was not falsified.
+        if (evaluation[cid]["effective"] == "Verified" and not any(ch.get("proof") for ch in c.get("checks", []))
+                and not named(cid)):
+            yield (f"{cid} is Verified without a falsified check; mark its key test proof "
+                   "(reference/falsification.md) or name it in limitations with why")
         # A more cautious declared verdict is what the report counts, so it is named like any gap.
         if evaluation[cid]["effective"] != "Verified" and not named(cid):
             yield f"{cid} is {evaluation[cid]['effective']}; name it in limitations or decisions"

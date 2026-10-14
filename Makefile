@@ -13,7 +13,8 @@
 #   make link SKILLS_DIR=/some/path    # one literal path; AGENT unused
 
 NAME    := verify-scan
-REPO    := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+# The directory holding this Makefile, via the shell: make's own path functions split on spaces.
+REPO    := $(shell cd -- "$(dir $(lastword $(MAKEFILE_LIST)))" && pwd -P)
 SKILL   := $(REPO)/skills/$(NAME)
 PYTHON  ?= python3
 
@@ -70,6 +71,7 @@ link: ## symlink the skill into every installed host's skills dir
 	  elif [ -e "$$d" ]; then \
 	    echo "refusing $$d exists and is not a symlink - move it aside first" >&2; exit 1; \
 	  fi; \
+	  [ -d "$(SKILL)" ] || { echo "refusing: $(SKILL) is not a directory" >&2; exit 1; }; \
 	  mkdir -p "$$dir" && ln -s "$(SKILL)" "$$d" || exit 1; \
 	  echo "linked   $$d -> $(SKILL)"; n=$$((n+1)); \
 	done; \

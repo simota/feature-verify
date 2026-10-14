@@ -53,6 +53,8 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 レポートが数えるのは「実効判定」で、計算値か、それより慎重な申告値（申告 Failed は常に Failed）。
 実効判定が Verified でない基準（NotApplicable を含む）は limitations か decisions に名前を挙げる。
 自動テスト（unit か e2e）を含まない基準はゲートで拒否する。スクショだけでは振る舞いを検証できないため。
+`proof` チェックを一つも持たない Verified の基準も、limitations か decisions に理由付きで名前がなければゲートで拒否する。
+反証されていないテストは「通る」ことしか示さないため。
 
 ## 改ざん・取り違えへの対策
 
