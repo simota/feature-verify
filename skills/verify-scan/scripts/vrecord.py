@@ -136,17 +136,17 @@ def locked(out, write=True):
     """Serialize cooperating readers/writers; missing directories are input errors.
 
     A writer holds the lock exclusively and first removes temporary files a killed writer left
-    behind. A reader of a read-only output directory (an archived report) takes a shared lock
-    when it can open the lock file, and none when it cannot create one."""
+    behind. A reader of a read-only output directory (an archived report, or another user's)
+    takes a shared lock when it can open the lock file, and none when it cannot."""
     path = Path(out) / LOCK
     try:
-        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
     except OSError as exc:
         if write or exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM) or not Path(out).is_dir():
             raise RecordError(f"{out}: cannot access record ({exc})", code=2) from exc
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):
             yield
             return
         except OSError as inner:
@@ -212,12 +212,21 @@ def dirty_reason(repo, allow=()):
     consulted, a non-empty .git/info/attributes counts (it can install a clean filter), and
     an index entry marked assume-unchanged or skip-worktree is compared by content, since
     git status and git diff would not look at it; such an entry missing from the work tree
-    counts too, unless it is skip-worktree in a sparse checkout."""
-    changed = git(repo, "status", "--porcelain", "--untracked-files=no")
+    counts too, unless it is skip-worktree in a sparse checkout. A checked-out submodule is
+    held to the same rules, whatever `submodule.*.ignore` says."""
+    changed = git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none")
     if changed:
         lines = [line.strip() for line in changed.splitlines()]
         return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
+    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0"):
+        info, _, name = entry.partition("\t")
+        # Untracked files inside a submodule are invisible to the parent's status; an uninitialized
+        # one (no .git) is an empty directory, and git commands there would run in the parent.
+        if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
+            reason = dirty_reason(top / name)
+            if reason:
+                return f"submodule {name}: {reason}"
     attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
     attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
     if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
@@ -251,16 +260,36 @@ def dirty_reason(repo, allow=()):
     names = [name for name in rules.split("\0") if name and not workstation_file(name)]
     # A directory the repository's own rules already ignore (htmlcov/, dist/) hides nothing new.
     # (No trailing slash: with one, check-ignore would also apply the directory's own .gitignore.)
+    # check-ignore also reads .git/info/exclude and core.excludesFile, so only a matching rule
+    # from a .gitignore in the work tree counts; those take precedence over the other two.
     directories = sorted({PurePosixPath(name).parent.as_posix() for name in names
                           if PurePosixPath(name).parent.as_posix() != "."})
-    ignored = set(git(top, "check-ignore", "-z", "--stdin", stdin="".join(f"{d}\0" for d in directories),
-                      ok_codes=(0, 1)).split("\0")) if directories else set()
+    matches = git(top, "check-ignore", "-z", "-v", "--stdin", stdin="".join(f"{d}\0" for d in directories),
+                  ok_codes=(0, 1)).split("\0") if directories else []
+    ignored = {path for source, _, pattern, path in zip(*[iter(matches)] * 4)
+               if PurePosixPath(source).name == ".gitignore" and not PurePosixPath(source).is_absolute()
+               and not source.startswith(".git/") and not pattern.startswith("!")}
     for name in names:
         directory = PurePosixPath(name).parent.as_posix()
         if directory in ignored or tool_owned(repo, top, name):
             continue
         return f"untracked {name} changes which files git reports"
     return None
+
+
+CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def tool_marker(directory):
+    """A cache directory tag as the specification writes it, or a virtualenv's pyvenv.cfg naming
+    its interpreter: an empty or made-up marker file exempts nothing."""
+    with contextlib.suppress(OSError):
+        if (directory / "CACHEDIR.TAG").read_bytes()[:len(CACHEDIR_SIGNATURE)] == CACHEDIR_SIGNATURE:
+            return True
+    with contextlib.suppress(OSError):
+        config = (directory / "pyvenv.cfg").read_text(errors="replace")
+        return any(line.partition("=")[0].strip() == "home" for line in config.splitlines())
+    return False
 
 
 def tool_owned(repo, top, name):
@@ -270,8 +299,7 @@ def tool_owned(repo, top, name):
     parts = PurePosixPath(name).parts[:-1]
     for depth in range(len(parts), 0, -1):
         directory = top.joinpath(*parts[:depth])
-        if (parts[depth - 1] == "node_modules" or (directory / "CACHEDIR.TAG").is_file()
-                or (directory / "pyvenv.cfg").is_file()):
+        if parts[depth - 1] == "node_modules" or tool_marker(directory):
             relative = "/".join(parts[:depth])
             return not git(repo, "ls-files", "-z", "--full-name", "--", f":(top){relative}/")
     return False
@@ -338,7 +366,8 @@ def git_dirty(repo, allow=()):
 
 def git_tree_digest(repo):
     """Digest of every tracked change relative to HEAD, compared before and after a command."""
-    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
+    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
+               "--ignore-submodules=none", "--submodule=short", "HEAD")
     return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
 
 
@@ -462,7 +491,9 @@ def case_matches(test, case):
     if case.get("project"):
         # Playwright projects: `chromium::cart.spec.ts::total` (or any selector above, prefixed).
         return test in tuple(f"{case['project']}::{selector}" for selector in selectors)
-    return test in selectors
+    # A case that is unique in its run may still carry its project as `suite`, and be cited either way.
+    prefixed = tuple(f"{case['suite']}::{selector}" for selector in selectors) if case.get("suite") else ()
+    return test in selectors + prefixed
 
 
 def find_case(run, test):
@@ -530,9 +561,13 @@ def run_problem(run, broken):
     return None
 
 
-def without_messages(junit):
-    return {**junit, "cases": [{key: value for key, value in case.items() if key != "message"}
+def without_fields(junit, fields):
+    return {**junit, "cases": [{key: value for key, value in case.items() if key not in fields}
                                for case in junit["cases"]]}
+
+
+# Case fields added to the parse after records were written: (suite), then (message, suite).
+LATER_CASE_FIELDS = (("suite",), ("message", "suite"))
 
 
 def run_evidence_problems(out, record, broken):
@@ -554,16 +589,23 @@ def run_evidence_problems(out, record, broken):
             continue
         try:
             captured = parse_junit(safe_artifact_path(out, arts[run["junit_artifact"]]["path"]))
-            # Failure messages were added to the parse later and are informational only, so a record
-            # written before them still matches its captured XML.
-            if captured != run["junit"] and without_messages(captured) != run["junit"]:
-                problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
+            if captured != run["junit"]:
+                # A record written before failure messages and suites were parsed still matches its
+                # captured XML; it is then read with them, from the hashed XML rather than the record.
+                if not any(without_fields(captured, fields) == run["junit"] for fields in LATER_CASE_FIELDS):
+                    problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
+                    continue
+                run["junit"] = captured
+            if run.get("label") == "mutant":
+                art = arts.get(run.get("mutation", ""))
+                if not art or art["kind"] != "other" or art.get("run") != run["id"]:
+                    problems[run["id"]] = f"{run['id']}: a mutant run without its captured mutation diff breaks nothing provable"
         except (RecordError, OSError) as exc:
             problems[run["id"]] = f"{run['id']}: {exc}"
     return problems
 
 
-def case_identity(case, root=None):
+def case_identity(case, root=None, suites=False):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
     so the same test in a head checkout and a base worktree is still the same case. The run's cwd
     is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
@@ -573,14 +615,53 @@ def case_identity(case, root=None):
             with contextlib.suppress(ValueError):
                 file = PurePosixPath(candidate).relative_to(root).as_posix()
                 break
-    return case.get("project", ""), case.get("classname", ""), case["name"], file
+    # A suite's hostname tells Playwright projects apart in e2e runs; in unit runs it is the machine's
+    # name (pytest), which a container may change from run to run.
+    project = case.get("project") or (case.get("suite", "") if suites else "")
+    return project, case.get("classname", ""), case["name"], file
 
 
-def same_case(left, right, left_root=None, right_root=None):
-    return case_identity(left, left_root) == case_identity(right, right_root)
+def same_case(left, right, left_root=None, right_root=None, suites=False):
+    return case_identity(left, left_root, suites) == case_identity(right, right_root, suites)
 
 
-def _check_status(check, record, runs, invalid):
+def mutated_files(out, record, invalid):
+    """The paths each usable mutant run's diff changes, relative to the repository root."""
+    arts = {a["id"]: a for a in record["artifacts"]}
+    result = {}
+    for run in record["runs"]:
+        if run.get("label") != "mutant" or run["id"] in invalid:
+            continue
+        try:
+            diff = safe_artifact_path(out, arts[run["mutation"]]["path"]).read_text(encoding="utf-8", errors="replace")
+        except (RecordError, OSError):
+            continue
+        paths = set()
+        for line in diff.splitlines():
+            if line.startswith(("--- a/", "+++ b/")):
+                paths.add(line[6:].rstrip("\t"))
+            elif line.startswith(('--- "a/', '+++ "b/')):
+                paths.add(line[7:].rstrip('"'))
+            elif line.startswith("diff --git a/") and " b/" in line:
+                paths.add(line[len("diff --git a/"):].split(" b/", 1)[0])
+        result[run["id"]] = paths
+    return result
+
+
+def mutates_test(file, classname, paths):
+    """True when a mutation diff changes the file the case is defined in: a test broken by editing
+    the test itself shows nothing about the feature."""
+    stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
+    # Playwright and Jest use the test's file as classname (cart.spec.ts); a dotted classname names its
+    # module (tests.test_cart.TestCart -> tests/test_cart); a bare one (`cart`) names no file reliably.
+    as_file = classname if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname) else ""
+    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name]
+    parts = classname.replace("::", ".").split(".")
+    names += ["/".join(parts[:depth]) for depth in range(2, len(parts) + 1)]
+    return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
+
+
+def _check_status(check, record, runs, invalid, mutated=None):
     """Return (status, note) for one unit/e2e check."""
     meta = record["meta"]
     run = runs.get(check["run"])
@@ -607,7 +688,8 @@ def _check_status(check, record, runs, invalid):
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
-        return [c for c in other["junit"]["cases"] if same_case(case, c, run.get("cwd"), other.get("cwd"))]
+        return [c for c in other["junit"]["cases"]
+                if same_case(case, c, run.get("cwd"), other.get("cwd"), suites=check["level"] == "e2e")]
 
     head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
                  and r.get("commit") == meta["head"] and not r.get("dirty")]
@@ -636,7 +718,10 @@ def _check_status(check, record, runs, invalid):
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")))]
         red = [r["id"] + (f" ({cases[0]['message']})" if cases[0].get("message") else "")
                for r in counter for cases in [same_test(r)]
-               if len(cases) == 1 and cases[0]["status"] in FAILING]
+               if len(cases) == 1 and cases[0]["status"] in FAILING
+               and not (r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                                                                case.get("classname", ""),
+                                                                (mutated or {}).get(r["id"], ())))]
         if not red:
             return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
@@ -716,9 +801,10 @@ def evaluate_all(out, record):
     arts = {a["id"]: a for a in record.get("artifacts", [])}
     broken = artifact_problems(out, record)
     invalid = run_evidence_problems(out, record, broken)
+    mutated = mutated_files(out, record, invalid)
     result = {}
     for c in record.get("criteria", []):
-        checks = [_check_status(ch, record, runs, invalid) for ch in c.get("checks", [])]
+        checks = [_check_status(ch, record, runs, invalid, mutated) for ch in c.get("checks", [])]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
         levels = {}

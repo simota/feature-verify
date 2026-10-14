@@ -33,7 +33,8 @@ start over in a new output directory with `record.py init --head <that commit>`
 | RSpec | `rspec_junit_formatter` |
 
 `<ignored>` is a directory the repository's own `.gitignore` already ignores
-(check with `git check-ignore -v`), never inside the output directory: any
+(check with `git check-ignore -v`: the matching rule must come from a
+`.gitignore` in the repository), never inside the output directory: any
 other file the run writes makes it dirty. Global ignores do not count, so a
 cache the repository does not ignore itself is dirt too — for pytest, run with
 `PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` when `__pycache__/` or

@@ -89,7 +89,8 @@ def extract(binary, source, scratch, args):
                            "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
                            *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
                   args.timeout)
-    frames = sorted(scratch.glob("frame-*.png"))
+    # By number: past frame-999 the names stop sorting in time order (frame-1000 < frame-101).
+    frames = sorted(scratch.glob("frame-*.png"), key=lambda frame: int(frame.stem.partition("-")[2]))
     if proc.returncode != 0 or not frames:
         errors = [line for line in proc.stderr.splitlines() if "error" in line.lower()]
         raise RecordError(f"ffmpeg failed: {' '.join(errors)[:300] or 'no frames'}", code=3)
@@ -108,7 +109,7 @@ def coverage_warning(frames, duration, args):
     nothing through (UI changes score far below full-screen cuts)."""
     if args.scene is not None and len(frames) < 3:
         return (f"warning: only {len(frames)} frame(s) passed --scene {args.scene:g}; a page change, toast or "
-                "spinner scores about 0.01-0.05, so lower it (e.g. --scene 0.02) or use --every 0.25")
+                f"spinner scores about 0.01-0.05, so lower it (e.g. --scene {args.scene / 2:g}) or use --every 0.25")
     last = frames[-1][1]
     step = args.every if args.scene is None else 0.5
     if duration is None or last is None or len(frames) < args.max or last + step >= duration:
@@ -144,7 +145,7 @@ def main(argv=None):
         if not math.isfinite(args.every) or args.every <= 0 or args.max <= 0:
             raise RecordError("--every and --max must be positive and finite")
         if args.scene is not None and not 0 < args.scene < 1:
-            raise RecordError("--scene must be between 0 and 1 (e.g. 0.3)")
+            raise RecordError("--scene must be between 0 and 1 (e.g. 0.02 for UI transitions)")
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             raise RecordError("--timeout must be positive and finite")
         with tempfile.TemporaryDirectory() as scratch_name:

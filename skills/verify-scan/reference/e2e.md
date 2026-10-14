@@ -24,7 +24,9 @@ written relative to it too.
 ## Output paths
 
 `--junit` and `--collect` point at paths the repository's own `.gitignore`
-already ignores — check with `git check-ignore -v <path>` — never inside the
+already ignores — check with `git check-ignore -v <path>`, whose first column
+must be a `.gitignore` in the repository, not `.git/info/exclude` or a global
+file — never inside the
 output directory. Anything else the run writes is an untracked file that makes
 the run dirty. Global ignores and `.git/info/exclude` do not count; operating-
 system and editor files (`.DS_Store`, `.idea/`) are the only exception. The

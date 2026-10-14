@@ -43,14 +43,21 @@ verdict follows the table in `SKILL.md`. This deliberately replaces the former
 The report counts each criterion's *effective* verdict: the computed one, or
 the declared one when it is more cautious (declared `Failed` always counts).
 A criterion whose effective verdict is not `Verified` is named in
-`limitations` or `decisions`, with the reason in its `rationale`.
+`limitations` or `decisions`, with the reason in its `rationale`. An entry
+names the IDs it starts with (`AC-003 (Partial): …`, `AC-002, AC-004: …`); an
+ID quoted later in an entry, as in a sentence copied from an issue, names
+nothing.
 
 A JUnit case is `passed`, `failed`, `error`, `skipped` or `flaky` (Surefire's
 `flakyFailure`/`flakyError`: it failed, then passed on a rerun, so the build
 passed). A flaky case at head fails its check; it never counts as a
 counterexample. When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
-cites it as `chromium::cart.spec.ts::total`.
+cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
+keeps its suite's hostname as `suite` instead, and e2e checks compare it, so a
+run of one project is still told from a run of another (unit checks ignore it:
+pytest writes the machine's name there): a failing chromium-only rerun fails a check citing
+the chromium case, and a firefox-only base run is no counterexample for it.
 
 Every reader validates record shape, field types, enum values, unique IDs and
 JUnit counts. Duplicate JSON keys and non-finite numbers are refused. A check
@@ -74,7 +81,9 @@ later fragment — declare `Failed` instead. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
 `failed`. A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
-changed (`dirty`).
+changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
+does not change the file the cited test is defined in (its `file`, or the module
+its dotted classname names): a test broken by editing the test shows nothing.
 
 Dirty ignores local git settings: only the repository's `.gitignore` files hide
 an untracked file (`.git/info/exclude` and `core.excludesFile` do not), apart
@@ -85,8 +94,11 @@ skip-worktree is dirty when its content differs; replacement objects,
 `core.fsmonitor`, `core.attributesFile` and `GIT_*` environment variables are
 ignored, as are a repository's external diff and textconv drivers. An
 untracked `.gitignore` or `.gitattributes` is dirty even when it ignores itself,
-except inside a directory a tool owns (one with `CACHEDIR.TAG` or `pyvenv.cfg`,
-or under `node_modules`). A run records why it is dirty in `dirty_reason`. The
+except inside a directory a tool owns and nothing tracked lives in (one with a
+`CACHEDIR.TAG` carrying the specification's signature, a `pyvenv.cfg` naming
+its `home`, or under `node_modules`), or a directory a `.gitignore` in the
+repository already ignores. A checked-out submodule is held to the same rules,
+whatever `submodule.<name>.ignore` says. A run records why it is dirty in `dirty_reason`. The
 hashes still cannot prove the workspace was not prepared to deceive (README,
 *Evidence integrity and limits*).
 
@@ -120,7 +132,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | is Verified without a falsified check | Marking its key test `proof` after a base or mutant run, or naming it in `limitations` with why no test could be falsified |
 | is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
 | has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
-| requires no automated level | Adding `unit` or `e2e` to its `levels` in a new output directory: levels never shrink, and a criterion is corrected only there |
+| requires no automated level | Merging `unit` or `e2e` into its `levels` (levels may grow), with a check for it |
 | unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
 

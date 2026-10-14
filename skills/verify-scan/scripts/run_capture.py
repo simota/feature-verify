@@ -122,24 +122,39 @@ def capture_lock(cwd, timeout):
                 if time.monotonic() >= deadline:
                     raise RecordError(f"{cwd}: another capture still owns the checkout")
                 time.sleep(0.05)
-        left = os.pread(fd, 32, 0).decode("ascii", "replace").strip()
-        if left.isdigit() and group_alive(int(left)):
+        left, _, started = os.pread(fd, 128, 0).decode("ascii", "replace").strip().partition(" ")
+        if left.isdigit() and group_alive(int(left), started):
             raise RecordError(f"{cwd}: a capture that was killed left its test processes running (process "
-                              f"group {left}); stop them (kill -- -{left}) and capture again")
+                              f"group {left}); stop them (kill -- -{left}) and capture again, or, if that "
+                              f"group is not a test run, delete {lock}")
         os.ftruncate(fd, 0)
         yield fd
     finally:
         os.close(fd)
 
 
-def group_alive(pgid):
+def group_alive(pgid, started=""):
+    """Whether the test group a killed capture recorded still runs. Its ID may since have been
+    reused: by another user's process (the tests ran as this user), or by a new process whose start
+    time differs. While any member of the group lives, its ID is not reused, so a missing leader
+    with a live group is still the test run."""
     try:
         os.killpg(pgid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         return False
-    except PermissionError:
-        return True
-    return True
+    now = process_start(pgid)
+    return not (started and now and now != started)
+
+
+def process_start(pid):
+    """An opaque start time of PID ("" when unknown): /proc on Linux, ps elsewhere."""
+    with contextlib.suppress(OSError, IndexError):
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rpartition(")")[2].split()[19]
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        result = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        return "_".join(result.stdout.split())
+    return ""
 
 
 def filesystem_now(fd):
@@ -152,14 +167,22 @@ def filesystem_now(fd):
 def execute(command, cwd, log, timeout, lock_fd=None):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
     the group's ID is kept in the capture lock while it runs."""
+    # SIGTERM/SIGHUP raise SystemExit; held back until the group is started and recorded, they
+    # cannot leave it running and unrecorded.
+    deferred = (signal.SIGTERM, signal.SIGHUP)
+    signal.pthread_sigmask(signal.SIG_BLOCK, deferred)
     try:
+        # The tests themselves get the usual mask: browsers and servers are stopped with SIGTERM.
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                   env={**os.environ, "CI": "1"}, start_new_session=True)
-    except OSError as exc:
+                                   env={**os.environ, "CI": "1"}, start_new_session=True,
+                                   preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred))
+    except (OSError, subprocess.SubprocessError) as exc:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         raise RecordError(f"cannot start {command[0]!r}: {exc}") from exc
-    if lock_fd is not None:
-        os.pwrite(lock_fd, str(process.pid).encode(), 0)
     try:
+        if lock_fd is not None:
+            os.pwrite(lock_fd, f"{process.pid} {process_start(process.pid)}".encode(), 0)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         try:
             return process.wait(timeout=timeout), False
         except subprocess.TimeoutExpired:
@@ -229,7 +252,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
+    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
+                    "--ignore-submodules=none", "--submodule=short", "HEAD")
                 if args.label == "mutant" else "")
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.

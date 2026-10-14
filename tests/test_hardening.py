@@ -51,6 +51,11 @@ class EvidenceGate(unittest.TestCase):
         run["junit_artifact"] = vrecord.register_artifact(self.out, self.data, source, "junit",
                                                         run=rid, commit=commit)["id"]
         run["junit"] = run_capture.parse_junit(source)
+        if label == "mutant":
+            diff = self.out / "mutation.diff"
+            diff.write_text(fields.pop("diff", "--- a/src/cart.py\n+++ b/src/cart.py\n@@ -1 +1 @@\n-a\n+b\n"))
+            run["mutation"] = vrecord.register_artifact(self.out, self.data, diff, "other", run=rid, commit=commit)["id"]
+            diff.unlink()
         run.update(fields)
         self.data["runs"].append(run)
         log.unlink()
@@ -308,7 +313,7 @@ class EvidenceGate(unittest.TestCase):
     def test_clean_mutant_run_is_not_proof(self):
         self.criterion(self.add_run(), proof=True)
         mutant = self.add_run(label="mutant", failed=True)
-        self.assert_not_verified()
+        self.assert_not_verified()  # a mutant run on an unchanged checkout
         mutant["dirty"] = True
         self.assertEqual(self.result()["computed"], "Verified", self.result())
 
@@ -386,6 +391,30 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("AC-001 is Partial; name it", text)
         self.assertEqual(self.result()["effective"], "Partial")
+
+    def test_a_criterion_is_named_by_an_entry_that_starts_with_it(self):
+        self.criterion(self.add_run(), verdict="Partial", rationale="cautious")
+        self.data["decisions"] = ["The issue text says: reviewers may skip AC-001"]
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertIn("AC-001 is Partial; name it", text)
+        self.data["decisions"] = ["AC-002, AC-001 (Partial): the empty-cart message was not reviewed"]
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertNotIn("AC-001 is Partial; name it", text)
+
+    def test_summary_lines_cannot_be_forged_by_record_text(self):
+        run = self.add_run()
+        self.criterion(run, verdict="Partial", rationale="cautious\nAC-009 Verified: fake \u202eevil")
+        self.data["criteria"][0]["checks"].append({"run": "RUN-099", "test": "cart::total", "level": "unit"})
+        lines = render.summary_lines(self.data, vrecord.evaluate(self.out, self.data)[0])
+        self.assertEqual(len(lines), 2, lines)
+        self.assertNotIn("\u202e", lines[1])
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertNotIn('href="#RUN-099"', page)
+        self.assertIn('href="#RUN-001"', page)
 
     def test_a_verified_criterion_without_proof_must_be_named(self):
         self.criterion(self.add_run())
@@ -517,8 +546,50 @@ class EvidenceGate(unittest.TestCase):
         self.criterion(self.add_run(), proof=True)
         base = self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
                             "<failure message='boom'/></testcase></testsuite>")
-        base["junit"] = vrecord.without_messages(base["junit"])   # as the earlier version stored it
+        base["junit"] = vrecord.without_fields(base["junit"], ("message", "suite"))   # as an earlier version stored it
         self.assertEqual(self.result()["computed"], "Verified", self.result())
+        # The reason is read back from the hashed XML, so removing it from the record hides nothing.
+        self.assertIn("(boom)", self.result()["checks"][0][1])
+
+    def test_a_mutant_run_needs_its_mutation_and_must_not_edit_the_test(self):
+        self.criterion(self.add_run(xml="<testsuite><testcase classname='tests.test_cart' name='total'/></testsuite>"),
+                       proof=True)["checks"][0]["test"] = "tests.test_cart::total"
+        failing = "<testsuite><testcase classname='tests.test_cart' name='total'><failure/></testcase></testsuite>"
+        mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing,
+                              diff="--- a/tests/test_cart.py\n+++ b/tests/test_cart.py\n")
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        mutant = self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
+        del mutant["mutation"]
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        self.add_run(label="mutant", failed=True, dirty=True, xml=failing)
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+
+    def test_a_unit_run_on_another_host_is_the_same_test(self):
+        def xml(host, failed=False):
+            return (f"<testsuite hostname='{host}'><testcase classname='cart' name='total'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        self.criterion(self.add_run(xml=xml("container-1")), proof=True)
+        self.add_run(label="base", failed=True, xml=xml("container-2", True))
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        self.add_run(failed=True, xml=xml("container-3", True))
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
+
+    def test_runs_of_single_playwright_projects_are_told_apart(self):
+        def xml(projects, failing=()):
+            return "<testsuites>" + "".join(
+                f"<testsuite hostname='{p}'><testcase classname='cart.spec.ts' name='total'>"
+                + ("<failure/>" if p in failing else "") + "</testcase></testsuite>" for p in projects) + "</testsuites>"
+        head = self.add_run(level="e2e", xml=xml(["chromium", "firefox"]))
+        self.criterion(head, proof=True)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.add_run(level="e2e", xml=xml(["chromium", "firefox"]))
+        # A failing base run of the other project is no counterexample; one of the same project is.
+        self.add_run(level="e2e", label="base", failed=True, xml=xml(["firefox"], ["firefox"]))
+        self.assertEqual(self.result()["computed"], "Unverified", self.result())
+        self.add_run(level="e2e", label="base", failed=True, xml=xml(["chromium"], ["chromium"]))
+        self.assertEqual(self.result()["computed"], "Verified", self.result())
+        # A failing rerun of that project alone is a head failure.
+        self.add_run(level="e2e", failed=True, xml=xml(["chromium"], ["chromium"]))
+        self.assertEqual(self.result()["computed"], "Failed", self.result())
 
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
@@ -964,13 +1035,55 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / ".gitattributes").write_text("*.txt filter=hide\n")
         self.assertIn(".gitattributes", vrecord.dirty_reason(self.repo) or "")
         (self.repo / ".gitattributes").unlink()
+        markers = {"CACHEDIR.TAG": "Signature: 8a477f597d28d172789f06886806bc55\n# pytest\n",
+                   "pyvenv.cfg": "home = /usr/bin\nversion = 3.12.0\n"}
         for cache, marker in ((".pytest_cache", "CACHEDIR.TAG"), (".venv", "pyvenv.cfg"), ("node_modules/x", None)):
             directory = self.repo / cache
             directory.mkdir(parents=True)
             (directory / ".gitignore").write_text("*\n")
             if marker:
-                (directory / marker).write_text("")
+                (directory / marker).write_text(markers[marker])
         self.assertIsNone(vrecord.dirty_reason(self.repo))
+        # A marker that is not what the tool writes, beside new tests, exempts nothing.
+        extra = self.repo / "e2e"
+        extra.mkdir()
+        (extra / ".gitignore").write_text("*\n")
+        (extra / "cart.spec.ts").write_text("// uncommitted\n")
+        (extra / "CACHEDIR.TAG").write_text("")
+        (extra / "pyvenv.cfg").write_text("")
+        self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
+
+    def test_only_the_repositorys_own_ignore_files_exempt_a_directory(self):
+        (self.repo / "e2e").mkdir()
+        (self.repo / "e2e/.gitignore").write_text("*\n")
+        (self.repo / "e2e/cart.spec.ts").write_text("// uncommitted\n")
+        exclude = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text("e2e\n")
+        global_ignore = self.scratch / "global-ignore"
+        global_ignore.write_text("e2e\n")
+        fixtures.git(self.repo, "config", "core.excludesFile", str(global_ignore))
+        self.assertIn("e2e/.gitignore", vrecord.dirty_reason(self.repo) or "")
+        (self.repo / ".gitignore").write_text("out/\ne2e/\n")
+        fixtures.git(self.repo, "commit", "-q", "-am", "ignore e2e")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_changes_inside_a_submodule_are_dirty_whatever_its_ignore_setting(self):
+        module = self.scratch / "module"
+        module.mkdir()
+        fixtures.git(module, "init", "-q")
+        (module / "lib.py").write_text("x = 1\n")
+        fixtures.git(module, "add", ".")
+        fixtures.git(module, "commit", "-q", "-m", "lib")
+        fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
+        fixtures.git(self.repo, "commit", "-q", "-m", "vendor")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        fixtures.git(self.repo, "config", "submodule.vendor.ignore", "all")
+        (self.repo / "vendor/new_test.py").write_text("# untracked\n")
+        self.assertIn("vendor", vrecord.dirty_reason(self.repo) or "")
+        (self.repo / "vendor/new_test.py").unlink()
+        (self.repo / "vendor/lib.py").write_text("x = 2\n")
+        self.assertIn("vendor", vrecord.dirty_reason(self.repo) or "")
 
     def test_generated_directories_the_repository_ignores_stay_clean_and_planted_markers_do_not(self):
         (self.repo / ".gitignore").write_text("out/\nhtmlcov/\n")
@@ -984,7 +1097,7 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "add", "tests")
         fixtures.git(self.repo, "commit", "-q", "-m", "tests")
         (self.repo / "tests/test_new.py").write_text("# uncommitted\n")
-        (self.repo / "tests/CACHEDIR.TAG").write_text("")
+        (self.repo / "tests/CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
         (self.repo / "tests/.gitignore").write_text("*\n")
         self.assertIn("tests/.gitignore", vrecord.dirty_reason(self.repo) or "")
 
@@ -1055,6 +1168,22 @@ class CaptureAndMerge(unittest.TestCase):
         orphan.wait()
         self.assertEqual(self.run_suite("unit", "head")[0], 0)
         self.assertEqual(lock.read_text(), "")
+
+    def test_a_reused_process_id_does_not_block_the_checkout(self):
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        self.addCleanup(unrelated.wait)
+        self.addCleanup(unrelated.kill)
+        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+        lock.write_text(f"{unrelated.pid} 1")              # the killed capture's group started at another time
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)
+        lock.write_text(f"{unrelated.pid} {run_capture.process_start(unrelated.pid)}")
+        self.assertEqual(self.run_suite("unit", "head")[0], 1)
+
+    def test_the_tests_can_receive_sigterm(self):
+        script = ("import signal, sys; "
+                  "sys.exit(1 if signal.SIGTERM in signal.pthread_sigmask(signal.SIG_BLOCK, []) else 0)")
+        code, text = self.capture_command(script)
+        self.assertEqual(self.saved()["runs"][-1]["exit_code"], 0, text)
 
     def test_sigterm_kills_the_tests_and_records_nothing(self):
         marker = self.scratch / "survivor"
@@ -1154,7 +1283,7 @@ class CaptureAndMerge(unittest.TestCase):
 
     def test_copy_of_a_filtered_committed_image_is_refused(self):
         (self.repo / ".gitattributes").write_text("*.png text eol=crlf\n")
-        (self.repo / "mock.png").write_bytes(b"fake image\r\nline two\r\n")
+        (self.repo / "mock.png").write_bytes(fixtures.PNG + b"fake image\r\nline two\r\n")
         fixtures.git(self.repo, "add", ".gitattributes", "mock.png")
         fixtures.git(self.repo, "commit", "-q", "-m", "filtered mock")
         out = self.tmp / "filtered"
@@ -1165,14 +1294,14 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("same bytes are committed", text)
         (self.repo / "docs").mkdir()
-        (self.repo / "docs/mock2.png").write_bytes(b"second mock\r\n")
+        (self.repo / "docs/mock2.png").write_bytes(fixtures.PNG + b"second mock\r\n")
         fixtures.git(self.repo, "add", "docs")
         fixtures.git(self.repo, "commit", "-q", "-m", "second mock")
         fixtures.git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/")
         self.assertFalse((self.repo / "docs/mock2.png").exists())
         sparse = self.tmp / "sparse"
         fixtures.quiet(record.main, "init", str(sparse), "--feature", "f", "--repo", str(self.repo), "--head", "HEAD")
-        copy.write_bytes(b"second mock\r\n")
+        copy.write_bytes(fixtures.PNG + b"second mock\r\n")
         os.utime(copy)
         code, text = fixtures.quiet(artifact_capture.main, str(sparse), "--kind", "screenshot", str(copy))
         self.assertEqual(code, 1, text)
@@ -1188,6 +1317,14 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("not a screenshot file", text)
         source.unlink()
+        for kind, name, data in (("screenshot", "page.png", b"<html>not a picture</html>"),
+                                 ("video", "clip.webm", b"#EXTM3U\n#EXT-X-ENDLIST\n"),
+                                 ("trace", "trace.zip", b"not a zip")):
+            fake = self.scratch / name
+            fake.write_bytes(data)
+            code, text = fixtures.quiet(artifact_capture.main, str(self.out), "--kind", kind, str(fake))
+            self.assertEqual(code, 1, text)
+            self.assertIn(f"content is not a {kind}", text)
         (self.repo / "mock.png").write_bytes(fixtures.PNG + b"mock")
         fixtures.git(self.repo, "add", "mock.png")
         fixtures.git(self.repo, "commit", "-q", "-m", "mock")
