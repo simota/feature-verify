@@ -1520,6 +1520,11 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
         self.assertEqual(code, 1, text)
         self.assertIn("same bytes are committed", text)
+        fixtures.git(self.repo, "config", "filter.lfsish.process", "git-lfs filter-process")
+        fixtures.git(self.repo, "config", "filter.plain.clean", "cat")
+        drivers = artifact_capture.path_dependent_filters(self.repo)   # plus any the machine configures
+        self.assertLessEqual({"pathy", "lfsish"}, drivers)
+        self.assertNotIn("plain", drivers)
 
     def test_a_change_that_only_adds_tests_cannot_be_proven_by_a_mutant(self):
         (self.repo / "tests").mkdir()

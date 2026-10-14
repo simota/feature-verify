@@ -53,7 +53,10 @@ reads cannot be told from the command, but the feature's own files are known.
 Without a pinned base, or for a change that only adds tests, no mutant can prove
 anything: use a base run, or name the criterion in `limitations` with why. The
 mutation is the checkout's only change: an untracked file beside it (a new
-`conftest.py`) is refused too.
+`conftest.py`) is refused too. Files the repository ignores (dependencies, build output)
+are read by every run alike and are not checked; a workspace prepared to
+deceive is outside what the record can prove (README, *Evidence integrity and
+limits*).
 One mutation per run,
 named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`, then remove the worktree. Never leave a mutation in the
