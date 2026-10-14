@@ -131,7 +131,7 @@ def validate_junit(junit):
         object_value(case, "junit case")
         text(case.get("name"), "junit case.name")
         text(case.get("classname", ""), "junit case.classname", empty=True)
-        for key in ("file", "project"):
+        for key in ("file", "project", "message"):
             if key in case:
                 text(case[key], f"junit case.{key}")
         require(isinstance(case.get("status"), str) and case["status"] in counts, "junit case: invalid status")
@@ -188,6 +188,8 @@ def validate_record(record):
             validate_junit(run["junit"])
         if "artifacts" in run:
             string_list(run["artifacts"], f"{run['id']}.artifacts")
+        if "capture_problems" in run:
+            string_list(run["capture_problems"], f"{run['id']}.capture_problems")
         if "overlay" in run:
             string_list(run["overlay"], f"{run['id']}.overlay")
         if "overlay_sha256" in run:
@@ -209,6 +211,9 @@ def validate_record(record):
                 identifier(artifact[key], "RUN" if key == "run" else "ART", f"{artifact['id']}.{key}")
         if "manual" in artifact:
             require(type(artifact["manual"]) is bool, f"{artifact['id']}: invalid manual flag")
+        for key in ("origin", "source", "note", "captured"):
+            if key in artifact:
+                text(artifact[key], f"{artifact['id']}.{key}", empty=True)
         if "commit" in artifact:
             text(artifact["commit"], f"{artifact['id']}.commit")
         for key in ("width", "height"):

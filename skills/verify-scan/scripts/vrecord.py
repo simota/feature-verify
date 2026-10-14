@@ -32,6 +32,7 @@ COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
+TEXT_KINDS = ("log", "junit", "other")
 MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
                   ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
@@ -148,7 +149,8 @@ def locked(out):
 
 # Settings that would let local state answer for the checkout: replacement objects, a file
 # system monitor that reports nothing changed, and attributes outside the repository.
-GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}")
+GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
+                 "-c", "diff.external=", "-c", "color.ui=false")
 
 
 def git(repo, *args, stdin=None):
@@ -196,7 +198,8 @@ def dirty_reason(repo, allow=()):
     counts too, unless it is skip-worktree in a sparse checkout."""
     changed = git(repo, "status", "--porcelain", "--untracked-files=no")
     if changed:
-        return f"tracked change: {changed.splitlines()[0].strip()}"
+        lines = [line.strip() for line in changed.splitlines()]
+        return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
     top = Path(git(repo, "rev-parse", "--show-toplevel"))
     attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
     attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
@@ -223,7 +226,27 @@ def dirty_reason(repo, allow=()):
     for name in untracked.split("\0"):
         if name and (top / name).resolve() not in allowed and not workstation_file(name):
             return f"untracked file {name}"
+    # An uncommitted .gitignore (e.g. `*`) hides itself and the uncommitted tests beside it, and an
+    # uncommitted .gitattributes can install a clean filter; both count, ignored or not, except in
+    # tool-owned directories that ship their own (.pytest_cache, a virtualenv, node_modules).
+    rules = git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore",
+                "--full-name", "--", ":(top,glob)**/.gitignore", ":(top,glob)**/.gitattributes")
+    for name in rules.split("\0"):
+        if name and not tool_owned(top, name):
+            return f"untracked {name} changes which files git reports"
     return None
+
+
+def tool_owned(top, name):
+    """True for a file inside a cache or environment a tool created and ignores itself."""
+    parts = PurePosixPath(name).parts[:-1]
+    if "node_modules" in parts:
+        return True
+    for depth in range(len(parts), 0, -1):
+        directory = top.joinpath(*parts[:depth])
+        if (directory / "CACHEDIR.TAG").is_file() or (directory / "pyvenv.cfg").is_file():
+            return True
+    return False
 
 
 def hidden_entry_change(repo, top, names):
@@ -287,7 +310,7 @@ def git_dirty(repo, allow=()):
 
 def git_tree_digest(repo):
     """Digest of every tracked change relative to HEAD, compared before and after a command."""
-    diff = git(repo, "diff", "--binary", "HEAD")
+    diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
     return hashlib.sha256(diff.encode("utf-8", "surrogateescape")).hexdigest()
 
 
@@ -368,7 +391,12 @@ def register_artifact(out, record, src, kind, **fields):
     if not src.is_file() or src.is_symlink():
         raise RecordError(f"{src}: not a regular file")
     art_id = next_id("ART", record["artifacts"])
-    rel = Path("evidence") / kind / f"{art_id}-{evidence_name(src.name)}"
+    name = evidence_name(src.name)
+    if kind in TEXT_KINDS:
+        # Logs, JUnit and configs are written by the code under test; a .txt suffix keeps a browser
+        # that opens them from the dashboard from rendering them as HTML or SVG outside its CSP.
+        name += ".txt"
+    rel = Path("evidence") / kind / f"{art_id}-{name}"
     dest = safe_artifact_path(out, rel.as_posix())
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -497,11 +525,14 @@ def run_evidence_problems(out, record, broken):
 
 def case_identity(case, root=None):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
-    so the same test in a head checkout and a base worktree is still the same case."""
+    so the same test in a head checkout and a base worktree is still the same case. The run's cwd
+    is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
     file = case.get("file", "")
     if root and PurePosixPath(file).is_absolute():
-        with contextlib.suppress(ValueError):
-            file = PurePosixPath(file).relative_to(root).as_posix()
+        for candidate in (file, os.path.realpath(file)):
+            with contextlib.suppress(ValueError):
+                file = PurePosixPath(candidate).relative_to(root).as_posix()
+                break
     return case.get("project", ""), case.get("classname", ""), case["name"], file
 
 
@@ -523,7 +554,12 @@ def _check_status(check, record, runs, invalid):
         return "weak", invalid[run["id"]]
     case = find_case(run, check["test"])
     if case is None:
-        return "missing", f"{check['test']} is not uniquely identified in {run['id']}'s results"
+        found = [c for c in run["junit"]["cases"] if case_matches(check["test"], c)] if "junit" in run else []
+        if found:
+            projects = sorted({c["project"] for c in found if c.get("project")})
+            hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
+            return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
+        return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
     if case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
     if case["status"] != "passed":
@@ -558,11 +594,12 @@ def _check_status(check, record, runs, invalid):
                    if r.get("level") == check["level"] and r["id"] not in invalid
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")))]
-        red = [r["id"] for r in counter for cases in [same_test(r)]
+        red = [r["id"] + (f" ({cases[0]['message']})" if cases[0].get("message") else "")
+               for r in counter for cases in [same_test(r)]
                if len(cases) == 1 and cases[0]["status"] in FAILING]
         if not red:
             return "weak", f"{check['test']} was never shown to fail without the feature (no failing base/mutant run)"
-        return "ok", f"passed at head, failed in {', '.join(red)}"
+        return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 
@@ -604,13 +641,10 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
 
 def failed_evidence(out, record):
     """Each criterion's cited checks and observations whose evidence shows a failure."""
-    runs = {r["id"]: r for r in record["runs"]}
-    arts = {a["id"]: a for a in record["artifacts"]}
-    broken = artifact_problems(out, record)
-    invalid = run_evidence_problems(out, record, broken)
-    return {c["id"]: [ch for ch in c.get("checks", []) if _check_status(ch, record, runs, invalid)[0] == "failed"]
-            + [o for o in c.get("observations", [])
-               if _observation_status(o, record, arts, broken, runs, invalid)[0] == "failed"]
+    evaluation = evaluate(out, record)[0]
+    return {c["id"]: [item for section in ("checks", "observations")
+                      for item, (status, _) in zip(c.get(section, []), evaluation[c["id"]][section])
+                      if status == "failed"]
             for c in record["criteria"]}
 
 
@@ -626,7 +660,13 @@ def effective_verdict(criterion, computed):
 
 
 def evaluate(out, record):
-    """Compute each criterion's level statuses and verdict from the evidence alone.
+    """(evaluation, broken): `evaluate_all` without the per-run problems."""
+    return evaluate_all(out, record)[:2]
+
+
+def evaluate_all(out, record):
+    """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
+    parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
     Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
     hold one (status, note) per cited item, in the criterion's order, for the report."""
@@ -668,4 +708,4 @@ def evaluate(out, record):
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
                            "checks": checks, "observations": observations}
-    return result, broken
+    return result, broken, invalid

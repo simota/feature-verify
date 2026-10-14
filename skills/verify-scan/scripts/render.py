@@ -41,7 +41,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, case_matches, atomic_write, evaluate, load, locked, run_evidence_problems,
+    IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
 )
 
 TEXT = {
@@ -62,7 +62,8 @@ TEXT = {
            "tally": "{verdict} {count} 件 / 全 {total} 件",
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
            "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
-           "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ"},
+           "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ",
+           "counter": "反証用の変更あり"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "runs": "Runs", "level": "Level",
@@ -81,7 +82,7 @@ TEXT = {
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
-           "cwd": "Working directory", "note": "Note"},
+           "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose"},
 }
 
 CSS = """
@@ -124,7 +125,7 @@ background:#000}figcaption{font-size:.78rem;color:var(--muted);overflow-wrap:any
 .strip{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}.thumb{width:72px}
 .player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:4px}
-td:first-child a,.chip,code{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
+td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.card p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:4px 0}summary{cursor:pointer}
 .lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.88);
@@ -154,11 +155,9 @@ def link(art, label):
 
 
 def human_bytes(count):
-    for unit in ("B", "KB", "MB"):
-        if count < 1024 or unit == "MB":
-            return f"{count:.0f} {unit}" if unit == "B" else f"{count:.1f} {unit}"
-        count /= 1024
-    return f"{count} B"
+    if count < 1024:
+        return f"{count} B"
+    return f"{count / 1024:.1f} KB" if count < 1024 * 1024 else f"{count / 1024 / 1024:.1f} MB"
 
 
 def when(art, t):
@@ -311,7 +310,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
     for art in record["artifacts"]:
         intact = art["id"] not in broken
         thumb = (f'<a href="#lb-{esc(art["id"])}"><img class="thumb" loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
-                 if intact and art["kind"] in ("screenshot", "keyframe") else "")
+                 if intact and art["kind"] in IMAGE_KINDS else "")
         cited = cited_arts.get(art["id"], [])
         # A video is reviewed through its keyframes; credit it with the criteria citing them.
         via = [(cid, a["id"]) for a in record["artifacts"] if a.get("derived_from") == art["id"]
@@ -331,7 +330,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr><td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
-                     f'<td>{esc(art["kind"])}</td>'
+                     f'<td class="nw">{esc(art["kind"])}</td>'
                      f'<td>{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
                      f'<td>{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
                      f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
@@ -361,9 +360,11 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
             overlays += f'<br><span class="note">{link(arts.get(run["mutation"]), "mutation.diff")}</span>'
         if run.get("dirty_reason"):
             overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
-        parts.append(f'<tr id="{esc(run["id"])}"><td>{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
-                     f'<td>{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
-                     + (f' ({esc(t["dirty"])})' if run.get("dirty") else "") + overlays + "</td>"
+        # A base or mutant run is a counterexample: changed on purpose, so "dirty" is expected there.
+        state = (t["counter"] if run["label"] != "head" else t["dirty"]) if run.get("dirty") else ""
+        parts.append(f'<tr id="{esc(run["id"])}"><td class="nw">{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
+                     f'<td class="nw">{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
+                     + (f' ({esc(state)})' if state else "") + overlays + "</td>"
                      f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
                      f'<td>{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
     parts.append("</tbody></table></div>")
@@ -409,10 +410,15 @@ def verdict_reason(c, result):
     return "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
 
 
-def summary_lines(record, evaluation):
+def verdict_tally(evaluation):
     tally = {v: 0 for v in VERDICTS}
     for result in evaluation.values():
         tally[result["effective"]] += 1
+    return tally
+
+
+def summary_lines(record, evaluation):
+    tally = verdict_tally(evaluation)
     lines = [" · ".join(f"{verdict} {count}" for verdict, count in tally.items() if count)
              or "no acceptance criteria"]
     for c in record["criteria"]:
@@ -427,15 +433,12 @@ def render_locked(out, lang):
     record = load(out)
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
-    evaluation, broken = evaluate(out, record)
-    invalid = run_evidence_problems(out, record, broken)
+    evaluation, broken, invalid = evaluate_all(out, record)
     arts = {a["id"]: a for a in record["artifacts"]}
     meta = record["meta"]
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
     cited_arts, cited_tests = citations(record)
-    tally = {v: 0 for v in VERDICTS}
-    for result in evaluation.values():
-        tally[result["effective"]] += 1
+    tally = verdict_tally(evaluation)
     total = sum(tally.values())
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
@@ -468,8 +471,7 @@ def render_locked(out, lang):
         cells = "".join(
             f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
             if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
-        reason = (c.get("rationale", "") if result["computed"] == "NotApplicable"
-                  else verdict_reason(c, result))
+        reason = verdict_reason(c, result)
         parts.append(f'<tr><td><a href="#{esc(c["id"])}">{esc(c["id"])}</a></td>'
                      f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')
@@ -484,7 +486,7 @@ def render_locked(out, lang):
                         else f'<p class="note">{esc(t["none"])}</p>'))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}</footer></main>')
     parts.extend(lightbox(art, t) for art in record["artifacts"]
-                 if art["kind"] in ("screenshot", "keyframe") and art["id"] not in broken)
+                 if art["kind"] in IMAGE_KINDS and art["id"] not in broken)
     parts.append("</body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
     print(f"rendered {out / 'dashboard.html'}")

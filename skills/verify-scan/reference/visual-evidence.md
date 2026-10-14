@@ -25,10 +25,14 @@ the test used is a cropped or failed capture, not evidence.
 
 An agent cannot watch a video. Extract stills first, by scene change when the
 criterion is a transition (a toast, a page change, a loading state), so a short
-state between two fixed samples is not skipped; by interval otherwise:
+state between two fixed samples is not skipped; by interval otherwise. A page
+change or a toast scores only about 0.01-0.05, so start the threshold at 0.02;
+`keyframes.py` warns when fewer than three frames pass. The artifact IDs of a
+run's videos are printed by `run_capture.py` and listed in the dashboard's
+evidence index:
 
 ```sh
-python3 <skill>/scripts/keyframes.py <out> ART-012 --scene 0.3 --max 16
+python3 <skill>/scripts/keyframes.py <out> ART-012 --scene 0.02 --max 16
 python3 <skill>/scripts/keyframes.py <out> ART-012 --every 0.5 --max 16
 ```
 

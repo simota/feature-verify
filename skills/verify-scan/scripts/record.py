@@ -31,6 +31,7 @@ most five new criteria, so a refused write loses at most that batch.
 Exit codes: 0 written, 1 fragment refused (reason on stderr), 2 unreadable input.
 """
 import argparse
+import os
 from pathlib import Path
 import sys
 
@@ -54,7 +55,9 @@ def init(args):
     repo = Path(args.repo).resolve()
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     target = out.resolve()
-    if target == top or top in target.parents:
+    # Compared by file identity, not spelling: on a case-insensitive file system (macOS)
+    # /Users/x/App and /users/x/app/report name the same tree.
+    if any(ancestor.exists() and os.path.samefile(ancestor, top) for ancestor in (target, *target.parents)):
         # Evidence inside the checkout would make runs dirty and lets the tests under review touch it.
         raise RecordError(f"{out} is inside the repository under test ({top}); use a directory outside it")
     meta = {
@@ -80,10 +83,6 @@ def init(args):
         save(out, record)
     print(f"created {out / 'verification.json'} head={meta['head'][:12]}"
           + (f" base={meta['base'][:12]}" if "base" in meta else ""))
-
-
-def check_criterion(c):
-    validate_criterion(c, partial=True)
 
 
 def check_expected_first(c, prior, earlier):
@@ -152,7 +151,7 @@ def merge_locked(out, fragments):
         criteria = fragment.get("criteria", [])
         list_value(criteria, "fragment.criteria")
         for criterion in criteria:
-            check_criterion(criterion)
+            validate_criterion(criterion, partial=True)
         require(len({c["id"] for c in criteria}) == len(criteria), "fragment: duplicate criterion IDs")
         for section in LIST_SECTIONS:
             string_list(fragment.get(section, []), section)
@@ -164,7 +163,6 @@ def merge_locked(out, fragments):
         if len(new) > MAX_NEW:
             raise RecordError(f"{path}: adds {len(new)} criteria; at most {MAX_NEW} per fragment")
         for c in fragment.get("criteria", []):
-            check_criterion(c)
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []))
             candidate = {**known.get(c["id"], {}), **c}

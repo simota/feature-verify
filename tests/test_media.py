@@ -117,6 +117,23 @@ class Keyframes(unittest.TestCase):
         code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "12", "--no-sheet")
         self.assertNotIn("frames stop", text)
 
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_a_manifest_disguised_as_a_video_cannot_pull_in_other_files(self):
+        secret = self.tmp / "secret.mp4"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=1:size=160x120:rate=10", str(secret)], check=True)
+        manifest = self.scratch / "capture.webm"
+        manifest.write_text(
+            '<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" '
+            'mediaPresentationDuration="PT1S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">'
+            '<Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000" width="160" '
+            f'height="120"><BaseURL>file://{secret}</BaseURL></Representation></AdaptationSet></Period></MPD>')
+        code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(manifest))
+        self.assertEqual(code, 0, text)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--max", "2")
+        self.assertEqual(code, 3, text)
+        self.assertEqual([a["kind"] for a in self.artifacts()], ["video"])
+
     def test_invalid_scene_threshold_is_refused(self):
         for value in ("0", "1", "-0.2", "nan"):
             with self.subTest(value=value), mock.patch.object(keyframes.subprocess, "run") as execute:
@@ -140,6 +157,21 @@ class Keyframes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
         self.assertEqual([(f["at_s"], f["at_s_estimated"]) for f in frames], [(0, True), (2, True)])
+
+    def test_scene_threshold_that_lets_almost_nothing_through_warns(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(b"video")
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+
+        def one_frame(command, **kwargs):
+            (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
+            return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=one_frame):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", "0.3", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        self.assertIn("only 1 frame(s) passed --scene 0.3", text)
 
     def test_video_changed_during_extraction_is_refused(self):
         source = self.scratch / "clip.webm"
@@ -204,7 +236,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn("件成功", page)
         self.assertNotIn(" passed, ", page)
         self.assertNotIn('<img loading="lazy" src="evidence/log/', page)   # a cited log is a link, not an image
-        self.assertIn('<a href="evidence/log/ART-001-output.log">ART-001</a>', page)
+        self.assertIn('<a href="evidence/log/ART-001-output.log.txt">ART-001</a>', page)
         self.assertIn('<code class="cmd">', page)
         self.assertIn("suite.py", page)
         self.assertIn(".obs>*{min-width:0}", page)

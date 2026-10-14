@@ -28,9 +28,14 @@ that returns it. This phase runs the head tests where the feature is absent.
 python3 <skill>/scripts/run_capture.py <out> --level unit --label base --cwd <scratch>/base --junit <ignored>/junit.xml -- <unit command>
 ```
 
-Read the failure message in the run log: it must fail on the criterion's
+Read the failure message (the record keeps it per case, and the dashboard
+shows it next to the counterexample): it must fail on the criterion's
 assertion, not on an import error or missing fixture. A wrong-reason failure is
-a limitation, not proof.
+a limitation, not proof. A failure because the new function or element does
+not exist at base shows the test depends on the feature, not that its
+assertion works — enough for a happy path, not for an unhappy path (an error,
+a rejection, a limit): for those, add a mutant run that keeps the API and
+breaks the check.
 
 ## Mutant run (no usable base, or a refactor)
 

@@ -400,6 +400,107 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn('<tr class="cited"><td><span class="chip passed">passed</span></td>'
                       '<td><code>chromium::cart.spec.ts::total</code></td>', page)
 
+    def test_counterexample_reason_and_case_lookup_messages(self):
+        self.criterion(self.add_run(), proof=True)
+        self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                     "<failure message=\"AttributeError: 'Cart' has no attribute 'apply_code'\"/></testcase></testsuite>")
+        note = self.result()["levels"]["unit"][1]
+        self.assertIn("failed in RUN-002 (AttributeError: 'Cart' has no attribute 'apply_code')", note)
+        self.data["criteria"][0]["checks"][0]["test"] = "cart::nope"
+        self.assertIn("is not in RUN-001's results", self.result()["levels"]["unit"][1])
+        run = self.add_run(xml="<testsuite><testcase classname='a' name='total'/><testcase classname='b' name='total'/></testsuite>")
+        self.data["criteria"][0]["checks"] = [{"run": run["id"], "test": "total", "level": "unit"}]
+        self.assertIn("matches 2 cases", self.result()["levels"]["unit"][1])
+
+    def test_runs_that_cannot_count(self):
+        cases = (({"exit_code": -9}, "did not finish with a normal exit code"),
+                 ({"xml": "<testsuite/>"}, "has no test cases"))
+        for fields, reason in cases:
+            with self.subTest(reason=reason):
+                run = self.add_run(**fields)
+                self.assertIn(reason, vrecord.run_evidence_problems(self.out, self.data, {})[run["id"]])
+        first, second = self.add_run(), self.add_run()
+        second["log"] = first["log"]
+        self.assertIn("does not identify its own captured log",
+                      vrecord.run_evidence_problems(self.out, self.data, {})[second["id"]])
+
+    def test_check_statuses_for_wrong_citations(self):
+        head = self.add_run()
+        base = self.add_run(label="base", failed=True)
+        skipped = self.add_run(xml="<testsuite><testcase classname='cart' name='total'><skipped/></testcase></testsuite>")
+        criterion = self.criterion(head)
+        for check, expected in (({"run": "RUN-099"}, ("missing", "unknown run")),
+                                ({"run": base["id"]}, ("weak", "not a clean run at the pinned head")),
+                                ({"run": head["id"], "level": "e2e"}, ("weak", "cited as e2e")),
+                                ({"run": skipped["id"]}, ("weak", "skipped is not a pass"))):
+            with self.subTest(check=check):
+                criterion["levels"] = [check.get("level", "unit")]
+                criterion["checks"] = [{"run": head["id"], "test": "cart::total", "level": "unit", **check}]
+                status, note = self.result()["levels"][criterion["levels"][0]]
+                self.assertEqual(status, expected[0], note)
+                self.assertIn(expected[1], note)
+
+    def test_observation_statuses_for_wrong_or_unprovable_media(self):
+        head = self.add_run()
+        timed_out = self.add_run(timed_out=True, exit_code=None)
+        criterion = self.criterion(head)
+        criterion["levels"] = ["unit", "visual", "video"]
+        criterion["expected"] = {"visual": "total", "video": "toast"}
+        image = self.out / "shot.png"
+        image.write_bytes(fixtures.PNG)
+        commit = self.data["meta"]["head"]
+        old = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit="c" * 40, manual=True)
+        bare = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit=commit)
+        from_bad_run = vrecord.register_artifact(self.out, self.data, image, "screenshot", commit=commit,
+                                                 run=timed_out["id"])
+        not_video = vrecord.register_artifact(self.out, self.data, image, "keyframe", commit=commit,
+                                              derived_from=bare["id"])
+        video_source = self.out / "clip.webm"
+        video_source.write_bytes(b"video")
+        video = vrecord.register_artifact(self.out, self.data, video_source, "video", commit=commit, manual=True)
+        frame = vrecord.register_artifact(self.out, self.data, image, "keyframe", commit=commit,
+                                          derived_from=video["id"])
+        (self.out / video["path"]).write_bytes(b"tampered")
+        broken = vrecord.artifact_problems(self.out, self.data)
+        for level, art, expected in (("visual", "ART-099", ("missing", "unknown artifact")),
+                                     ("visual", old["id"], ("weak", "not captured at the pinned head")),
+                                     ("visual", bare["id"], ("weak", "no captured run or manual provenance")),
+                                     ("visual", from_bad_run["id"], ("weak", "timed out")),
+                                     ("video", not_video["id"], ("weak", "not a keyframe extracted from a captured video")),
+                                     ("video", frame["id"], ("weak", broken[video["id"]]))):
+            with self.subTest(art=art):
+                criterion["observations"] = [{"artifact": art, "level": level, "expected": criterion["expected"][level],
+                                              "observed": "x", "matches": True}]
+                status, note = self.result()["levels"][level]
+                self.assertEqual(status, expected[0], note)
+                self.assertIn(expected[1], note)
+
+    def test_gate_reports_incomplete_criteria(self):
+        run = self.add_run()
+        self.data["criteria"] = [
+            {"id": "AC-001", "levels": ["unit"], "checks": [{"run": run["id"], "test": "cart::total", "level": "unit"}]},
+            {"id": "AC-002", "statement": "out of scope", "levels": ["unit"], "verdict": "NotApplicable"},
+            {"id": "AC-003", "statement": "picture only", "levels": ["visual"], "verdict": "Unverified"}]
+        self.data["decisions"] = ["AC-002 and AC-003 are listed"]
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        for message in ("AC-001 has no acceptance statement", "AC-001 has no declared verdict",
+                        "AC-002 is NotApplicable without a rationale", "AC-003 requires no automated level"):
+            self.assertIn(message, text)
+        self.data["criteria"] = []
+        vrecord.save(self.out, self.data)
+        self.assertIn("no acceptance criteria recorded",
+                      fixtures.quiet(contract_check.main, str(self.out), "--no-render")[1])
+
+    def test_symlinked_spelling_of_the_checkout_is_the_same_case(self):
+        real = self.out / "real"
+        real.mkdir()
+        alias = self.out / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        case = {"name": "t", "file": f"{alias}/tests/a.py"}
+        self.assertTrue(vrecord.same_case(case, {"name": "t", "file": "tests/a.py"}, str(real), None))
+
     def test_ambiguous_repeat_cannot_hide_a_failure(self):
         self.criterion(self.add_run(level="e2e"))
         self.add_run(level="e2e")
@@ -437,6 +538,31 @@ class EvidenceGate(unittest.TestCase):
                 source.write_text(xml)
                 with self.assertRaises(vrecord.RecordError):
                     run_capture.parse_junit(source)
+
+    def test_a_group_of_zombies_does_not_lose_the_run(self):
+        with mock.patch.object(run_capture.os, "killpg", side_effect=PermissionError("EPERM")), \
+                (self.out / "process.log").open("wb") as log:
+            status, timed_out = run_capture.execute([sys.executable, "-c", "pass"], self.out, log, 10)
+        self.assertEqual((status, timed_out), (0, False))
+
+    def test_a_busy_checkout_refuses_a_second_capture(self):
+        repo = self.out / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        with run_capture.capture_lock(repo, 1):
+            with self.assertRaises(vrecord.RecordError):
+                with run_capture.capture_lock(repo, 0.2):
+                    pass
+
+    def test_ffmpeg_timeout_leaves_no_keyframes(self):
+        source = self.out / "video.mp4"
+        source.write_bytes(b"video")
+        vrecord.register_artifact(self.out, self.data, source, "video", commit=self.data["meta"]["head"], manual=True)
+        vrecord.save(self.out, self.data)
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 1)):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001")
+        self.assertEqual(code, 3, text)
+        self.assertEqual([a["kind"] for a in vrecord.load(self.out)["artifacts"]], ["video"])
 
     def test_timeout_terminates_nondetached_children(self):
         marker = self.out / "late-child-output"
@@ -790,6 +916,80 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("b.verify.config.json", run["dirty_reason"])
         overlay = next(a for a in self.saved()["artifacts"] if a["id"] == run["overlay_artifact"])
         self.assertEqual((self.out / overlay["path"]).read_text(), "{}\n")
+
+    def test_text_evidence_is_stored_inert_and_repository_diff_drivers_do_not_run(self):
+        self.run_suite("unit", "head")
+        paths = [a["path"] for a in self.saved()["artifacts"] if a["kind"] in ("log", "junit")]
+        self.assertTrue(paths and all(path.endswith(".txt") for path in paths), paths)
+        marker = self.scratch / "diff-driver-ran"
+        fixtures.git(self.repo, "config", "diff.external", f"touch {marker}")
+        (self.repo / "status.txt").write_text("edited\n")
+        vrecord.git_tree_digest(self.repo)
+        self.assertFalse(marker.exists())
+
+    def test_non_string_artifact_text_is_an_unreadable_record(self):
+        self.run_suite("unit", "head")
+        data = self.saved()
+        data["artifacts"][0]["origin"] = 5
+        (self.out / vrecord.RECORD).write_text(json.dumps(data))
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
+
+    def test_uncommitted_ignore_or_attribute_files_are_dirty_outside_tool_caches(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        (tests / "test_new.py").write_text("# uncommitted test\n")
+        (tests / ".gitignore").write_text("*\n")                 # hides itself and the test
+        self.assertIn("tests/.gitignore", vrecord.dirty_reason(self.repo) or "")
+        (tests / ".gitignore").unlink()
+        (tests / "test_new.py").unlink()
+        (self.repo / ".gitattributes").write_text("*.txt filter=hide\n")
+        self.assertIn(".gitattributes", vrecord.dirty_reason(self.repo) or "")
+        (self.repo / ".gitattributes").unlink()
+        for cache, marker in ((".pytest_cache", "CACHEDIR.TAG"), (".venv", "pyvenv.cfg"), ("node_modules/x", None)):
+            directory = self.repo / cache
+            directory.mkdir(parents=True)
+            (directory / ".gitignore").write_text("*\n")
+            if marker:
+                (directory / marker).write_text("")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+
+    def test_coloured_local_diff_config_does_not_reach_the_mutation_diff(self):
+        fixtures.git(self.repo, "config", "color.diff", "always")
+        (self.repo / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+        run = self.saved()["runs"][-1]
+        diff = next(a for a in self.saved()["artifacts"] if a["id"] == run["mutation"])
+        self.assertNotIn("\x1b[", (self.out / diff["path"]).read_text())
+
+    def test_committed_image_elsewhere_in_a_monorepo_is_refused(self):
+        (self.repo / "design").mkdir()
+        (self.repo / "design/mock.png").write_bytes(fixtures.PNG + b"monorepo mock")
+        (self.repo / "pkg").mkdir()
+        (self.repo / "pkg/README").write_text("package\n")
+        fixtures.git(self.repo, "add", "design", "pkg")
+        fixtures.git(self.repo, "commit", "-q", "-m", "monorepo")
+        out = self.tmp / "pkgreport"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo / "pkg"), "--head", "HEAD")
+        copy = self.scratch / "copy.png"
+        copy.write_bytes(fixtures.PNG + b"monorepo mock")
+        code, text = fixtures.quiet(artifact_capture.main, str(out), "--kind", "screenshot", str(copy))
+        self.assertEqual(code, 1, text)
+        self.assertIn("same bytes are committed", text)
+
+    def test_capture_output_names_artifacts_missing_junit_and_unusable_head_runs(self):
+        code, text = self.run_suite("unit", "head")
+        self.assertIn("  ART-003 screenshot ", text)
+        (self.repo / "out/junit.xml").unlink()
+        code, text = self.capture_command("pass")                 # writes no JUnit
+        self.assertEqual(code, 0, text)
+        self.assertIn("was not created by this run", self.saved()["runs"][-1]["junit_problem"])
+        self.assertIn("UNUSABLE (", text)
+        self.assertIn("no unit check can be ok in this output directory", text)
+
+    def test_dirty_reason_counts_every_tracked_change(self):
+        (self.repo / "status.txt").write_text("edited\n")
+        (self.repo / "suite.py").write_text("# edited\n")
+        self.assertIn("(+1 more)", vrecord.dirty_reason(self.repo))
 
     def test_dirty_head_run_is_announced_at_capture(self):
         (self.repo / "notes.txt").write_text("uncommitted")

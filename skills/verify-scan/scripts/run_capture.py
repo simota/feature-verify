@@ -26,7 +26,8 @@ after the command started and differ from their pre-run filesystem snapshot.
 Unchanged recent files are not reused. A per-checkout lock serializes captures;
 JUnit and media are copied before the record lock so their parsed and hashed
 bytes agree. The checkout and explicit overlays are checked again after the
-command, and timeout cleanup terminates its non-detached process group. `--collect` registers
+command, and after every run, finished or timed out, its non-detached process group
+is killed, so no background child outlives the capture. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
 
@@ -59,14 +60,13 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, dirty_reason, git, git_commit, git_tree_digest, load, locked,
+    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
     next_id, register_artifact, registering, save, sha256_file, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
-MEDIA = MEDIA_SUFFIXES
 
 
 def file_state(path):
@@ -90,7 +90,7 @@ def media_files(directory):
         directories[:] = sorted(d for d in directories if not (Path(parent) / d).is_symlink())
         for name in sorted(files):
             path = Path(parent) / name
-            if path.suffix.lower() in MEDIA and file_state(path) is not None:
+            if path.suffix.lower() in MEDIA_SUFFIXES and file_state(path) is not None:
                 yield path
 
 
@@ -136,7 +136,8 @@ def execute(command, cwd, log, timeout):
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # Gone, or (macOS) only zombies left in the group: nothing to stop.
             pass
         process.wait()
 
@@ -189,7 +190,8 @@ def capture_in_checkout(args, out, meta, cwd):
         raise RecordError("no base is pinned; use a mutant run, or record.py init --base in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
-    mutation = git(cwd, "diff", "--binary", "HEAD") if args.label == "mutant" else ""
+    mutation = (git(cwd, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
+                if args.label == "mutant" else "")
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
@@ -229,8 +231,10 @@ def capture_in_checkout(args, out, meta, cwd):
         if junit:
             try:
                 state = file_state(junit)
-                if state is None or state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
-                    raise RecordError(f"{junit} was not written by this run (unchanged, stale or non-regular)")
+                if state is None:
+                    raise RecordError(f"{junit} was not created by this run (missing or not a regular file)")
+                if state == before_junit or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    raise RecordError(f"{junit} was not written by this run (unchanged or stale)")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
             except (RecordError, OSError) as exc:
@@ -282,17 +286,18 @@ def capture_in_checkout(args, out, meta, cwd):
                 collected = []
                 for path, frozen in media:
                     try:
-                        collected.append(register_artifact(out, record, frozen, MEDIA[path.suffix.lower()],
-                                                           run=run_id, commit=commit, origin=str(path))["id"])
+                        collected.append(register_artifact(out, record, frozen, MEDIA_SUFFIXES[path.suffix.lower()],
+                                                           run=run_id, commit=commit, origin=str(path)))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
                         capture_problems.append(str(exc))
                 if capture_problems:
                     run["capture_problems"] = capture_problems
-                run["artifacts"] = collected
+                run["artifacts"] = [entry["id"] for entry in collected]
                 record["runs"].append(run)
                 save(out, record)
     summary = run.get("junit")
+    unusable = run_problem(run, {}) if args.label == "head" else None
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
@@ -300,6 +305,12 @@ def capture_in_checkout(args, out, meta, cwd):
           + f" artifacts={len(collected)}"
           + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
              if run.get("dirty") and args.label == "head" else ""))
+    for entry in collected:
+        print(f"  {entry['id']} {entry['kind']} {entry.get('origin', '')}")
+    if unusable:
+        # Every clean head run of a level counts against that level's checks (record-schema.md).
+        print(f"UNUSABLE ({unusable}): no {args.level} check can be ok in this output directory; fix the "
+              "cause and start over in a new one (record-schema.md, Resolving violations)")
 
 
 def main(argv=None):
@@ -320,7 +331,7 @@ def main(argv=None):
     try:
         capture(args)
     except RecordError as exc:
-        print(f"refused: {exc}", file=sys.stderr)
+        print(f"{'unreadable' if exc.code == 2 else 'refused'}: {exc}", file=sys.stderr)
         return exc.code
     except OSError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)

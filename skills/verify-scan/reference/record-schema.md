@@ -83,10 +83,12 @@ from operating-system and editor files (`.DS_Store`, `._*`, `Thumbs.db`,
 `.git/info/attributes` is dirty; an index entry marked assume-unchanged or
 skip-worktree is dirty when its content differs; replacement objects,
 `core.fsmonitor`, `core.attributesFile` and `GIT_*` environment variables are
-ignored. A run records why it is dirty in `dirty_reason`. Not detected: an
-untracked `.gitignore` that ignores itself and the files beside it — as with any
-edit to the record, the hashes cannot prove the workspace was not prepared to
-deceive (README, *Evidence integrity and limits*).
+ignored, as are a repository's external diff and textconv drivers. An
+untracked `.gitignore` or `.gitattributes` is dirty even when it ignores itself,
+except inside a directory a tool owns (one with `CACHEDIR.TAG` or `pyvenv.cfg`,
+or under `node_modules`). A run records why it is dirty in `dirty_reason`. The
+hashes still cannot prove the workspace was not prepared to deceive (README,
+*Evidence integrity and limits*).
 
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
 `overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
