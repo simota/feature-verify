@@ -217,7 +217,9 @@ def dirty_reason(repo, allow=()):
     git status and git diff would not look at it; such an entry missing from the work tree
     counts too, unless it is skip-worktree in a sparse checkout. A checked-out submodule is
     held to the same rules, whatever `submodule.*.ignore` says."""
-    changed = git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none")
+    # A submodule's commit and its modified files count here, whatever `submodule.*.ignore` says; files
+    # untracked inside it are left to the recursive check below, which honours ALLOW.
+    changed = git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked")
     if changed:
         lines = [line.strip() for line in changed.splitlines()]
         return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
@@ -227,7 +229,7 @@ def dirty_reason(repo, allow=()):
         # Untracked files inside a submodule are invisible to the parent's status; an uninitialized
         # one (no .git) is an empty directory, and git commands there would run in the parent.
         if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
-            reason = dirty_reason(top / name)
+            reason = dirty_reason(top / name, allow)
             if reason:
                 return f"submodule {name}: {reason}"
     attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))

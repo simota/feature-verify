@@ -1233,6 +1233,8 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "config", "submodule.vendor.ignore", "all")
         (self.repo / "vendor/new_test.py").write_text("# untracked\n")
         self.assertIn("vendor", vrecord.dirty_reason(self.repo) or "")
+        # A file the run uses on purpose (an overlay, a manual capture) is allowed inside a submodule too.
+        self.assertIsNone(vrecord.dirty_reason(self.repo, [self.repo / "vendor/new_test.py"]))
         (self.repo / "vendor/new_test.py").unlink()
         (self.repo / "vendor/lib.py").write_text("x = 2\n")
         self.assertIn("vendor", vrecord.dirty_reason(self.repo) or "")
