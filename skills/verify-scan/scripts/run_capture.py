@@ -61,7 +61,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    next_id, register_artifact, registering, save, sha256_file, tracked_diff, utc_now,
+    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, register_artifact, registering, save, sha256_file,
+    tracked_diff, utc_now,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -198,6 +199,28 @@ def execute(command, cwd, log, timeout, lock_fd=None):
             os.ftruncate(lock_fd, 0)
 
 
+def mutation_outside_feature(cwd, meta, mutation):
+    """The first path a mutation changes that is test code, a submodule moved to another commit,
+    or (with a pinned base) a file the feature did not change; None when it breaks only the feature.
+    A change that only adds tests for code that already existed modifies no feature file; then any
+    file but test code may be broken."""
+    paths = sorted(diff_paths(mutation))
+    feature = None
+    if "base" in meta:
+        feature = {name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
+                                        meta["base"], meta["head"], "--").split("\0")
+                   if name and not is_test_path(name)} or None
+    for path in paths:
+        if path == OPAQUE_SUBMODULE_CHANGE:
+            return "a submodule's commit"
+        if is_test_path(path):
+            return f"{path} (test code)"
+        # A file inside a submodule the feature moved belongs to the feature.
+        if feature is not None and not any(path == name or path.startswith(name + "/") for name in feature):
+            return f"{path} (not part of the feature)"
+    return None
+
+
 def snapshot(source, destination):
     """Copy before taking the record lock; parsing and hashing use these same bytes."""
     before = file_state(source)
@@ -257,6 +280,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
+    if args.label == "mutant":
+        outside = mutation_outside_feature(cwd, meta, mutation)
+        if outside:
+            raise RecordError(f"the mutation changes {outside}; break only the feature's own code, a file the "
+                              "change itself modified (git diff --name-only <base> <head>), never tests or their runner")
     junit = (cwd / args.junit) if args.junit else None
     before_junit = file_state(junit) if junit else None
     directories = []

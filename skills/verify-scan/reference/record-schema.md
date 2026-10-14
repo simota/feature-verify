@@ -90,8 +90,11 @@ changes no test code — nothing under a test directory (`tests/`, `spec/`,
 command (`playwright.config.ts`, `pytest.ini`, `package.json`, `pyproject.toml`,
 `Makefile`, `pom.xml`, …), no submodule moved to another commit — and not the
 file the cited test is defined in (its `file`, or what its classname names): a
-test broken by editing test code shows nothing. These are conventions, not a
-proof; the mutation diff stays linked from the report for the reader to judge.
+test broken by editing test code shows nothing, and neither does a file the
+run's command names (`python suite.py`). These are conventions, not a proof;
+`run_capture.py` also refuses, with a pinned base, a mutation outside the files
+the change modified, and the mutation diff stays linked from the report for the
+reader to judge.
 
 Dirty ignores local git settings: only the repository's `.gitignore` files hide
 an untracked file (`.git/info/exclude` and `core.excludesFile` do not), apart

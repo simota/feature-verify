@@ -629,6 +629,11 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["Makefile"], True),
                  ("", "cart", ["src/packages.json"], False),
                  ("", "cart", [vrecord.OPAQUE_SUBMODULE_CHANGE], True)]
+        self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
+        self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
+        self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
+        renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
+        self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         for file, classname, paths, expected in cases:
             with self.subTest(classname=classname, paths=paths):
                 self.assertEqual(vrecord.mutates_test(file, classname, paths), expected)
@@ -1353,6 +1358,7 @@ class CaptureAndMerge(unittest.TestCase):
         (module / "tests").mkdir(parents=True)
         fixtures.git(module, "init", "-q")
         (module / "tests/test_lib.py").write_text("assert True\n")
+        (module / "lib.py").write_text("ok = True\n")
         fixtures.git(module, "add", ".")
         fixtures.git(module, "commit", "-q", "-m", "lib")
         fixtures.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(module), "vendor")
@@ -1362,10 +1368,39 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "vendor/tests/test_lib.py").write_text("assert False\n")
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
                                     "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 1, text)
+        self.assertIn("vendor/tests/test_lib.py (test code)", text)
+        fixtures.git(self.repo / "vendor", "checkout", "--", "tests")
+        (self.repo / "vendor/lib.py").write_text("ok = False\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--", sys.executable, "-c", "pass")
         self.assertEqual(code, 0, text)
         saved = json.loads((out / vrecord.RECORD).read_text())
         diff = next(a for a in saved["artifacts"] if a["id"] == saved["runs"][-1]["mutation"])
-        self.assertIn("+++ b/vendor/tests/test_lib.py", (out / diff["path"]).read_text())
+        self.assertIn("+++ b/vendor/lib.py", (out / diff["path"]).read_text())
+
+    def test_a_mutation_must_stay_inside_the_feature(self):
+        # The pinned change modified status.txt only; suite.py is the test runner the command names.
+        (self.repo / "suite.py").write_text((self.repo / "suite.py").read_text() + "\nraise SystemExit(1)\n")
+        code, text = self.run_suite("unit", "mutant")
+        self.assertEqual(code, 1, text)
+        self.assertIn("suite.py (not part of the feature)", text)
+        fixtures.git(self.repo, "checkout", "--", "suite.py")
+        (self.repo / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant")[0], 0)
+
+    def test_a_change_that_only_adds_tests_may_mutate_existing_code(self):
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests/test_status.py").write_text("# new test for existing behaviour\n")
+        fixtures.git(self.repo, "add", "tests")
+        fixtures.git(self.repo, "commit", "-q", "-m", "tests only")
+        out = self.tmp / "tests-only"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~1")
+        (self.repo / "status.txt").write_text("fail\n")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "mutant",
+                                    "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 0, text)
 
     def test_a_submodule_moved_to_another_commit_is_no_mutation_of_the_feature(self):
         diff = ("diff --git a/vendor b/vendor\nindex 1111111..2222222 160000\n--- a/vendor\n+++ b/vendor\n"

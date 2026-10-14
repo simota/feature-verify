@@ -665,23 +665,32 @@ def mutated_files(out, record, invalid):
             diff = safe_artifact_path(out, arts[run["mutation"]]["path"]).read_text(encoding="utf-8", errors="replace")
         except (RecordError, OSError):
             continue
-        paths = set()
-        # A submodule moved to another commit shows only its two commit IDs: what changed inside is
-        # unknown, so it is never a mutation of the feature alone. (`-dirty` marks content changes,
-        # which tracked_diff spells out file by file.)
-        commits = {sign: line.split()[-1].removesuffix("-dirty") for line in diff.splitlines()
-                   for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
-        if commits.get("-") != commits.get("+"):
-            paths.add(OPAQUE_SUBMODULE_CHANGE)
-        for line in diff.splitlines():
-            if line.startswith(("--- a/", "+++ b/")):
-                paths.add(line[6:].rstrip("\t"))
-            elif line.startswith(('--- "a/', '+++ "b/')):
-                paths.add(line[7:].rstrip('"'))
-            elif line.startswith("diff --git a/") and " b/" in line:
-                paths.add(line[len("diff --git a/"):].split(" b/", 1)[0])
-        result[run["id"]] = paths
+        result[run["id"]] = diff_paths(diff)
     return result
+
+
+def diff_paths(diff):
+    """Every path a tracked_diff changes: both sides of a modification, rename or copy."""
+    paths = set()
+    # A submodule moved to another commit shows only its two commit IDs: what changed inside is
+    # unknown, so it is never a mutation of the feature alone. (`-dirty` marks content changes,
+    # which tracked_diff spells out file by file.)
+    commits = {sign: line.split()[-1].removesuffix("-dirty") for line in diff.splitlines()
+               for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
+    if commits.get("-") != commits.get("+"):
+        paths.add(OPAQUE_SUBMODULE_CHANGE)
+    for line in diff.splitlines():
+        if line.startswith(("--- a/", "+++ b/")):
+            paths.add(line[6:].rstrip("\t"))
+        elif line.startswith(('--- "a/', '+++ "b/')):
+            paths.add(line[7:].rstrip('"'))
+        elif line.startswith("diff --git a/") and " b/" in line:
+            old, _, new = line[len("diff --git a/"):].partition(" b/")
+            paths.update((old, new))
+        elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
+            # A pure rename or copy has no ---/+++ lines; these name both sides exactly.
+            paths.add(line.split(" ", 2)[2].strip('"'))
+    return paths
 
 
 OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
@@ -707,10 +716,14 @@ def is_test_path(path):
     return bool(parts) and (any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.match(parts[-1])))
 
 
-def mutates_test(file, classname, paths):
-    """True when a mutation diff changes a test file or the file the case is defined in: a test
-    broken by editing a test shows nothing about the feature."""
+def mutates_test(file, classname, paths, command=()):
+    """True when a mutation diff changes test code, the file the case is defined in, or a file the
+    run's COMMAND names (`python suite.py`): a test broken by editing a test or its runner shows
+    nothing about the feature."""
     if any(is_test_path(path) for path in paths):
+        return True
+    named = {arg.removeprefix("./") for arg in command if arg and not arg.startswith("-")}
+    if any(path == arg or path.endswith("/" + arg) for path in paths for arg in named):
         return True
     stems = {str(PurePosixPath(p).with_suffix("")) for p in paths}
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
@@ -783,7 +796,8 @@ def _check_status(check, record, runs, invalid, mutated=None):
         tampered = [r["id"] for r, _ in failing
                     if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
                                                                    case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()))]
+                                                                   (mutated or {}).get(r["id"], ()),
+                                                                   r.get("command", ()))]
         red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
                for r, failed in failing if r["id"] not in tampered]
         if not red:
