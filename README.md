@@ -48,7 +48,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
-| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, video filmstrips, evidence index; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
+| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair with its pixel diff folded under it, video filmstrips, evidence index; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests |
 
 Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).

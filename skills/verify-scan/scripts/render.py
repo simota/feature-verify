@@ -103,7 +103,11 @@ TEXT = {
            "state": "時点", "before": "変更前", "after": "変更後", "before_result": "変更前（base）",
            "after_result": "変更後（head）", "compare": "変更前後の比較", "no_capture": "引用なし", "perf": "性能",
            "metric": "指標", "median": "中央値", "change": "変化", "budget": "予算", "limit": "上限",
-           "samples": "サンプル", "timed": "計測 {n} 回・中央値 {wall}", "truncated": "以降 {n} 行を省略", "full": "全文"},
+           "samples": "サンプル", "timed": "計測 {n} 回・中央値 {wall}", "truncated": "以降 {n} 行を省略", "full": "全文",
+           "diff": "差分", "diff_changed": "画素の {share} が変化 · 範囲 x={x} y={y} {w}×{h}",
+           "diff_same": "変更前後の画素が同一で、変化が写っていません", "diff_resized": "サイズが違うため画素を比較していません（{before} → {after}）",
+           "diff_unsupported": "差分を計算できません: {reason}", "diff_large": "画像が大きいため差分画像は省略しています",
+           "diff_alt": "変更後の画像の上で変化した画素を強調した差分"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -142,7 +146,12 @@ TEXT = {
            "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
            "after_result": "After (head)", "compare": "Before and after", "no_capture": "none cited", "perf": "Performance",
            "metric": "Metric", "median": "median", "change": "Change", "budget": "Budget", "limit": "limit",
-           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown", "full": "full text"},
+           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown", "full": "full text",
+           "diff": "Diff", "diff_changed": "{share} of pixels changed · box x={x} y={y} {w}×{h}",
+           "diff_same": "Before and after have the same pixels: no change is shown",
+           "diff_resized": "Sizes differ, so pixels are not compared ({before} → {after})",
+           "diff_unsupported": "No diff: {reason}", "diff_large": "The picture is too large to embed its diff",
+           "diff_alt": "Diff: the changed pixels highlighted on the after picture"},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -163,7 +172,7 @@ CSS = """
 --failed:#f0857d;--missing:#a39d90;--na:#a6b4e0;--cite:#93aef0}
 *{box-sizing:border-box}html{scroll-padding-top:64px}body{margin:0;background:var(--bg);color:var(--fg);
 font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:1120px;margin:0 auto;padding:0 16px 72px;counter-reset:sec}
+main{padding:0 clamp(16px,2.5vw,40px) 72px;counter-reset:sec}
 h1,h2,h3,h4{line-height:1.35}
 h2{font:600 1.25rem/1.35 var(--serif);margin:56px 0 16px;padding-top:12px;border-top:2px solid var(--fg);
 display:flex;align-items:baseline;gap:12px}
@@ -176,7 +185,7 @@ code{font:.84em/1.5 var(--mono)}:focus-visible{outline:2px solid var(--accent);o
 .count{font:500 .78rem var(--mono);color:var(--muted)}.count:before{content:"("}.count:after{content:")"}
 .note{color:var(--muted);font-size:.85rem}.meta{color:var(--muted);font-size:.85rem;margin:0}.meta code{color:var(--fg)}
 .top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
-.top-in{max-width:1120px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
+.top-in{padding:8px clamp(16px,2.5vw,40px);display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.9rem;min-width:0}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
 .brand span:last-child{font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -278,6 +287,9 @@ min-width:0}.pair-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;
 .pair-body img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;object-position:top;background:var(--surface-2);
 border:1px solid var(--line);border-radius:2px}.pair-body .cmp-none{aspect-ratio:4/3;display:grid;place-items:center;padding:8px}
 .pair-body .mark{font-size:.75rem;margin-top:2px;overflow-wrap:anywhere}
+.diff{margin-top:8px;font-size:.8rem}.diff summary{cursor:pointer;color:var(--muted)}
+.diff img{display:block;width:100%;margin-top:6px;border:1px solid var(--line);border-radius:2px;background:var(--surface-2)}
+.diff-note{margin:8px 0 0;font-size:.8rem;color:var(--muted)}.diff-note.weak{color:var(--weak)}
 pre.txt{margin:0;max-height:360px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:2px;
 padding:8px 0;font:.78rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 pre.txt span{display:block;padding:0 10px}pre.txt .del{background:color-mix(in srgb,var(--failed) 14%,transparent)}
@@ -673,8 +685,41 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None):
             + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
 
 
-def comparison(record, evaluation, arts, broken, t, texts=None):
-    """Every criterion's before and after pictures, one pair per level, so the whole change is seen at once."""
+def diff_view(out, pair_id, before, after, t):
+    """Where the after picture differs from the before one, folded under the pair so the pictures
+    themselves stay the default view: the changed share and box, and a composite (imagediff.py) that
+    opens in the viewer. Derived from the two hashed files at render time, never recorded."""
+    import imagediff
+    from vrecord import safe_artifact_path
+    old, new = safe_artifact_path(out, before["path"]), safe_artifact_path(out, after["path"])
+    result = imagediff.compare(old, new)
+    status = result["status"]
+    if status == "identical":
+        return f'<p class="diff-note weak">{esc(t["diff_same"])}</p>'
+    if status == "resized":
+        sizes = {k: "×".join(map(str, result[f"{k}_size"])) for k in ("before", "after")}
+        return f'<p class="diff-note">{esc(t["diff_resized"].format(**sizes))}</p>'
+    if status == "unsupported":
+        return f'<p class="diff-note">{esc(t["diff_unsupported"].format(reason=result["reason"]))}</p>'
+    x, y, w, h = result["box"]
+    share = result["changed"] / result["total"]
+    summary = t["diff_changed"].format(share=f"{share:.2%}", x=x, y=y, w=w, h=h)
+    image = imagediff.composite(old, new, result)
+    if image is None:
+        return (f'<details class="diff"><summary>{esc(t["diff"])} · {esc(summary)}</summary>'
+                f'<p class="note">{esc(t["diff_large"])}</p></details>')
+    src = "data:image/png;base64," + base64.b64encode(image).decode()
+    lb = f"lb-diff-{pair_id}"
+    caption = f'{esc(before["id"])} → {esc(after["id"])} · {esc(summary)}'
+    return (f'<details class="diff"><summary>{esc(t["diff"])} · {esc(summary)}</summary>'
+            f'<a href="#{esc(lb)}"><img loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}"></a></details>'
+            f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
+            f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
+
+
+def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
+    """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
+    once, each image pair with its diff folded under it."""
     pairs = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
@@ -691,7 +736,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None):
                              f'{esc(c.get("statement", ""))}</span></div><div class="pair-body">{"".join(cells)}</div></div>')
         for level, items in by_level(c, result):
             panes = output_panes(items, texts or {}, t, limit=12) if level == "output" else {}
-            cells = []
+            cells, pictures = [], {}
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
 
@@ -704,6 +749,8 @@ def comparison(record, evaluation, arts, broken, t, texts=None):
                     body = f'<p class="cmp-none">{esc(t["no_capture"])}</p>'
                 else:
                     art = arts.get(obs["artifact"]) if obs["artifact"] not in broken else None
+                    if art and art["kind"] in IMAGE_KINDS:
+                        pictures[state] = art
                     pane = panes.get((state, obs["artifact"]))
                     body = (pane if pane else
                             f'<a href="#lb-{esc(art["id"])}"><img loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
@@ -719,7 +766,9 @@ def comparison(record, evaluation, arts, broken, t, texts=None):
             pairs.append(f'<div class="pair v-{esc(result["effective"])}"><div class="pair-head">'
                          f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">{esc(level)}</span>{chip(status)}'
                          f'<span class="stmt" title="{esc(c.get("statement", ""))}">{esc(c.get("statement", ""))}</span></div>'
-                         f'<div class="pair-body">{"".join(cells)}</div></div>')
+                         f'<div class="pair-body">{"".join(cells)}</div>'
+                         + (diff_view(out, f'{c["id"]}-{level}', pictures["before"], pictures["after"], t)
+                            if out and len(pictures) == 2 else "") + "</div>")
     if not pairs:
         return ""
     return (f'<h2 class="num" id="compare">{esc(t["compare"])} <span class="count">{len(pairs)}</span></h2>'
@@ -1083,7 +1132,7 @@ def render_locked(out, lang):
     sections = [("decisions", t["decisions"]), ("limitations", t["limitations"]), ("next_steps", t["next_steps"]),
                 ("criteria", t["criteria"]), ("compare", t["compare"]), ("evidence", t["index"]), ("runs", t["runs"])]
     texts = read_texts(out, record, broken)
-    overview = comparison(record, evaluation, arts, broken, t, texts)
+    overview = comparison(record, evaluation, arts, broken, t, texts, out)
     if not overview:
         sections.remove(("compare", t["compare"]))
 

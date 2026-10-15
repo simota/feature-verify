@@ -29,7 +29,10 @@ import run_capture  # noqa: E402
 import vrecord  # noqa: E402
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-                    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+                    "1f15c4890000000d49444154789c6390abb0f90f00035c01d2752aab940000000049454e44ae426082")
+# The same 1×1 picture in another colour: what the base runs and before captures show.
+PNG_BEFORE = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                           "1f15c4890000000d49444154789c63382127f71f0004ba02043e571fc70000000049454e44ae426082")
 # The first bytes of a WebM file: enough for a capture to be taken for a video.
 WEBM = b"\x1a\x45\xdf\xa3video"
 # What AC-001 must show after the change and, as `before:` keys, before it.
@@ -96,7 +99,8 @@ class Pipeline(unittest.TestCase):
                     "--collect", "out/media", *extra]
             if cwd:
                 args += ["--cwd", str(cwd)]
-            return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", PNG.hex(), *command)
+            picture = PNG_BEFORE if label == "base" else PNG
+            return quiet(run_capture.main, *args, "--", sys.executable, "suite.py", picture.hex(), *command)
         finally:
             os.environ.clear()
             os.environ.update(env)
@@ -159,7 +163,7 @@ class Pipeline(unittest.TestCase):
         code, output = quiet(artifact_capture.main, str(self.out), "--kind", "video", *repo, str(video))
         self.assertEqual(code, 0, output)
         frame = self.scratch / f"frame-{state}.png"
-        frame.write_bytes(PNG)
+        frame.write_bytes(PNG_BEFORE if state == "before" else PNG)
         with vrecord.locked(self.out):
             record_ = vrecord.load(self.out)
             source = record_["artifacts"][-1]
