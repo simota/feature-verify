@@ -1,4 +1,6 @@
 """Image metadata, keyframe extraction and the media parts of the dashboard."""
+import base64
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -223,9 +225,31 @@ class Dashboard(unittest.TestCase):
         self.assertIn('<tr class="cited">', page)            # cart::test_total in a run's case table
         self.assertIn("The declared verdict differs from the computed one", page)
         self.assertIn("Content-Security-Policy", page)
-        self.assertNotIn("<script", page)
+        # The only script is the fixed one, and the policy allows exactly it by hash.
+        self.assertEqual(page.count("<script"), 1)
+        self.assertIn(f"<script>{render.SCRIPT}</script>", page)
+        self.assertIn(f"script-src 'sha256-{render.SCRIPT_HASH}'", page)
+        self.assertEqual(render.SCRIPT_HASH, base64.b64encode(hashlib.sha256(render.SCRIPT.encode()).digest()).decode())
         self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
         self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
+
+    def test_conclusion_says_whether_there_is_a_problem(self):
+        self.full_run()
+        self.merge_criterion()
+        page, _ = self.page()
+        self.assertIn('<h1 id="verdict">No problems found</h1>', page)
+        self.assertIn("All 1 acceptance criteria are verified by evidence.", page)
+        self.assertNotIn("VIOLATION", page)
+        self.merge({"criteria": [{"id": "AC-002", "statement": "coupon", "levels": ["unit", "e2e"], "verdict": "Partial",
+                                  "checks": [{"run": "RUN-001", "test": "cart::test_other", "level": "unit"}]}]})
+        page, _ = self.page()
+        self.assertIn('<h1 id="verdict">Needs attention: not fully verified</h1>', page)
+        self.assertIn("No failure was found.", page)
+        self.assertIn("AC-002 is Partial; name it in limitations or decisions", page)   # the gate at render time
+        (self.out / "evidence/screenshot/ART-006-cart.png").write_bytes(b"edited")
+        page, _ = self.page()
+        self.assertIn('<h1 id="verdict">Problems found</h1>', page)
+        self.assertIn("1 evidence files changed or went missing since capture.", page)
 
     def test_localized_labels_long_text_non_image_citations_and_run_commands(self):
         self.full_run()
