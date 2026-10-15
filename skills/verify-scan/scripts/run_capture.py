@@ -234,7 +234,7 @@ def mutation_outside_feature(cwd, meta, mutation):
     return None
 
 
-def base_changes_problem(cwd, meta, overlay):
+def base_changes_problem(cwd, meta, overlay, required=(), found=None):
     """Why a base checkout is more than the old code with the new tests overlaid, or None. Every
     change must be a test file (or test infrastructure) whose content is exactly its version at
     the pinned head: a runner rewritten to fail, or code edited by hand, shows nothing about the
@@ -251,7 +251,11 @@ def base_changes_problem(cwd, meta, overlay):
                                    "--").split("\0")
               if name and name not in tracked and os.path.lexists(top / name)]
     overlaid = {path.resolve() for path in overlay}
-    names = [name for name in dict.fromkeys(changed + added + hidden) if (top / name).resolve() not in overlaid]
+    # REQUIRED: the copies found before the command ran, which must still be there, unchanged.
+    names = [name for name in dict.fromkeys([*changed, *added, *hidden, *required])
+             if (top / name).resolve() not in overlaid]
+    if found is not None:
+        found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
     for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
@@ -392,8 +396,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; run record.py init --base <the commit before the feature> in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
+    copies = []
     if args.label == "base":
-        changes = base_changes_problem(cwd, meta, overlay)
+        changes = base_changes_problem(cwd, meta, overlay, found=copies)
         if changes:
             raise RecordError(f"a base run is the old code with the new tests copied from the pinned head, but "
                               f"{changes}; copy the tests from head unchanged (git checkout {meta['head'][:12]} -- "
@@ -462,7 +467,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
                 checkout_problem = "checkout or overlay changed while the command ran"
             # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
-            changes = base_changes_problem(cwd, meta, overlay) if args.label == "base" else None
+            changes = base_changes_problem(cwd, meta, overlay, copies) if args.label == "base" else None
             if changes and not checkout_problem:
                 checkout_problem = f"the base checkout changed while the command ran: {changes}"
         except (RecordError, OSError) as exc:

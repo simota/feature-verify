@@ -1907,6 +1907,14 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("base checkout changed while the command ran", self.saved_run(out)["checkout_problem"])
         fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
         fixtures.git(tree, "reset", "-q")
+        # ...and so does one that deletes the copy before it exits.
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                    "--junit", "out/junit.xml", "--", sys.executable, "-c",
+                                    "import os; os.remove('tests/test_cart.py'); " + FAILING_SUITE)
+        self.assertEqual(code, 3, text)
+        self.assertIn("tests/test_cart.py is removed", self.saved_run(out)["checkout_problem"])
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        fixtures.git(tree, "reset", "-q")
         # Written as a checkout under core.autocrlf writes it, it is still head's...
         meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
         fixtures.git(tree, "config", "core.autocrlf", "true")
