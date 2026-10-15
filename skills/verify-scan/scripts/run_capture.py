@@ -247,6 +247,7 @@ def base_changes_problem(cwd, meta, overlay):
                                   "--full-name", "--", ":/").split("\0") if name and not workstation_file(name)]
     overlaid = {path.resolve() for path in overlay}
     names = [name for name in dict.fromkeys(changed + added) if (top / name).resolve() not in overlaid]
+    file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
     for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
         info, _, name = entry.partition("\t")
@@ -260,6 +261,9 @@ def base_changes_problem(cwd, meta, overlay):
             return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
         if path.is_symlink() or not path.is_file():
             return f"{name} is removed or not a regular file"
+        # The executable bit is part of the copy too (a helper a test runs), where git tracks it.
+        if file_mode and (head[name][0] == "100755") != bool(path.stat().st_mode & 0o111):
+            return f"{name} differs from its version at the pinned head in its executable bit"
         # As git would store it here (clean filters), or byte for byte as head's blob or as a checkout
         # of it writes it here (core.autocrlf, eol attributes): never merely similar.
         if git(top, "hash-object", "--", name) != head[name][2] and not checked_out_copy(top, meta["head"], name):

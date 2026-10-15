@@ -1875,6 +1875,10 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(tree, "config", "core.autocrlf", "false")
         (tree / "tests/test_cart.py").write_bytes(b"# the new test\n\n")
         self.assertIn("differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\n")
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        (tree / "tests/test_cart.py").chmod(0o755)                                 # head has it 100644
+        self.assertIn("executable bit", run_capture.base_changes_problem(tree, meta, []) or "")
 
     def saved_head(self, out):
         return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]
