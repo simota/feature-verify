@@ -109,7 +109,9 @@ def atomic_write(path, content):
         raise RecordError(f"{path}: output must not be a symlink", code=2)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".verification.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        # A path or argument that is not UTF-8 holds lone surrogates (surrogateescape); written as
+        # JSON's \uDCxx escapes they read back as the same string instead of failing the write.
+        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as fh:
             fh.write(content)
             fh.flush()
             # mkstemp creates 0600; the report is read like any other file the user writes.
@@ -173,7 +175,10 @@ GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"c
                  # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
                  "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
                  # ...and stay relative to the top of the repository whatever directory git runs in.
-                 "-c", "diff.relative=false")
+                 "-c", "diff.relative=false",
+                 # Stat data cannot vouch for a file that was rewritten in place (same size, mtime
+                 # restored), and an untracked cache cannot answer for the directories it skips.
+                 "-c", "core.trustctime=true", "-c", "core.checkStat=default", "-c", "core.untrackedCache=false")
 
 
 def git(repo, *args, stdin=None, ok_codes=(0,)):
@@ -255,11 +260,17 @@ def dirty_reason(repo, allow=(), tracked=True):
         reason = hidden_entry_change(repo, top, present)
         if reason:
             return f"{reason}; it is marked assume-unchanged or skip-worktree"
-    allowed = {Path(p).resolve() for p in allow}
+    # Compared as spelled, the last component unresolved: a symlink to an allowed file is another
+    # file, which could stand in for a test or source module.
+    def spelled(path):
+        path = Path(path)
+        return path.parent.resolve() / path.name
+
+    allowed = {spelled(p) for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                     "--full-name", "--", ":/")
     for name in untracked.split("\0"):
-        if name and (top / name).resolve() not in allowed and not workstation_file(name):
+        if name and spelled(top / name) not in allowed and not workstation_file(name):
             return f"untracked file {name}"
     # An uncommitted .gitignore (e.g. `*`) hides itself and the uncommitted tests beside it, and an
     # uncommitted .gitattributes can install a clean filter; both count, ignored or not, except in
@@ -541,7 +552,14 @@ def registering(out, record):
     try:
         yield
     except BaseException:
+        # A signal may land after the record was replaced: evidence it already cites stays.
+        saved = set()
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            saved = {(art["id"], art["path"]) for art in
+                     json.loads((Path(out) / RECORD).read_text(encoding="utf-8"))["artifacts"]}
         for art in record["artifacts"][before:]:
+            if (art["id"], art["path"]) in saved:
+                continue
             with contextlib.suppress(OSError, RecordError):
                 safe_artifact_path(out, art["path"]).unlink()
         del record["artifacts"][before:]
@@ -703,9 +721,10 @@ def unquote_git_path(text):
         char = body[index]
         if char == "\\" and index + 1 < len(body):
             escape = body[index + 1]
-            if escape in "01234567":
-                out.append(int(body[index + 1:index + 4], 8) & 0xFF)
-                index += 4
+            digits = re.match(r"[0-7]{1,3}", body[index + 1:])
+            if digits:
+                out.append(int(digits.group(), 8) & 0xFF)
+                index += 1 + len(digits.group())
                 continue
             out.append(GIT_ESCAPES.get(escape, ord(escape)))
             index += 2
@@ -736,6 +755,9 @@ def diff_paths(diff):
             # A submodule's commit line names no file of its own; its files are diffed on their own.
             continue
         for line in block.splitlines():
+            # Past the header, lines are content: a removed `-- b/x` line is not a file.
+            if line.startswith(("@@", "GIT binary patch", "Binary files ")):
+                break
             if line.startswith(("--- ", "+++ ")):
                 side = diff_side(line[4:])
                 if side:
@@ -763,14 +785,21 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 # helper, a runner's configuration, or a manifest that defines the test command (`npm test`).
 # A mutation is meant to break the feature, never these. This is a guard, not a proof: the
 # mutation diff stays linked from the report for a reader to judge.
-TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
-             "testdata", "cypress", "playwright"}
-TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
+TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "mocks", "__snapshots__", "__fixtures__",
+             "e2e", "testing", "fixtures", "testdata", "cypress", "playwright", "step_definitions",
+             # Gradle source sets for tests and their helpers (compared lower-cased).
+             "androidtest", "testfixtures", "integrationtest"}
+TEST_NAME = re.compile(r"^(?:test_.*|tests?\.py|.*_(?:test|tests|spec|steps)\.[^.]+|.*\.(?:test|spec|e2e|cy)\.[^.]+"
+                       # Snapshots a test compares with, and Cucumber scenarios.
+                       r"|.*\.snap|.*\.feature"
                        # CartTest.py, CartSpec.scala; CartIT.java and APIIT.java are JVM integration
                        # tests (AUDIT.py is not).
                        r"|.*(?:Test|Tests|Spec)\.[^.]+|.*IT\.(?:java|kt|kts|scala|groovy)"
                        r"|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
-                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
+                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.(?:config|conf|setup)\..*|\.mocharc.*"
+                       r"|cypress\.json|\.rspec|setup[Tt]ests\.[^.]+"
+                       # Which files git sees: changing them can hide an untracked file that breaks a test.
+                       r"|\.git(?:ignore|attributes|modules)"
                        r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
                        r"|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|build\.sbt|.*\.csproj|mix\.exs"
@@ -841,8 +870,13 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
     # (com.acme.cart.CartTest -> com/acme/cart/CartTest); a bare one (`cart`) names no file reliably.
     as_file = classname if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname) else ""
-    dotted = "/".join(classname.replace("::", ".").split(".")) if "." in classname and not as_file else ""
-    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name] + [dotted]
+    # A dotted classname names a class's file (com/acme/cart/CartTest), a module (pytest's
+    # shop.test_cart), or a module and its pytest class (shop.checks.TestCart, in shop/checks.py).
+    parts = classname.replace("::", ".").split(".") if "." in classname and not as_file else []
+    dotted = ["/".join(parts)] if parts else []
+    if len(parts) > 1 and parts[-1].startswith("Test"):
+        dotted.append("/".join(parts[:-1]))
+    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name] + dotted
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 

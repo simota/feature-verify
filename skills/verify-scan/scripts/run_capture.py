@@ -233,6 +233,37 @@ def mutation_outside_feature(cwd, meta, mutation):
     return None
 
 
+def base_changes_problem(cwd, meta, overlay):
+    """Why a base checkout is more than the old code with the new tests overlaid, or None. Every
+    change must be a test file (or test infrastructure) whose content is exactly its version at
+    the pinned head: a runner rewritten to fail, or code edited by hand, shows nothing about the
+    feature."""
+    top = Path(git(cwd, "rev-parse", "--show-toplevel"))
+    changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
+                                    "HEAD", "--").split("\0") if name]
+    added = [name for name in git(cwd, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
+                                  "--full-name", "--", ":/").split("\0") if name]
+    overlaid = {path.resolve() for path in overlay}
+    names = [name for name in dict.fromkeys(changed + added) if (top / name).resolve() not in overlaid]
+    head = {}
+    for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
+        info, _, name = entry.partition("\t")
+        if name in names:
+            head[name] = info.split()
+    for name in names:
+        path = top / name
+        if not is_test_path(name):
+            return f"{name} is not test code"
+        if name not in head or head[name][1] != "blob":
+            return f"{name} is not a file at the pinned head"
+        if path.is_symlink() or not path.is_file():
+            return f"{name} is removed or not a regular file"
+        # As git would store it here (clean filters, line endings), compared with head's blob.
+        if git(top, "hash-object", "--", name) != head[name][2]:
+            return f"{name} differs from its version at the pinned head"
+    return None
+
+
 def feature_files(cwd, base, head, prefix=""):
     """The files the change base..head modifies. A submodule it moves stands for the files changed
     between its two commits inside it, recursively (all of them when the change adds it, BASE
@@ -318,6 +349,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; run record.py init --base <the commit before the feature> in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
+    if args.label == "base":
+        changes = base_changes_problem(cwd, meta, overlay)
+        if changes:
+            raise RecordError(f"a base run is the old code with the new tests copied from the pinned head, but "
+                              f"{changes}; copy the tests from head unchanged (git checkout {meta['head'][:12]} -- "
+                              "<test files>) and change nothing else")
     # A submodule's changes are spelled out file by file, so a test edited inside one is seen.
     mutation = tracked_diff(cwd) if args.label == "mutant" else ""
     if args.label == "mutant" and not mutation.strip():
@@ -478,6 +515,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     problem = run_problem(run, {}) if args.label != "head" else None
     if args.label != "head" and not problem and not run["junit"]["failures"] + run["junit"]["errors"]:
         problem = "every case passed"
+    if problem == "every case passed":
+        what = ("the tests pass without the feature, so they do not depend on it. Try a mutant run"
+                if args.label == "base" else "the mutation broke no test, so the tests do not catch it. Break "
+                "the code the criterion is about")
+        print(f"NO COUNTEREXAMPLE ({problem}): {what}, or name the criterion in limitations with why; never "
+              "change tests or their runner to make a test fail")
+        return 3
     if problem:
         print(f"NO COUNTEREXAMPLE ({problem}): this {args.label} run cannot show a test failing; fix the "
               "cause and capture it again")

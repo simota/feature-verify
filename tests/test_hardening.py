@@ -733,7 +733,26 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["src/AUDIT.py"], False),                    # not an integration test
                  ("", "cart", ["src/AuditIT.py"], False),
                  ("", "cart", ["src/main/java/CartIT.java"], True),
-                 ("", "cart", ["src/main/java/APIIT.java"], True)]
+                 ("", "cart", ["src/main/java/APIIT.java"], True),
+                 # Python test modules: Django's tests.py, and the module of pytest's dotted classname.
+                 ("", "cart", ["shop/tests.py"], True),
+                 ("", "shop.checks.TestCart", ["shop/checks.py"], True),
+                 ("", "shop.test_cart", ["shop/test_cart.py"], True),
+                 ("", "shop.checks.TestCart", ["shop/cart.py"], False),
+                 # Snapshots, fixtures, scenarios and runner set-up are test code too.
+                 ("", "cart", ["src/__snapshots__/Cart.test.tsx.snap"], True),
+                 ("", "cart", ["src/__fixtures__/cart.json"], True),
+                 ("", "cart", ["features/cart.feature"], True),
+                 ("", "cart", ["features/step_definitions/cart_steps.rb"], True),
+                 ("", "cart", ["src/components/Cart.cy.tsx"], True),
+                 ("", "cart", ["karma.conf.js"], True),
+                 ("", "cart", ["jest.setup.js"], True),
+                 ("", "cart", ["src/setupTests.ts"], True),
+                 ("", "cart", ["app/src/androidTest/java/CartHelper.kt"], True),
+                 ("", "cart", ["src/features/cart/slice.ts"], False),     # Redux-style feature code
+                 # Files that decide what git sees.
+                 ("", "cart", [".gitignore"], True),
+                 ("", "cart", ["src/.gitattributes"], True)]
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
@@ -762,6 +781,12 @@ class EvidenceGate(unittest.TestCase):
                          ["pkg/suite.py"])
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/runner.py"], ["python", "../runner.py"], "tools/sub"))
+        # Hunk content is not a header: a removed SQL comment `-- b/tests/x` names no file, and an
+        # escape-like `\1st` in it must not crash.
+        hunk = ('diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1 @@\n'
+                '--- "\\1st match"\n--- b/tests/x\n keep\n')
+        self.assertEqual(vrecord.diff_paths(hunk), {"q.sql"})
+        self.assertEqual(vrecord.unquote_git_path('"\\1st"'), "\x01st")
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
@@ -1736,6 +1761,81 @@ class CaptureAndMerge(unittest.TestCase):
                                     sys.executable, "suite.py", fixtures.PNG.hex())
         self.assertEqual(code, 1, text)
         self.assertIn("it changes suite.py, which the command runs", text)
+
+    def test_a_base_run_is_the_old_code_with_tests_copied_from_head(self):
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests/test_cart.py").write_text("# the new test\n")
+        fixtures.git(self.repo, "add", "tests")
+        fixtures.git(self.repo, "commit", "-q", "-m", "feature test")
+        out = self.tmp / "base-rules"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        tree = self.tmp / "base"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~2")
+
+        def capture():
+            return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                  "--junit", "out/junit.xml", "--", sys.executable, "suite.py", fixtures.PNG.hex())
+        (tree / "suite.py").write_text(fixtures.SUITE + "# forced to fail\n")        # the runner, edited
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("suite.py is not test code", text)
+        fixtures.git(tree, "checkout", "--", "suite.py")
+        (tree / "tests").mkdir()
+        (tree / "tests/test_cart.py").write_text("# rewritten\n")                   # not head's version
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/test_cart.py differs from its version at the pinned head", text)
+        (tree / "tests/test_other.py").write_text("# made up\n")
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/test_other.py is not a file at the pinned head", text)
+        (tree / "tests/test_other.py").unlink()
+        fixtures.git(tree, "reset", "-q")                                            # copied, not staged
+        code, text = capture()
+        self.assertEqual(code, 0, text)
+
+    def saved_head(self, out):
+        return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]
+
+    def test_symlinks_stat_settings_and_odd_names_cannot_hide_a_change(self):
+        overlay = self.repo / "verify.config.json"
+        overlay.write_text("{}")
+        self.assertIsNone(vrecord.dirty_reason(self.repo, [overlay]))
+        (self.repo / "cart_impl.py").symlink_to("verify.config.json")             # another file, same target
+        self.assertIn("cart_impl.py", vrecord.dirty_reason(self.repo, [overlay]) or "")
+        (self.repo / "cart_impl.py").unlink()
+        overlay.unlink()
+        # Same size, mtime restored: local stat settings must not vouch for the old content.
+        fixtures.git(self.repo, "config", "core.checkStat", "minimal")
+        fixtures.git(self.repo, "config", "core.trustctime", "false")
+        status = self.repo / "status.txt"
+        stat = status.stat()
+        status.write_text("fail\n")
+        os.utime(status, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertIn("status.txt", vrecord.dirty_reason(self.repo) or "")
+        fixtures.git(self.repo, "checkout", "--", "status.txt")
+        # A name that is not UTF-8 is recorded, not a crash after the tests ran.
+        odd = self.repo / os.fsdecode(b"not\xe9s.txt")
+        odd.write_text("x")
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 3, text)
+        run = self.saved()["runs"][-1]
+        self.assertTrue(run["dirty"])
+        self.assertIn(os.fsdecode(b"not\xe9s.txt"), run["dirty_reason"])
+
+    def test_evidence_the_saved_record_cites_survives_a_late_signal(self):
+        data = vrecord.load(self.out)
+        source = self.scratch / "late.log"
+        source.write_text("log")
+        with self.assertRaises(KeyboardInterrupt):
+            with vrecord.registering(self.out, data):
+                art = vrecord.register_artifact(self.out, data, source, "log")
+                vrecord.save(self.out, data)
+                raise KeyboardInterrupt                                              # after the replace
+        self.assertTrue((self.out / art["path"]).is_file())
+        self.assertEqual(vrecord.artifact_problems(self.out, vrecord.load(self.out)), {})
 
     def test_a_mutation_is_read_from_the_top_of_the_repository(self):
         # diff.relative would leave a mutation outside the run's directory out of its diff.
