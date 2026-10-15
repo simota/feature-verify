@@ -673,6 +673,20 @@ def case_identity(case, root=None, projects=frozenset()):
     return project, case.get("classname", ""), case["name"], file
 
 
+def run_root(run):
+    """The directory a run's absolute test paths are made relative to: the top of its repository
+    when the run recorded where in it it ran (cwd_in_repo), so head runs from different
+    directories still name the same test alike; else its cwd (records from before that field)."""
+    cwd, inside = run.get("cwd"), run.get("cwd_in_repo")
+    if not cwd or not inside or inside == ".":
+        return cwd
+    depth = len(PurePosixPath(inside).parts)
+    path = PurePosixPath(cwd)
+    if PurePosixPath(*path.parts[-depth:]) != PurePosixPath(inside):
+        return cwd
+    return str(path.parents[depth - 1])
+
+
 def same_case(left, right, left_root=None, right_root=None, projects=frozenset()):
     return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
 
@@ -826,6 +840,10 @@ def command_words(command):
             yield from (word.strip("'\"") for word in arg.split())
 
 
+# Options that run a command from another directory (make -C, yarn --cwd, npm --prefix, env -C).
+DIRECTORY_FLAGS = {"-C", "--cwd", "--prefix", "--dir", "--directory", "--chdir", "--cd", "--working-directory"}
+
+
 def runner_paths(paths, command, cwd_in_repo=None):
     """The PATHS a run's COMMAND names itself (`python suite.py`, --config=suite.py,
     RUNNER=tools/suite.py, sh -c 'python suite.py'). Which other files it reads (an inherited
@@ -836,7 +854,7 @@ def runner_paths(paths, command, cwd_in_repo=None):
     values = [part for word in words for part in (word, word.partition("=")[2])]
     # A shell that changes directory first (sh -c 'cd pkg/sub && python ../suite.py') climbs from
     # somewhere the record does not know.
-    moves = any(word in ("cd", "pushd") for word in words)
+    moves = any(word in ("cd", "pushd") or word.split("=")[0] in DIRECTORY_FLAGS for word in words)
     named, exact = set(), set()
     for value in values:
         if not value or value.startswith("-"):
@@ -880,6 +898,12 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
+def clean_head_runs(runs, level, meta):
+    """Every run of LEVEL at the pinned head with an unchanged checkout: each one counts."""
+    return [r for r in runs.values() if r.get("label") == "head" and r.get("level") == level
+            and r.get("commit") == meta["head"] and not r.get("dirty")]
+
+
 def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
     usable base or mutant run shows a proof check failing, whatever the head runs say."""
@@ -898,6 +922,14 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     else:
         problem = None
     case = find_case(run, check["test"])
+    if case is None:
+        # Without the cited case, its identity is unknown: a failure of anything the selector
+        # matches in a clean head run still counts.
+        failing = [r["id"] for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid
+                   and any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
+                           for c in r["junit"]["cases"])]
+        if failing:
+            return "failed", f"{check['test']} failed in {', '.join(failing)}"
     if case is None and problem:
         return problem
     if case is None:
@@ -911,21 +943,21 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
         return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
+                if same_case(case, c, run_root(run), run_root(other), projects)]
 
-    cited = case_identity(case, run.get("cwd"))
+    cited = case_identity(case, run_root(run))
 
     def any_project(other, c):
         # The cited test in any project but one a run names explicitly as different.
-        return case_identity(c, other.get("cwd"))[1:] == cited[1:]
+        return case_identity(c, run_root(other))[1:] == cited[1:]
 
     def may_be_this_test(other):
         # A failure is never hidden by a guess about projects: only a known project (a run's
         # repeated case, a suite a citation or a counting run names) tells a case apart from the
         # cited one, read the same way for both.
-        own = case_identity(case, run.get("cwd"), projects)[0]
+        own = case_identity(case, run_root(run), projects)[0]
         return [c for c in other["junit"]["cases"] if any_project(other, c)
-                and (not own or case_identity(c, other.get("cwd"), projects)[0] in ("", own))]
+                and (not own or case_identity(c, run_root(other), projects)[0] in ("", own))]
 
     projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
                 else frozenset())
@@ -944,7 +976,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
                    if len(cases) == 1 and cases[0]["status"] in FAILING]
         tampered = [r["id"] for r, _ in failing
-                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run_root(run))[3],
                                                                    case.get("classname", ""),
                                                                    (mutated or {}).get(r["id"], ()),
                                                                    r.get("command", ()), r.get("cwd_in_repo"))]
@@ -953,22 +985,23 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         if shown is not None:
             shown["falsified"] = bool(red)
 
-    if problem:
-        return problem
-    if case["status"] in HEAD_FAILING:
+    if not problem and case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
-    if case["status"] != "passed":
-        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
-
-    head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
-                 and r.get("commit") == meta["head"] and not r.get("dirty")]
-    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
-    ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
-    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
+    head_runs = clean_head_runs(runs, check["level"], meta)
+    # A failure in any clean head run counts first: neither a cited run that cannot count nor a
+    # skipped citation hides it.
     flaky = [r["id"] for r in head_runs if r["id"] not in invalid
              and any(c["status"] in HEAD_FAILING for c in may_be_this_test(r))]
     if flaky:
         return "failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}"
+    if problem:
+        return problem
+    if case["status"] != "passed":
+        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
+
+    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
+    ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
+    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
     if ambiguous:
         return "weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity"
     skipped = [rid for rid, status in statuses if status != "passed"]

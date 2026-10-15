@@ -472,7 +472,7 @@ class EvidenceGate(unittest.TestCase):
         self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][0]["id"]
         log = next(a for a in self.data["artifacts"] if a["id"] == self.data["runs"][0]["log"])
         (self.out / log["path"]).unlink()
-        self.assertEqual(self.result()["checks"][0][0], "weak")
+        self.assertEqual(self.result()["checks"][0][0], "failed")    # a clean head run failed it
         self.assertIn("· falsified<", page())
 
     def test_counterexample_reason_and_case_lookup_messages(self):
@@ -648,6 +648,35 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["chromium"]))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
+    def test_a_failure_in_any_clean_head_run_is_never_hidden_by_the_citation(self):
+        skipped = "<testsuite><testcase classname='cart' name='total'><skipped/></testcase></testsuite>"
+        cited = self.add_run(xml=skipped)
+        self.criterion(cited)
+        self.add_run(failed=True)
+        self.assertEqual(self.result()["checks"][0][0], "failed")          # not "skipped is not a pass"
+        self.data["runs"][0]["dirty"] = True                               # a cited run that cannot count
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # Nor a selector that matches more than one case in the cited run.
+        both = ("<testsuite><testcase classname='cart' name='total'/>"
+                "<testcase classname='other' name='total'/></testsuite>")
+        ambiguous = self.add_run(xml=both)
+        self.criterion(ambiguous)["checks"][0]["test"] = "total"
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+
+    def test_head_runs_from_different_directories_name_the_same_test(self):
+        def xml(failed):
+            return ("<testsuite><testcase classname='t' name='total' file='/r/pkg/test_cart.py'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        top = self.add_run(xml=xml(False))
+        self.data["runs"][0].update(cwd="/r", cwd_in_repo=".")
+        self.criterion(top)["checks"][0]["test"] = "t::total"
+        self.add_run(failed=True, xml=xml(True))
+        self.data["runs"][1].update(cwd="/r/pkg", cwd_in_repo="pkg")
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        self.assertEqual(vrecord.run_root({"cwd": "/r/pkg", "cwd_in_repo": "pkg"}), "/r")
+        self.assertEqual(vrecord.run_root({"cwd": "/r/pkg"}), "/r/pkg")                   # older records
+        self.assertEqual(vrecord.run_root({"cwd": "/elsewhere", "cwd_in_repo": "pkg"}), "/elsewhere")
+
     def test_another_tests_projects_cannot_hide_a_failure(self):
         def xml(hosts, name="total", failed=False):
             return "<testsuites>" + "".join(
@@ -777,6 +806,11 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(vrecord.runner_paths(["src/runner.py", "tools/runner.py"], ["python", "../runner.py"],
                                               "tools/sub"), ["tools/runner.py"])
         self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "../suite.py"], "."), [])
+        # Options that run from another directory make a climb's start unknown too.
+        for command in (["yarn", "--cwd", "packages/web", "node", "../../scripts/run-e2e.js"],
+                        ["npm", "--prefix=packages/web", "exec", "node", "../../scripts/run-e2e.js"],
+                        ["env", "-C", "packages/web", "node", "../../scripts/run-e2e.js"]):
+            self.assertEqual(vrecord.runner_paths(["scripts/run-e2e.js"], command, "."), ["scripts/run-e2e.js"], command)
         self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "cd pkg/sub && python ../suite.py"], "."),
                          ["pkg/suite.py"])
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
