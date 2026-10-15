@@ -35,6 +35,9 @@ cites a reviewed observation of each; without the before one it is `weak`
 - The observation cites it with `"state": "before"`; the dashboard shows each
   level's before pictures beside its after pictures, and a before-and-after
   overview of every criterion after the criteria table
+- A feature with no screen also cites what it output before and after (the
+  `output` level, `reference/perf.md`); the screenshot and video still show
+  the terminal or client where that result appears
 - A head picture, an earlier session's picture or a mock is never a before
   picture: the record ties each one to the base commit
 

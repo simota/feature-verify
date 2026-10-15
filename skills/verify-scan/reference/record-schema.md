@@ -13,7 +13,9 @@ violation you do not understand.
                 "checks": [{"run": "RUN-001", "test": "classname::name", "level": "unit", "proof": true}],
                 "observations": [{"artifact": "ART-012", "level": "visual", "state": "before", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"},
                                  {"artifact": "ART-006", "level": "visual", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"}],
-                "verdict": "Verified", "rationale": "…"}],
+                "verdict": "Verified", "rationale": "…"},
+               {"id": "AC-002", "levels": ["unit", "perf", "output"], "budget": {"wall_s": {"max_regression": 0.1, "limit": 30}},
+                "checks": [{"run": "RUN-007", "level": "perf"}], "expected": {"output": "…", "before:output": "…"}}],
   "runs": [{"id": "RUN-001", "level": "unit", "label": "head", "command": ["…"], "cwd": "…", "cwd_in_repo": ".", "commit": "<sha>",
             "dirty": false, "overlay": ["…/playwright.verify.config.ts"], "exit_code": 0, "timed_out": false, "started": "…", "duration_s": 3.2,
             "log": "ART-001", "junit_artifact": "ART-002", "artifacts": ["ART-003"],
@@ -23,6 +25,12 @@ violation you do not understand.
   "limitations": [], "decisions": [], "next_steps": []
 }
 ```
+
+A perf run (`--level perf`) has no JUnit; it carries `samples` (one per timed
+repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`),
+`host`, `warmup` and `samples_artifact`, the hashed copy the samples are
+compared with. An output run (`--level output`) has no JUnit; the files it
+wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
 
 Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 `artifacts` from the capture scripts; everything else from fragments.
@@ -80,6 +88,14 @@ observations are all `ok` but include no `before` one is `weak`, and one with
 only `before` ones is `missing`. Each check's `before` results are the same
 case's statuses in usable base runs; the gate requires one for every criterion
 with checks.
+
+An `output` observation cites an `output` artifact or the log of an output
+run, under the same before/after rules. A perf check cites a head perf run and
+is judged per budgeted metric against the base runs of the same probe
+(`reference/perf.md` §Verdict); its before is that base, so the gate's
+`has no before result` applies only to unit/e2e checks, and `proof` only to
+criteria with unit or e2e levels. `budget` is frozen like `expected`, and must
+be merged before the first perf run.
 
 Visual/video evidence from a run requires a valid clean head run (a before one, a usable base run); keyframes also
 require an intact, pinned source video. Manual captures are explicitly marked

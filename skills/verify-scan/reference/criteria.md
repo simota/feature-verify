@@ -34,9 +34,12 @@ Do not invent requirements the source does not imply; list suspected gaps as
 | `e2e` | The behaviour crosses a boundary: UI to API, API to database, a full user flow, routing, auth | A passing test case in two head e2e runs |
 | `visual` | The result is something a user sees: layout, text, an error message, a disabled state, a chart | A screenshot from a head run, reviewed |
 | `video` | The result is a sequence or a transition: a multi-step flow, an animation, a loading state, a toast that disappears | Keyframes from a recorded head-run video, reviewed |
+| `output` | The result is data with no screen of its own: an API response, a file a batch writes, a CLI's printout | A file or console output from an output run, reviewed before and after (`reference/perf.md`) |
+| `perf` | The criterion is about time, CPU, memory or throughput, or the change could slow a hot path the requester names | Timed head and base perf runs within a budget merged in PLAN (`reference/perf.md`) |
 
 Pick the smallest set that would catch the feature being wrong. Every
-criterion needs `unit` or `e2e`; a picture alone never verifies behaviour.
+criterion needs `unit`, `e2e` or `perf`; a picture or an output alone never
+verifies behaviour.
 
 The output always includes media: across all criteria, at least one carries
 `visual` and one carries `video` (they may be the same criterion). Give them to

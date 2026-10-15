@@ -10,19 +10,21 @@ Checks what can be checked mechanically, not whether the feature is good:
   stale dashboard.html and skips its stamp check
 - every artifact is still the bytes that were captured (SHA-256)
 - every criterion except a NotApplicable one names required levels including at
-  least one automated level (unit or e2e); every criterion carries a declared verdict, and that verdict is never stronger
+  least one automated level (unit, e2e or perf); every criterion carries a declared verdict, and that verdict is never stronger
   than the one computed from the evidence (vrecord.evaluate, where a run that
   is dirty, off the pinned head, timed out, tampered with, or whose exit code
   disagrees with its JUnit does not count); a computed Failed must be declared
   Failed; NotApplicable needs a rationale
 - a non-Verified criterion (by its effective verdict), NotApplicable included,
-  and a Verified one with no `proof` check, is named in `limitations` or
-  `decisions`
+  and a Verified one with unit or e2e checks but no `proof` check, is named in
+  `limitations` or `decisions`
+- a criterion requiring perf declares a budget; one requiring output cites a
+  reviewed output observation after the change and one before it
 - some observation reviews a screenshot (visual) and some a video keyframe (video), each from a
   clean head run or a manual capture at the pinned head, and each again before the change, from a
   base run or a manual capture at the pinned base: the output always shows the feature and what changed
-- every criterion with tests cites one whose result is also recorded in a base run: the result
-  before the change beside the result after it
+- every criterion with unit or e2e tests cites one whose result is also recorded in a base run: the
+  result before the change beside the result after it
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
@@ -34,8 +36,8 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import (AUTOMATED_LEVELS, LOCK, OBSERVED_LEVELS, RANK, RECORD, RecordError,  # noqa: E402
-                     evaluate, load, locked)
+from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
+                     STATES, RecordError, evaluate, load, locked)
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -105,9 +107,10 @@ def record_violations(record, evaluation, broken):
             if not named(cid):
                 yield f"{cid} is NotApplicable; name it in limitations or decisions"
             continue
-        if not set(AUTOMATED_LEVELS) & set(c.get("levels", [])):
-            yield f"{cid} requires no automated level; every criterion needs unit or e2e evidence"
-        elif c.get("checks") and not any(evaluation[cid]["before"]):
+        tests = [check for check in c.get("checks", []) if check["level"] in AUTOMATED_LEVELS]
+        if not set(CHECK_LEVELS) & set(c.get("levels", [])):
+            yield f"{cid} requires no automated level; every criterion needs unit, e2e or perf evidence"
+        elif tests and not any(evaluation[cid]["before"]):
             yield (f"{cid} has no before result; run its tests in a base run, the old code with the new tests "
                    "(reference/falsification.md), so the result before the change sits beside the one after it")
         if computed == "Failed" and declared != "Failed":
@@ -118,10 +121,23 @@ def record_violations(record, evaluation, broken):
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
         # A test never shown to fail without the feature may pass for the wrong reason; Verified
         # without one is allowed only when a human can see that it was not falsified.
-        if (evaluation[cid]["effective"] == "Verified" and not any(ch.get("proof") for ch in c.get("checks", []))
-                and not named(cid)):
+        # A perf level is its own before and after (base against head); it has no test to falsify.
+        if (evaluation[cid]["effective"] == "Verified" and set(AUTOMATED_LEVELS) & set(c.get("levels", []))
+                and not any(ch.get("proof") for ch in c.get("checks", [])) and not named(cid)):
             yield (f"{cid} is Verified without a falsified check; mark its key test proof "
                    "(reference/falsification.md) or name it in limitations with why")
+        if PERF_LEVEL in c.get("levels", []) and not c.get("budget"):
+            yield (f"{cid} requires perf but declares no budget; a new output directory with the budget merged "
+                   "in PLAN (reference/perf.md)")
+        if "output" in c.get("levels", []):
+            reviewed = {o.get("state", "after") for o, (status, _) in
+                        zip(c.get("observations", []), evaluation[cid]["observations"])
+                        if o["level"] == "output" and status in ("ok", "failed")}
+            for state in STATES:
+                if state not in reviewed:
+                    yield (f"{cid} has no reviewed {'' if state == 'after' else 'before '}output evidence; cite "
+                           f"a file or console output an output run wrote at the pinned {'head' if state == 'after' else 'base'} "
+                           "(reference/visual-evidence.md)")
         # A more cautious declared verdict is what the report counts, so it is named like any gap.
         if evaluation[cid]["effective"] != "Verified" and not named(cid):
             yield f"{cid} is {evaluation[cid]['effective']}; name it in limitations or decisions"
@@ -132,11 +148,11 @@ def record_violations(record, evaluation, broken):
     reviewed = {(o["level"], o.get("state", "after")) for c in record["criteria"]
                 for o, (status, _) in zip(c.get("observations", []), evaluation[c["id"]]["observations"])
                 if status in ("ok", "failed")}
-    for level in OBSERVED_LEVELS:
+    for level in MEDIA_LEVELS:
         if (level, "after") not in reviewed:
             yield (f"no reviewed {level} evidence; the output always includes a reviewed screenshot and a video "
                    "keyframe from a clean head run or a manual capture (reference/visual-evidence.md)")
-    for level in OBSERVED_LEVELS:
+    for level in MEDIA_LEVELS:
         if (level, "before") not in reviewed:
             yield (f"no reviewed before {level} evidence; the output always includes a screenshot and a video "
                    "keyframe of the app before the change, from a base run or artifact_capture.py --state before "
