@@ -678,7 +678,7 @@ def run_root(run):
     when the run recorded where in it it ran (cwd_in_repo), so head runs from different
     directories still name the same test alike; else its cwd (records from before that field)."""
     cwd, inside = run.get("cwd"), run.get("cwd_in_repo")
-    if not cwd or not inside or inside == ".":
+    if not cwd or not inside or inside == "." or inside.startswith("/") or ".." in PurePosixPath(inside).parts:
         return cwd
     depth = len(PurePosixPath(inside).parts)
     path = PurePosixPath(cwd)
@@ -799,11 +799,11 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 # helper, a runner's configuration, or a manifest that defines the test command (`npm test`).
 # A mutation is meant to break the feature, never these. This is a guard, not a proof: the
 # mutation diff stays linked from the report for a reader to judge.
-TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "mocks", "__snapshots__", "__fixtures__",
+TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "__snapshots__", "__fixtures__",
              "e2e", "testing", "fixtures", "testdata", "cypress", "playwright", "step_definitions",
              # Gradle source sets for tests and their helpers (compared lower-cased).
              "androidtest", "testfixtures", "integrationtest"}
-TEST_NAME = re.compile(r"^(?:test_.*|tests?\.py|.*_(?:test|tests|spec|steps)\.[^.]+|.*\.(?:test|spec|e2e|cy)\.[^.]+"
+TEST_NAME = re.compile(r"^(?:test_.*|tests\.py|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e|cy)\.[^.]+"
                        # Snapshots a test compares with, and Cucumber scenarios.
                        r"|.*\.snap|.*\.feature"
                        # CartTest.py, CartSpec.scala; CartIT.java and APIIT.java are JVM integration
@@ -923,13 +923,16 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         problem = None
     case = find_case(run, check["test"])
     if case is None:
-        # Without the cited case, its identity is unknown: a failure of anything the selector
-        # matches in a clean head run still counts.
+        # Without the cited case its identity is unknown, so a failing case the selector also
+        # matches (maybe another test of that name) is named, never counted: a precise citation
+        # then decides.
         failing = [r["id"] for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid
                    and any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
                            for c in r["junit"]["cases"])]
         if failing:
-            return "failed", f"{check['test']} failed in {', '.join(failing)}"
+            seen = f"; a case it matches failed in {', '.join(failing)}"
+            status, note = problem or ("missing", f"{check['test']} does not name one case in {run['id']}")
+            return status, note + seen + "; cite the test as classname::name"
     if case is None and problem:
         return problem
     if case is None:

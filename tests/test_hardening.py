@@ -676,7 +676,13 @@ class EvidenceGate(unittest.TestCase):
                 "<testcase classname='other' name='total'/></testsuite>")
         ambiguous = self.add_run(xml=both)
         self.criterion(ambiguous)["checks"][0]["test"] = "total"
-        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # ...but a selector that names no single case cannot pin a failure on this test: it may be
+        # another test of that name. The failure is named, and a precise citation decides.
+        status, note = self.result()["checks"][0]
+        self.assertEqual(status, "missing")
+        self.assertIn("a case it matches failed in RUN-002", note)
+        self.data["criteria"][0]["checks"][0]["test"] = "other::total"
+        self.assertEqual(self.result()["checks"][0][0], "ok")
 
     def test_head_runs_from_different_directories_name_the_same_test(self):
         def xml(failed):
@@ -691,6 +697,8 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(vrecord.run_root({"cwd": "/r/pkg", "cwd_in_repo": "pkg"}), "/r")
         self.assertEqual(vrecord.run_root({"cwd": "/r/pkg"}), "/r/pkg")                   # older records
         self.assertEqual(vrecord.run_root({"cwd": "/elsewhere", "cwd_in_repo": "pkg"}), "/elsewhere")
+        self.assertEqual(vrecord.run_root({"cwd": "/x", "cwd_in_repo": "/x"}), "/x")         # hand-edited
+        self.assertEqual(vrecord.run_root({"cwd": "/r/a", "cwd_in_repo": "../a"}), "/r/a")
 
     def test_another_tests_projects_cannot_hide_a_failure(self):
         def xml(hosts, name="total", failed=False):
@@ -794,6 +802,9 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["src/setupTests.ts"], True),
                  ("", "cart", ["app/src/androidTest/java/CartHelper.kt"], True),
                  ("", "cart", ["src/features/cart/slice.ts"], False),     # Redux-style feature code
+                 ("", "cart", ["src/checkout/wizard_steps.ts"], False),
+                 ("", "cart", ["src/mytool/commands/test.py"], False),    # a CLI's `test` command
+                 ("", "cart", ["app/mocks/server.ts"], False),
                  # Files that decide what git sees.
                  ("", "cart", [".gitignore"], True),
                  ("", "cart", ["src/.gitattributes"], True)]
@@ -1841,9 +1852,21 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("tests/test_other.py is not a file at the pinned head", text)
         (tree / "tests/test_other.py").unlink()
+        # An untracked .gitignore beside the copies hides a conftest.py that fails every test.
+        (tree / "tests/.gitignore").write_text("*\n")
+        (tree / "tests/conftest.py").write_text("raise SystemExit(1)\n")
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/.gitignore changes which files git reports", text)
+        (tree / "tests/.gitignore").unlink()
+        (tree / "tests/conftest.py").unlink()
         fixtures.git(tree, "reset", "-q")                                            # copied, not staged
+        (tree / ".DS_Store").write_bytes(b"\0")                                     # a workstation file
         code, text = capture()
         self.assertEqual(code, 0, text)
+        # The same test written with other line endings (core.autocrlf) is still head's.
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\r\n")
+        self.assertIsNone(run_capture.base_changes_problem(tree, json.loads((out / vrecord.RECORD).read_text())["meta"], []))
 
     def saved_head(self, out):
         return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]

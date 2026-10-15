@@ -70,7 +70,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
-    tracked_diff, utc_now,
+    tracked_diff, utc_now, workstation_file,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -239,10 +239,11 @@ def base_changes_problem(cwd, meta, overlay):
     the pinned head: a runner rewritten to fail, or code edited by hand, shows nothing about the
     feature."""
     top = Path(git(cwd, "rev-parse", "--show-toplevel"))
-    changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none",
+    # A submodule moved to another commit is listed; files inside one are left to dirty_reason below.
+    changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=untracked",
                                     "HEAD", "--").split("\0") if name]
     added = [name for name in git(cwd, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
-                                  "--full-name", "--", ":/").split("\0") if name]
+                                  "--full-name", "--", ":/").split("\0") if name and not workstation_file(name)]
     overlaid = {path.resolve() for path in overlay}
     names = [name for name in dict.fromkeys(changed + added) if (top / name).resolve() not in overlaid]
     head = {}
@@ -253,15 +254,28 @@ def base_changes_problem(cwd, meta, overlay):
     for name in names:
         path = top / name
         if not is_test_path(name):
-            return f"{name} is not test code"
+            return f"{name} is not test code (a leftover from an earlier run is deleted first)"
         if name not in head or head[name][1] != "blob":
-            return f"{name} is not a file at the pinned head"
+            return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
         if path.is_symlink() or not path.is_file():
             return f"{name} is removed or not a regular file"
-        # As git would store it here (clean filters, line endings), compared with head's blob.
-        if git(top, "hash-object", "--", name) != head[name][2]:
+        # As git would store it here (clean filters), or else by content with line endings aside: a
+        # checkout under core.autocrlf writes head's blob with other line endings.
+        if git(top, "hash-object", "--", name) != head[name][2] and not same_text(top, meta["head"], name):
             return f"{name} differs from its version at the pinned head"
+    # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
+    # inside a submodule) is judged as a head run's checkout is.
+    besides = dirty_reason(cwd, [*overlay, *(top / name for name in names)], tracked=False)
+    if besides:
+        return besides
     return None
+
+
+def same_text(top, head, name):
+    """True when the work-tree file is head's blob but for line endings (CRLF vs LF)."""
+    work = (top / name).read_bytes().decode("utf-8", "surrogateescape")
+    blob = git(top, "cat-file", "blob", f"{head}:{name}")
+    return work.replace("\r\n", "\n").rstrip("\n") == blob.replace("\r\n", "\n").rstrip("\n")
 
 
 def feature_files(cwd, base, head, prefix=""):

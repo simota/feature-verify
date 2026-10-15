@@ -19,8 +19,10 @@ that returns it. This phase runs the head tests where the feature is absent.
    unchanged (`git -C <scratch>/base checkout <meta.head> -- <test files>`); for
    an e2e run, also copy the overlay config and name it with `--overlay` and
    `--config` as at head. `run_capture.py` refuses a base run with any other
-   change: a file that is not test code, a test that differs from head's, or a
-   file head does not have
+   change: a file that is not test code, a test that differs from head's, a
+   file head does not have, or anything that changes which files git sees
+   (an untracked `.gitignore`). Tests inside a submodule cannot be overlaid:
+   use a mutant run for them
 4. Run the same command with `--label base --cwd <scratch>/base`; a relative
    `--junit` path is resolved against `--cwd`
 5. The cited test case must **fail or error** there. A pass means the test does
