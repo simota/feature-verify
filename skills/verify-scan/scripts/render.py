@@ -6,6 +6,11 @@
 The dashboard shows, from the computed evaluation (never the declared verdict
 alone):
 
+- a conclusion first: whether a problem was found (a Failed criterion or a
+  changed evidence file), whether something is still unverified, or neither,
+  with the counts behind it and the gate's record violations at render time
+  (contract_check.record_violations: everything but the output set and the
+  dashboard stamp), then each criterion and violation that needs attention
 - a verdict bar and counts, then a criteria × levels matrix with the reason
   each level is not `ok`
 - per criterion: every cited check with its status and reason, and every
@@ -20,9 +25,13 @@ alone):
 - every run with its log, why it does not count, and its JUnit cases, with the
   cited tests marked by criterion
 
-Images open full size in a CSS-only viewer: the page runs no script, and its
-Content-Security-Policy allows media only from the output directory, which
-opens offline as a unit. The page carries
+The page reads completely without script. One fixed inline script, allowed by
+its SHA-256 in the Content-Security-Policy and no other, adds filtering by
+verdict and text, sortable tables, evidence filters, a theme switch, expand
+and collapse, and keyboard navigation in the image viewer (a CSS-only viewer
+without it). Record text is only ever escaped into the page, never handed to
+the script as code. The policy allows media only from the output directory,
+which opens offline as a unit. The page carries
 <meta name="verify-scan-source" content="sha256:..."> with the digest of the
 record it was rendered from; contract_check.py compares it.
 
@@ -32,6 +41,7 @@ then each criterion that is not Verified with its reason.
 Exit codes: 0 rendered, 2 unreadable record.
 """
 import argparse
+import base64
 import hashlib
 import html
 import shlex
@@ -40,6 +50,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     IMAGE_KINDS, LEVELS, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
 )
@@ -47,7 +58,7 @@ from vrecord import (  # noqa: E402
 TEXT = {
     "ja": {"title": "機能検証レポート", "feature": "対象機能", "head": "検証コミット", "base": "比較ベース",
            "assessor": "検証者", "created": "作成", "criteria": "受け入れ基準", "declared": "申告",
-           "computed": "証拠からの判定", "runs": "実行記録", "level": "レベル", "label": "種別",
+           "computed": "証拠からの判定", "effective": "判定", "runs": "実行記録", "level": "レベル", "label": "種別",
            "exit": "終了コード", "tests": "結果", "duration": "所要秒", "log": "ログ",
            "limitations": "制約・未検証", "decisions": "人の判断が必要", "next_steps": "次の手順",
            "expected": "期待", "observed": "観察", "evidence": "証拠", "none": "なし", "summary": "判定の内訳",
@@ -63,11 +74,26 @@ TEXT = {
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
            "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
            "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ",
-           "counter": "反証用の変更あり"},
+           "counter": "反証用の変更あり",
+           "conclusion": "結論", "good": "問題なし", "warn": "要確認：検証が完了していません", "bad": "問題あり",
+           "good_body": "受け入れ基準 {n} 件すべてが証拠によって検証されました。", "na_note": "（対象外 {n} 件）",
+           "bad_failed": "受け入れ基準 {n} 件で失敗が見つかりました。",
+           "bad_broken": "証拠ファイル {n} 件が収集時から変更または欠落しています。",
+           "open_body": "受け入れ基準 {n} 件が十分に検証されていません。", "no_failure": "失敗は見つかっていません。",
+           "gate_body": "ゲートの違反が {n} 件あります。", "empty": "受け入れ基準が記録されていません。",
+           "attention": "要対応", "gate": "ゲート", "gate_ok": "違反なし", "gate_n": "違反 {n} 件",
+           "gate_note": "描画時点の contract_check の判定（出力ファイル構成とスタンプの確認を除く）",
+           "kpi_verified": "検証済みの基準", "kpi_evidence": "完全な証拠", "kpi_runs": "有効な実行",
+           "all": "すべて", "issues": "問題のみ", "search": "ID・文言・理由で絞り込み（/ キー）",
+           "ev_search": "ID・場所で絞り込み", "kind_all": "すべての種類", "uncited_only": "未引用のみ",
+           "broken_only": "破損のみ", "no_match": "条件に一致する項目はありません", "expand": "すべて開く",
+           "collapse": "すべて閉じる", "theme_auto": "テーマ: 自動", "theme_light": "テーマ: ライト",
+           "theme_dark": "テーマ: ダーク", "print": "印刷", "top": "先頭へ", "copy": "コピー", "copied": "コピーしました",
+           "lb_hint": "← → で前後の画像 · Esc で閉じる", "actions": "判断・制約・次の手順", "verdicts_label": "判定で絞り込み"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
-           "declared": "Declared", "computed": "Computed from evidence", "runs": "Runs", "level": "Level",
-           "label": "Label", "exit": "Exit", "tests": "Results", "duration": "Seconds", "log": "Log",
+           "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
+           "level": "Level", "label": "Label", "exit": "Exit", "tests": "Results", "duration": "Seconds", "log": "Log",
            "limitations": "Limitations and unverified", "decisions": "Decisions for a human",
            "next_steps": "Next steps", "expected": "Expected", "observed": "Observed", "evidence": "Evidence",
            "none": "None", "summary": "Verdicts", "commit": "Commit", "problem": "Why it does not count",
@@ -82,59 +108,218 @@ TEXT = {
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
-           "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose"},
+           "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose",
+           "conclusion": "Conclusion", "good": "No problems found", "warn": "Needs attention: not fully verified",
+           "bad": "Problems found", "good_body": "All {n} acceptance criteria are verified by evidence.",
+           "na_note": " ({n} not applicable)", "bad_failed": "{n} acceptance criteria show a failure.",
+           "bad_broken": "{n} evidence files changed or went missing since capture.",
+           "open_body": "{n} acceptance criteria are not fully verified.", "no_failure": "No failure was found.",
+           "gate_body": "The gate reports {n} violations.", "empty": "No acceptance criteria are recorded.",
+           "attention": "Needs attention", "gate": "Gate", "gate_ok": "no violations", "gate_n": "{n} violations",
+           "gate_note": "contract_check at render time (the output set and the stamp are not checked here)",
+           "kpi_verified": "Criteria verified", "kpi_evidence": "Evidence intact", "kpi_runs": "Runs that count",
+           "all": "All", "issues": "Issues only", "search": "Filter by ID, text or reason (/)",
+           "ev_search": "Filter by ID or location", "kind_all": "All kinds", "uncited_only": "Uncited only",
+           "broken_only": "Broken only", "no_match": "Nothing matches", "expand": "Expand all",
+           "collapse": "Collapse all", "theme_auto": "Theme: auto", "theme_light": "Theme: light",
+           "theme_dark": "Theme: dark", "print": "Print", "top": "Top", "copy": "Copy", "copied": "Copied",
+           "lb_hint": "← → for the previous or next image · Esc to close",
+           "actions": "Decisions, limitations and next steps", "verdicts_label": "Filter by verdict"},
 }
 
+# Most urgent first: the order of the matrix when sorted by verdict.
+SEVERITY = {"Failed": 0, "Unverified": 1, "Partial": 2, "Verified": 3, "NotApplicable": 4}
+ICON = {"good": "✓", "warn": "!", "bad": "✕"}
+
 CSS = """
-:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a64;--line:#dedbd2;--card:#fff;--mark:#fff3c4;
---ok:#1f7a4d;--weak:#9a6400;--failed:#b3261e;--missing:#6b6a64;--na:#5b6b8c;--cite:#2463c9}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--fg:#ecebe6;
---muted:#a3a29b;--line:#34332f;--card:#1f1f1c;--mark:#4a3f12;--ok:#5cc28f;--weak:#e0a84a;--failed:#f2827a;
---missing:#a3a29b;--na:#9fb0d6;--cite:#7fb0ff}}
-:root[data-theme="dark"]{--bg:#161614;--fg:#ecebe6;--muted:#a3a29b;--line:#34332f;--card:#1f1f1c;--mark:#4a3f12;
---ok:#5cc28f;--weak:#e0a84a;--failed:#f2827a;--missing:#a3a29b;--na:#9fb0d6;--cite:#7fb0ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
-font:15px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-main{max-width:1180px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:0 0 4px}
-h2{font-size:1.15rem;margin:36px 0 12px;border-bottom:1px solid var(--line);padding-bottom:4px}
-h3{margin:0 0 6px;font-size:1.05rem}h4{margin:14px 0 6px;font-size:.95rem}
-a{color:inherit}code{font-size:.85em}.meta{color:var(--muted);font-size:.9rem}.meta code{color:var(--fg)}
-nav{display:flex;gap:14px;flex-wrap:wrap;font-size:.9rem;margin:12px 0}
-.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--line);margin:14px 0 8px}
+:root{color-scheme:light;--bg:#f6f4ef;--surface:#fffdf9;--surface-2:#eeeae1;--fg:#1b1a17;--muted:#5c584f;
+--line:#d9d4c8;--line-strong:#b9b2a3;--accent:#2a4fa8;--mark:#f6ecc8;--ok:#16703f;--weak:#8f5200;
+--failed:#b3202a;--missing:#5c584f;--na:#465a96;--cite:#2a4fa8;
+--serif:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",Georgia,serif;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#151412;--surface:#1c1b18;
+--surface-2:#24221e;--fg:#ece8df;--muted:#a39d90;--line:#35322c;--line-strong:#4d483f;--accent:#93aef0;--mark:#3a3216;
+--ok:#5cc28f;--weak:#e3aa52;--failed:#f0857d;--missing:#a39d90;--na:#a6b4e0;--cite:#93aef0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#151412;--surface:#1c1b18;--surface-2:#24221e;--fg:#ece8df;
+--muted:#a39d90;--line:#35322c;--line-strong:#4d483f;--accent:#93aef0;--mark:#3a3216;--ok:#5cc28f;--weak:#e3aa52;
+--failed:#f0857d;--missing:#a39d90;--na:#a6b4e0;--cite:#93aef0}
+*{box-sizing:border-box}html{scroll-padding-top:64px}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1120px;margin:0 auto;padding:0 16px 72px;counter-reset:sec}
+h1,h2,h3,h4{line-height:1.35}
+h2{font:600 1.25rem/1.35 var(--serif);margin:56px 0 16px;padding-top:12px;border-top:2px solid var(--fg);
+display:flex;align-items:baseline;gap:12px}
+h2.num:before{counter-increment:sec;content:counter(sec,decimal-leading-zero);font:500 .8rem var(--mono);color:var(--muted);
+letter-spacing:.04em}
+h3{margin:0;font:600 1rem var(--mono)}h4{margin:20px 0 8px;font-size:.8rem;font-weight:600;color:var(--muted);
+letter-spacing:.06em}
+a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px}
+code{font:.84em/1.5 var(--mono)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.count{font:500 .78rem var(--mono);color:var(--muted)}.count:before{content:"("}.count:after{content:")"}
+.note{color:var(--muted);font-size:.85rem}.meta{color:var(--muted);font-size:.85rem;margin:0}.meta code{color:var(--fg)}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.top-in{max-width:1120px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.9rem;min-width:0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
+.brand span:last-child{font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav{display:flex;gap:16px;overflow-x:auto;font-size:.82rem;flex:1 1 auto;scrollbar-width:none}
+nav a{padding:4px 0;text-decoration:none;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent}
+nav a:hover,nav a[aria-current]{color:var(--fg);border-bottom-color:var(--fg)}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+.btn{font:inherit;font-size:.78rem;line-height:1.4;border:1px solid var(--line-strong);background:transparent;color:var(--fg);
+border-radius:2px;padding:3px 9px;cursor:pointer;white-space:nowrap}.btn:hover{background:var(--surface-2)}
+.btn[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+html:not(.js) .js-only{display:none!important}@media screen{.is-filtered{display:none!important}}
+.good{--tone:var(--ok)}.warn{--tone:var(--weak)}.bad{--tone:var(--failed)}
+.hero{border-top:4px solid var(--tone);padding:28px 0 8px;margin:28px 0 0}
+.hero-main{display:flex;gap:18px;align-items:flex-start}
+.hero-icon{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:24px;font-weight:700;
+color:var(--surface);background:var(--tone)}
+.eyebrow{margin:0;font-size:.75rem;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.hero h1{font:600 1.9rem/1.3 var(--serif);margin:2px 0 8px;color:var(--tone)}.lead{margin:0;font-size:1rem;max-width:48em}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 18px;border-top:1px solid var(--line);
+border-bottom:1px solid var(--line)}
+.kpi{margin:0;padding:12px 16px;border-left:1px solid var(--line)}.kpi:first-child{border-left:0;padding-left:0}
+.kpi dt{font-size:.75rem;color:var(--muted)}
+.kpi dd{margin:2px 0 0;font:600 1.5rem/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.kpi dd small{font-size:.8rem;font-weight:400;color:var(--muted)}.kpi.hot dd{color:var(--failed)}.kpi.cool dd{color:var(--weak)}
+.kpi:last-child dd{font:600 1.05rem/1.9 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+.bar{display:flex;height:6px;overflow:hidden;background:var(--surface-2);margin:0 0 10px}
 .bar span{display:block;height:100%}.bar .Verified{background:var(--ok)}.bar .Partial,.bar .Unverified{background:var(--weak)}
 .bar .Unverified{opacity:.55}.bar .Failed{background:var(--failed)}.bar .NotApplicable{background:var(--na)}
-.tally{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.tally span{border:1px solid var(--line);
-border-radius:999px;padding:2px 12px;background:var(--card)}
-.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem}
-.wrap>table{min-width:600px}.wrap td.note{min-width:240px}
-th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
-.chip{display:inline-block;font-weight:600;font-size:.78rem;border-radius:4px;padding:0 6px;border:1px solid;
-white-space:nowrap}
+.tally{display:flex;gap:6px;flex-wrap:wrap;margin:0}.tally a{text-decoration:none;font-size:.8rem;font-weight:600;
+border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:2px;padding:1px 10px}
+.tally a:hover,.tally a[aria-pressed=true]{border-color:currentColor}
+.tally a[aria-pressed=true]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.attention ol{list-style:none;margin:0;padding:0}.attention li{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:baseline;
+padding:10px 0 10px 14px;border-bottom:1px solid var(--line);border-left:3px solid transparent}
+.attention li:has(.chip.Failed){border-left-color:var(--failed)}.attention li:has(.chip.Partial),
+.attention li:has(.chip.Unverified){border-left-color:var(--weak)}.attention li:has(.vio){border-left-color:var(--weak)}
+.attention li>a{font-family:var(--mono);font-size:.9rem}
+.attention li .what{flex:1 1 320px;min-width:0}.attention li .note{display:block}
+.vio{font:600 .72rem var(--mono);color:var(--weak);letter-spacing:.04em}
+.lists{display:grid;grid-template-columns:repeat(3,1fr)}.lists>section{padding:0 20px;border-left:1px solid var(--line)}
+.lists>section:first-child{padding-left:0;border-left:0}
+.lists h3{font:600 .95rem/1.4 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0 0 8px}
+.lists ul{margin:0;padding-left:18px}.lists li{margin:2px 0}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.seg{display:flex;flex-wrap:wrap;gap:4px}
+.toolbar input[type=search],.toolbar select{font:inherit;font-size:.85rem;color:var(--fg);background:var(--surface);
+border:1px solid var(--line-strong);border-radius:2px;padding:4px 10px;min-width:0}.toolbar input[type=search]{flex:1 1 220px}
+.toolbar label{font-size:.85rem;display:flex;gap:4px;align-items:center;cursor:pointer}
+.empty{padding:16px 0;color:var(--muted);border-bottom:1px solid var(--line)}
+.wrap{overflow-x:auto;border-top:1px solid var(--fg);border-bottom:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.86rem}.wrap>table{min-width:600px}.wrap td.note{min-width:240px}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th:first-child,td:first-child{padding-left:0}tbody tr:last-child>td{border-bottom:0}
+thead th{color:var(--muted);font-size:.74rem;font-weight:600;white-space:nowrap;letter-spacing:.04em}
+tbody tr:hover>td{background:var(--surface-2)}
+.js table.sortable th{cursor:pointer;user-select:none}.js table.sortable th:after{content:" ↕";opacity:.3}
+th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
+td:first-child>a{font-family:var(--mono);font-size:.84rem}
+td .sub{display:block;color:var(--muted);font-size:.8rem;min-width:150px;max-width:280px;white-space:normal}
+.chip{display:inline-block;font:600 .72rem/1.6 var(--mono);border-radius:2px;padding:0 6px;
+border:1px solid color-mix(in srgb,currentColor 45%,transparent);white-space:nowrap}
 .ok,.Verified{color:var(--ok)}.weak,.Partial,.Unverified{color:var(--weak)}.failed,.Failed{color:var(--failed)}
 .missing{color:var(--missing)}.NotApplicable{color:var(--na)}
 .passed{color:var(--ok)}.skipped,.flaky{color:var(--weak)}.error{color:var(--failed)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:14px 0}
-.alert{border-left:3px solid var(--failed);padding-left:8px}
-.note{color:var(--muted);font-size:.85rem}.levels{margin:6px 0;padding-left:18px}
-.obs{display:grid;grid-template-columns:minmax(160px,300px) 1fr;gap:14px;border-top:1px solid var(--line);
-padding:12px 0}.obs dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:2px 12px}
-.obs dt{color:var(--muted);font-size:.85rem}.obs dd{margin:0}
-@media (max-width:640px){.obs{grid-template-columns:1fr}}
-figure{margin:0}figure img,figure video{display:block;width:100%;border:1px solid var(--line);border-radius:4px;
-background:#000}figcaption{font-size:.78rem;color:var(--muted);overflow-wrap:anywhere}
-.strip{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
-.strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}.thumb{width:72px}
-.player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:4px}
+.crit{border-left:3px solid var(--tone,var(--line));padding:4px 0 8px 18px;margin:28px 0}
+.v-Verified{--tone:var(--ok)}.v-Partial,.v-Unverified{--tone:var(--weak)}.v-Failed{--tone:var(--failed)}
+.v-NotApplicable{--tone:var(--na)}
+.crit-head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.statement{font-size:1.05rem;margin:4px 0}
+.alert{border-left:2px solid var(--failed);padding-left:8px}
+.levels{margin:10px 0;padding:0;list-style:none;display:grid;gap:2px}.levels li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.levels strong{min-width:56px;font:600 .8rem var(--mono)}
+.obs{display:grid;grid-template-columns:minmax(160px,300px) 1fr;gap:18px;border-top:1px solid var(--line);
+padding:14px 0}.obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
+.obs dt{color:var(--muted);font-size:.8rem}.obs dd{margin:0}
+@media (max-width:720px){.obs{grid-template-columns:1fr}.hero h1{font-size:1.5rem}.hero-icon{width:38px;height:38px;font-size:19px}
+.brand span:last-child{display:none}.kpis{grid-template-columns:1fr 1fr}.kpi{border-left:0;padding-left:0;border-top:1px solid var(--line)}
+.kpi:nth-child(-n+2){border-top:0}.lists{grid-template-columns:1fr}.lists>section{padding:12px 0;border-left:0;
+border-top:1px solid var(--line)}.lists>section:first-child{border-top:0}}
+figure{margin:0}figure img,figure video{display:block;width:100%;border:1px solid var(--line);border-radius:2px;
+background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
+.strip{display:flex;gap:10px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
+.strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
+.thumb{width:72px;border-radius:2px;border:1px solid var(--line)}
+.player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:2px}
 td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
-.obs>*{min-width:0}.meta,.card p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
-details{margin:4px 0}summary{cursor:pointer}
-.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.88);
+.obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
+details{margin:0;border-bottom:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:600;font-size:.85rem}details[open]>summary{margin-bottom:8px}
+.runs tr:not(.detail)>td{border-bottom:0}.runs tr.detail>td{padding:0 10px 8px 0}.runs tbody tr:hover>td{background:none}
+.runs details{border:0;padding:0}.runs details[open]{background:var(--surface-2);padding:8px 12px}
+.runs summary{font-weight:500;font-size:.8rem;color:var(--muted)}
+.copy{font:inherit;font-size:.7rem;border:1px solid var(--line-strong);background:transparent;color:var(--muted);
+border-radius:2px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:var(--ok);border-color:var(--ok)}
+.to-top{position:fixed;right:16px;bottom:16px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s;background:var(--bg)}
+.to-top.show{opacity:1;pointer-events:auto}
+.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.9);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
-.lb img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;background:#fff}
-.lb a,.lb p{color:#fff;margin:8px 0 0}footer{margin-top:40px;overflow-wrap:anywhere}
-@media print{nav,.lb,video{display:none!important}.card,.obs,tr{break-inside:avoid}
+.lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff}
+.lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
+footer{margin-top:48px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:.75rem}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media print{.top,.toolbar,.to-top,.lb,.copy,video{display:none!important}.crit,.obs,tr,.hero{break-inside:avoid}
 details{display:block}details>*{display:block}body{background:#fff;color:#000}}
 """
+
+# The page's only script. It reads labels from data-* attributes and record text from the DOM, so it
+# never changes with the record and the Content-Security-Policy can allow exactly this text by hash.
+SCRIPT = """
+(function(){
+var d=document,root=d.documentElement;root.classList.add("js");
+function all(s,el){return Array.prototype.slice.call((el||d).querySelectorAll(s));}
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}return null;}
+var themes=["auto","light","dark"],themeBtn=d.querySelector("[data-act=theme]"),theme=store("verify-scan-theme")||"auto";
+if(themes.indexOf(theme)<0)theme="auto";
+function applyTheme(){if(theme==="auto")root.removeAttribute("data-theme");else root.setAttribute("data-theme",theme);
+if(themeBtn)themeBtn.textContent=themeBtn.getAttribute("data-label-"+theme);}
+applyTheme();
+var vf="all",rows=all("tr[data-cid]"),q=d.querySelector("[data-search=criteria]");
+function filterCriteria(){var text=(q?q.value:"").trim().toLowerCase(),shown=0;
+rows.forEach(function(r){var v=r.getAttribute("data-verdict"),ok=(vf==="all"||(vf==="issues"?(v!=="Verified"&&v!=="NotApplicable"):v===vf))
+&&(!text||r.getAttribute("data-text").indexOf(text)>=0),card=d.getElementById(r.getAttribute("data-cid"));
+r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);if(ok)shown++;});
+var em=d.querySelector("[data-empty=criteria]");if(em)em.hidden=shown>0||!rows.length;
+all("[data-vf]").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-vf")===vf));});}
+if(q)q.addEventListener("input",filterCriteria);
+var ef={};all("[data-ef]").forEach(function(x){ef[x.getAttribute("data-ef")]=x;x.addEventListener("input",filterEvidence);x.addEventListener("change",filterEvidence);});
+function filterEvidence(){var k=ef.kind?ef.kind.value:"",text=ef.q?ef.q.value.trim().toLowerCase():"",shown=0,rs=all("tr[data-kind]");
+rs.forEach(function(r){var ok=(!k||r.getAttribute("data-kind")===k)&&(!ef.uncited||!ef.uncited.checked||r.getAttribute("data-uncited")==="1")
+&&(!ef.broken||!ef.broken.checked||r.getAttribute("data-broken")==="1")&&(!text||r.textContent.toLowerCase().indexOf(text)>=0);
+r.classList.toggle("is-filtered",!ok);if(ok)shown++;});
+var em=d.querySelector("[data-empty=evidence]");if(em)em.hidden=shown>0||!rs.length;}
+function key(c){var s=c?c.getAttribute("data-sort"):null;if(s!==null&&s!==""&&!isNaN(s))return Number(s);return c?c.textContent.trim().toLowerCase():"";}
+all("table.sortable").forEach(function(tb){var ths=all("thead th",tb);ths.forEach(function(th,i){th.tabIndex=0;
+function go(){var dir=th.getAttribute("aria-sort")==="ascending"?-1:1,body=tb.tBodies[0],rs=all("tr",body);
+ths.forEach(function(x){x.removeAttribute("aria-sort");});th.setAttribute("aria-sort",dir>0?"ascending":"descending");
+rs.sort(function(a,b){var x=key(a.cells[i]),y=key(b.cells[i]);return (x<y?-1:x>y?1:0)*dir;});rs.forEach(function(r){body.appendChild(r);});}
+th.addEventListener("click",go);th.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}});});});
+var lbs=all(".lb");function show(id){location.replace("#"+id);}
+d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
+var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();show(lb.getAttribute("href").slice(1));return;}
+if(t.closest("a[href='#close']")||(t.classList&&t.classList.contains("lb"))){e.preventDefault();show("close");return;}
+var f=t.closest("[data-vf]");if(f){var want=f.getAttribute("data-vf");vf=(f.tagName==="A"&&vf===want)?"all":want;if(q&&f.tagName==="A")q.value="";filterCriteria();}
+var c=t.closest("[data-copy]");if(c&&navigator.clipboard){navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){
+var old=c.textContent;c.textContent=c.getAttribute("data-done");c.classList.add("done");setTimeout(function(){c.textContent=old;c.classList.remove("done");},1500);});}
+var b=t.closest("[data-act]");if(!b)return;var a=b.getAttribute("data-act");
+if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("verify-scan-theme",theme==="auto"?null:theme);applyTheme();}
+else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a==="expand";});
+else if(a==="print")window.print();else if(a==="top")window.scrollTo(0,0);});
+d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb:target");
+if(cur){if(e.key==="Escape"){e.preventDefault();show("close");}else if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();
+var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}return;}
+var tag=(d.activeElement&&d.activeElement.tagName)||"";if(e.key==="/"&&q&&!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();q.focus();}});
+var topBtn=d.querySelector("[data-act=top]");if(topBtn)window.addEventListener("scroll",function(){topBtn.classList.toggle("show",window.scrollY>600);},{passive:true});
+var links=all("nav a"),byId={};links.forEach(function(l){byId[l.getAttribute("href").slice(1)]=l;});
+if("IntersectionObserver" in window){var io=new IntersectionObserver(function(es){es.forEach(function(en){if(!en.isIntersecting)return;
+links.forEach(function(l){l.removeAttribute("aria-current");});if(byId[en.target.id])byId[en.target.id].setAttribute("aria-current","true");});},
+{rootMargin:"-20% 0px -70% 0px"});Object.keys(byId).forEach(function(id){var el=d.getElementById(id);if(el)io.observe(el);});}
+filterCriteria();filterEvidence();
+})();
+"""
+SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
 
 
 def esc(value):
@@ -152,6 +337,11 @@ def href(art):
 
 def link(art, label):
     return f'<a href="{href(art)}">{esc(label)}</a>' if art else esc(label)
+
+
+def copy_button(value, t):
+    return (f'<button type="button" class="copy js-only" data-copy="{esc(value)}" data-done="{esc(t["copied"])}">'
+            f'{esc(t["copy"])}</button>')
 
 
 def human_bytes(count):
@@ -192,10 +382,11 @@ def media(art, t=None, video=None, compact=False):
     return f"<figure>{body}<figcaption>{caption}</figcaption></figure>"
 
 
-def lightbox(art, t):
+def lightbox(art, t, position):
     return (f'<div class="lb" id="lb-{esc(art["id"])}"><img src="{href(art)}" alt="{esc(art["id"])}">'
-            f'<p>{esc(art["id"])} {esc(when(art, t))}</p>'
-            f'<p><a href="{href(art)}">{esc(t["open"])}</a> · <a href="#close">{esc(t["close"])}</a></p></div>')
+            f'<p>{esc(art["id"])} {esc(when(art, t))} <span class="note">{position}</span></p>'
+            f'<p><a href="{href(art)}">{esc(t["open"])}</a> · <a href="#close">{esc(t["close"])}</a></p>'
+            f'<p class="lb-hint js-only">{esc(t["lb_hint"])}</p></div>')
 
 
 def render(out, lang=None):
@@ -217,8 +408,9 @@ def citations(record):
 def criterion_section(c, result, arts, broken, t, run_ids=()):
     # The headline is the verdict the report counts (a more cautious declaration wins); the alert
     # below says when the evidence alone would give another.
-    parts = [f'<section class="card" id="{esc(c["id"])}"><h3>{esc(c["id"])} {chip(result["effective"])}</h3>',
-             f'<p>{esc(c.get("statement", ""))}</p>']
+    parts = [f'<section class="crit v-{esc(result["effective"])}" id="{esc(c["id"])}"><div class="crit-head">'
+             f'<h3>{esc(c["id"])} {chip(result["effective"])}</h3>'
+             f'</div><p class="statement">{esc(c.get("statement", ""))}</p>']
     if c.get("source"):
         parts.append(f'<p class="note">{esc(c["source"])}</p>')
     declared = c.get("verdict")
@@ -308,7 +500,15 @@ def filmstrip(video, arts, broken, cited, t):
 
 
 def evidence_index(record, arts, broken, cited_arts, t):
-    parts = [f'<h2 id="evidence">{esc(t["index"])}</h2><div class="wrap"><table><thead><tr><th>ID</th><th>{esc(t["preview"])}</th>'
+    kinds = sorted({a["kind"] for a in record["artifacts"]})
+    parts = [f'<h2 class="num" id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
+             f'<div class="toolbar js-only"><select data-ef="kind" aria-label="{esc(t["kind"])}">'
+             f'<option value="">{esc(t["kind_all"])}</option>'
+             + "".join(f'<option value="{esc(k)}">{esc(k)}</option>' for k in kinds) + "</select>"
+             f'<label><input type="checkbox" data-ef="uncited"> {esc(t["uncited_only"])}</label>'
+             f'<label><input type="checkbox" data-ef="broken"> {esc(t["broken_only"])}</label>'
+             f'<input type="search" data-ef="q" placeholder="{esc(t["ev_search"])}" aria-label="{esc(t["ev_search"])}"></div>',
+             f'<div class="wrap"><table class="sortable"><thead><tr><th>ID</th><th>{esc(t["preview"])}</th>'
              f'<th>{esc(t["kind"])}</th><th>{esc(t["run"])}</th><th>{esc(t["size"])}</th><th>{esc(t["dims"])}</th>'
              f'<th>{esc(t["time"])}</th><th>{esc(t["origin"])}</th><th>SHA-256</th><th>{esc(t["cited"])}</th>'
              f'<th>{esc(t["status"])}</th></tr></thead><tbody>']
@@ -320,11 +520,13 @@ def evidence_index(record, arts, broken, cited_arts, t):
         # A video is reviewed through its keyframes; credit it with the criteria citing them.
         via = [(cid, a["id"]) for a in record["artifacts"] if a.get("derived_from") == art["id"]
                for cid in cited_arts.get(a["id"], [])]
+        uncited = False
         if cited or via:
             cited_cell = " ".join([f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(cited)]
                                   + [f'<a href="#{esc(cid)}">{esc(cid)}</a> <span class="note">({esc(t["via"])} '
                                      f'{esc(frame)})</span>' for cid, frame in dict.fromkeys(via)])
         elif art["kind"] in ("screenshot", "keyframe", "video"):
+            uncited = True
             cited_cell = f'<span class="note">{esc(t["uncited"])}</span>'
         else:
             cited_cell = ""
@@ -334,21 +536,24 @@ def evidence_index(record, arts, broken, cited_arts, t):
             origin = f'← {art["derived_from"]}'
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
-        parts.append(f'<tr><td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
+        parts.append(f'<tr data-kind="{esc(art["kind"])}" data-uncited="{int(uncited)}" data-broken="{int(not intact)}">'
+                     f'<td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
                      f'<td class="nw">{esc(art["kind"])}</td>'
                      f'<td class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
-                     f'<td class="nw">{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td><td>{esc(when(art, t))}</td>'
+                     f'<td class="nw" data-sort="{art["bytes"]}">{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td>'
+                     f'<td>{esc(when(art, t))}</td>'
                      f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
                      + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "") + "</td>"
-                     f'<td><code>{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
+                     f'<td><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
                      f'<td>{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
-    parts.append("</tbody></table></div>")
+    parts.append(f'</tbody></table></div><p class="empty js-only" data-empty="evidence" hidden>{esc(t["no_match"])}</p>')
     return "".join(parts)
 
 
 def runs_section(record, arts, broken, invalid, cited_tests, t):
-    parts = [f'<h2 id="runs">{esc(t["runs"])}</h2><div class="wrap"><table><thead><tr><th>ID</th>'
+    parts = [f'<h2 class="num" id="runs">{esc(t["runs"])} <span class="count">{len(record["runs"])}</span></h2>'
+             f'<div class="wrap"><table class="runs"><thead><tr><th>ID</th>'
              f'<th>{esc(t["level"])}</th><th>{esc(t["label"])}</th><th>{esc(t["commit"])}</th><th>{esc(t["exit"])}</th>'
              f'<th>{esc(t["tests"])}</th><th>{esc(t["duration"])}</th><th>{esc(t["log"])}</th>'
              f'<th>{esc(t["problem"])}</th></tr></thead><tbody>']
@@ -370,44 +575,56 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
             overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
         # A base or mutant run is a counterexample: changed on purpose, so "dirty" is expected there.
         state = (t["counter"] if run["label"] != "head" else t["dirty"]) if run.get("dirty") else ""
+        problem = invalid.get(run["id"], "")
         parts.append(f'<tr id="{esc(run["id"])}"><td class="nw">{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
                      f'<td class="nw">{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
                      + (f' ({esc(state)})' if state else "") + overlays + "</td>"
-                     f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td><td>{esc(run.get("duration_s"))}</td>'
-                     f'<td class="nw">{log_cell}</td><td class="note">{esc(invalid.get(run["id"], ""))}</td></tr>')
+                     f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td>'
+                     f'<td data-sort="{esc(run.get("duration_s") if run.get("duration_s") is not None else "")}">'
+                     f'{esc(run.get("duration_s"))}</td>'
+                     f'<td class="nw">{log_cell}</td><td class="note">'
+                     + (f'<span class="chip failed">✕</span> {esc(problem)}' if problem else "") + "</td></tr>")
+        parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t)}</td></tr>')
     parts.append("</tbody></table></div>")
-    for run in record["runs"]:
-        cases = (run.get("junit") or {}).get("cases", [])
-        problems = run.get("capture_problems", []) + ([run["checkout_problem"]] if run.get("checkout_problem") else [])
-        command = " ".join(shlex.quote(arg) for arg in run.get("command", []))
-        cited_here = {test: ids for (rid, test), ids in cited_tests.items() if rid == run["id"]}
-        parts.append(f'<details{" open" if run.get("label") == "head" and any(c["status"] != "passed" for c in cases) else ""}>'
-                     f'<summary>{esc(run["id"])} · {esc(t["cases"])} {len(cases)}'
-                     + (f' · {esc(t["problems"])} {len(problems)}' if problems else "") + "</summary>"
-                     f'<p class="note">{esc(t["command"])}: <code class="cmd">{esc(command)}</code><br>'
-                     f'{esc(t["cwd"])}: <code class="cmd">{esc(run.get("cwd", ""))}</code></p>')
-        if problems:
-            parts.append("<ul>" + "".join(f'<li class="note">{esc(p)}</li>' for p in problems) + "</ul>")
-        if cases:
-            parts.append('<div class="wrap"><table><tbody>')
-            for case in cases:
-                # The evaluator's own selector rules, so project-qualified citations are marked too.
-                ids = [cid for test, owners in cited_here.items() for cid in owners if case_matches(test, case)]
-                name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]
-                if case.get("project"):
-                    name = f'{case["project"]}::{name}'
-                links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids))
-                # The failure message lets a reader judge a counterexample's reason (falsification.md).
-                message = (f'<br><span class="note">{esc(case["message"])}</span>'
-                           if case.get("message") and case["status"] != "passed" else "")
-                parts.append(f'<tr class="{"cited" if ids else ""}"><td>{chip(case["status"])}</td>'
-                             f'<td><code>{esc(name)}</code>{message}</td><td>{links}</td></tr>')
-            parts.append("</tbody></table></div>")
-        media_ids = [a for a in run.get("artifacts", []) if a in arts and a not in broken
-                     and arts[a]["kind"] == "screenshot"]
-        if media_ids:
-            parts.append('<div class="strip">' + "".join(media(arts[a], t) for a in media_ids) + "</div>")
-        parts.append("</details>")
+    return "".join(parts)
+
+
+def run_details(run, arts, broken, cited_tests, t):
+    """The run's command, capture problems, JUnit cases and screenshots, folded under its table row."""
+    parts = []
+    cases = (run.get("junit") or {}).get("cases", [])
+    problems = run.get("capture_problems", []) + ([run["checkout_problem"]] if run.get("checkout_problem") else [])
+    command = " ".join(shlex.quote(arg) for arg in run.get("command", []))
+    cited_here = {test: ids for (rid, test), ids in cited_tests.items() if rid == run["id"]}
+    failing = sum(c["status"] != "passed" for c in cases)
+    parts.append(f'<details{" open" if run.get("label") == "head" and failing else ""}>'
+                 f'<summary>{esc(t["cases"])} {len(cases)}'
+                 + (f' · <span class="failed">✕ {failing}</span>' if failing else "")
+                 + (f' · {esc(t["problems"])} {len(problems)}' if problems else "") + "</summary>"
+                 f'<p class="note">{esc(t["command"])}: <code class="cmd">{esc(command)}</code>{copy_button(command, t)}<br>'
+                 f'{esc(t["cwd"])}: <code class="cmd">{esc(run.get("cwd", ""))}</code></p>')
+    if problems:
+        parts.append("<ul>" + "".join(f'<li class="note">{esc(p)}</li>' for p in problems) + "</ul>")
+    if cases:
+        parts.append('<div class="wrap"><table><tbody>')
+        for case in cases:
+            # The evaluator's own selector rules, so project-qualified citations are marked too.
+            ids = [cid for test, owners in cited_here.items() for cid in owners if case_matches(test, case)]
+            name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]
+            if case.get("project"):
+                name = f'{case["project"]}::{name}'
+            links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids))
+            # The failure message lets a reader judge a counterexample's reason (falsification.md).
+            message = (f'<br><span class="note">{esc(case["message"])}</span>'
+                       if case.get("message") and case["status"] != "passed" else "")
+            parts.append(f'<tr class="{"cited" if ids else ""}"><td>{chip(case["status"])}</td>'
+                         f'<td><code>{esc(name)}</code>{message}</td><td>{links}</td></tr>')
+        parts.append("</tbody></table></div>")
+    media_ids = [a for a in run.get("artifacts", []) if a in arts and a not in broken
+                 and arts[a]["kind"] == "screenshot"]
+    if media_ids:
+        parts.append('<div class="strip">' + "".join(media(arts[a], t) for a in media_ids) + "</div>")
+    parts.append("</details>")
     return "".join(parts)
 
 
@@ -455,66 +672,158 @@ def summary_lines(record, evaluation):
     return lines
 
 
-def render_locked(out, lang):
-    record = load(out)
-    lang = lang or record["meta"].get("lang", "ja")
-    t = TEXT[lang]
-    evaluation, broken, invalid = evaluate_all(out, record)
-    arts = {a["id"]: a for a in record["artifacts"]}
-    meta = record["meta"]
-    digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
-    cited_arts, cited_tests = citations(record)
-    tally = verdict_tally(evaluation)
+def conclusion(tally, broken, gate):
+    """The page's answer to "is there a problem?": bad when a criterion failed or evidence changed,
+    warn when something is unverified or the gate objects, good otherwise. Returns the tone and the
+    message keys with their counts."""
     total = sum(tally.values())
+    unverified = tally["Partial"] + tally["Unverified"]
+    applicable = total - tally["NotApplicable"]
+    if tally["Failed"] or broken:
+        tone = "bad"
+        lines = [("bad_failed", tally["Failed"]), ("bad_broken", len(broken)), ("open_body", unverified)]
+    elif not total:
+        tone, lines = "warn", [("empty", 0)]
+    elif unverified or gate:
+        tone, lines = "warn", [("open_body", unverified)] + ([("no_failure", 0)] if unverified else [])
+    else:
+        tone, lines = "good", [("good_body", applicable)]
+    lines = [(k, n) for k, n in lines if n or k in ("empty", "no_failure", "good_body")]
+    if gate:
+        lines.append(("gate_body", len(gate)))
+    return tone, lines
 
-    parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
-             '<meta name="viewport" content="width=device-width,initial-scale=1">',
-             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-             'img-src \'self\' data:; media-src \'self\'; style-src \'unsafe-inline\'; base-uri \'none\'">',
-             f'<meta name="verify-scan-source" content="sha256:{digest}">',
-             f"<title>{esc(t['title'])}</title><style>{CSS}</style></head><body><main>",
-             f"<h1>{esc(t['title'])}</h1>",
-             f'<p class="meta">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
-             f'{esc(t["head"])}: <code>{esc(meta["head"][:12])}</code>'
-             + (f' · {esc(t["base"])}: <code>{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
-             + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
-             + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p>"]
+
+def hero(record, evaluation, tally, broken, invalid, gate, t):
+    tone, lines = conclusion(tally, broken, gate)
+    total = sum(tally.values())
+    applicable = total - tally["NotApplicable"]
+    lead = ("" if t is TEXT["ja"] else " ").join(t[k].format(n=n) for k, n in lines)
+    if tone == "good" and tally["NotApplicable"]:
+        lead = lead.rstrip("。.") + t["na_note"].format(n=tally["NotApplicable"]) + ("。" if lead.endswith("。") else ".")
+    intact = len(record["artifacts"]) - len(broken)
+    counting = len(record["runs"]) - len(invalid)
+    meta = record["meta"]
+    # Red means what it means everywhere else on the page, a failure or changed evidence; a gap is amber.
+    kpis = [(t["kpi_verified"], f'{tally["Verified"]}<small> / {applicable}</small>',
+             "cool" if tally["Verified"] < applicable else ""),
+            (t["kpi_evidence"], f'{intact}<small> / {len(record["artifacts"])}</small>', "hot" if broken else ""),
+            (t["kpi_runs"], f'{counting}<small> / {len(record["runs"])}</small>', "cool" if invalid else ""),
+            (t["gate"], esc(t["gate_n"].format(n=len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
+    parts = [f'<section class="hero {tone}" aria-labelledby="verdict"><div class="hero-main">'
+             f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
+             f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
+             f'<p class="lead">{esc(lead)}</p></div></div>',
+             '<div class="kpis">' + "".join(
+                 f'<dl class="kpi{" " + mood if mood else ""}"><dt>{esc(label)}</dt><dd>{value}</dd></dl>'
+                 for label, value, mood in kpis) + "</div>"]
     if total:
         parts.append('<div class="bar" role="img" aria-label="' + esc(", ".join(
             f"{v} {n}" for v, n in tally.items() if n)) + '">' + "".join(
             f'<span class="{v}" style="width:{100 * n / total:.2f}%"></span>' for v, n in tally.items() if n) + "</div>")
-    parts.append('<div class="tally">' + "".join(
-        f'<span class="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</span>'
-        for v, n in tally.items() if n) + "</div>")
-    parts.append(f'<nav><a href="#criteria">{esc(t["criteria"])}</a><a href="#evidence">{esc(t["index"])}</a>'
-                 f'<a href="#runs">{esc(t["runs"])}</a><a href="#limitations">{esc(t["limitations"])}</a>'
-                 f'<a href="#decisions">{esc(t["decisions"])}</a><a href="#next_steps">{esc(t["next_steps"])}</a></nav>')
-    parts.append(f'<h2 id="criteria">{esc(t["criteria"])}</h2><div class="wrap"><table><thead><tr><th>ID</th>'
-                 f'<th>{esc(t["computed"])}</th><th>{esc(t["declared"])}</th>'
-                 + "".join(f"<th>{esc(lvl)}</th>" for lvl in LEVELS) + f'<th>{esc(t["reason"])}</th></tr></thead><tbody>')
+    # These chips are also the verdict filter of the criteria below, so the counts are shown once.
+    parts.append(f'<p class="tally" role="group" aria-label="{esc(t["verdicts_label"])}">' + "".join(
+        f'<a href="#criteria" class="{esc(v)}" data-vf="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</a>'
+        for v, n in tally.items() if n) + "</p>")
+    parts.append(f'<p class="meta" style="margin-top:14px">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
+                 f'{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
+                 + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
+                 + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
+                 + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p></section>")
+    # What a reader must look at, most urgent first; nothing when the conclusion is good.
+    pending = sorted((c for c in record["criteria"] if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")),
+                     key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]])
+    if pending or gate:
+        items = [f'<li><a href="#{esc(c["id"])}" class="nw">{esc(c["id"])}</a> {chip(evaluation[c["id"]]["effective"])}'
+                 f'<span class="what">{esc(c.get("statement", ""))}'
+                 f'<span class="note">{esc(verdict_reason(c, evaluation[c["id"]]))}</span></span></li>' for c in pending]
+        items += [f'<li><span class="vio">VIOLATION</span><span class="what">{esc(v)}</span></li>' for v in gate]
+        parts.append(f'<section class="attention {tone}"><h2 class="num">{esc(t["attention"])} '
+                     f'<span class="count">{len(pending) + len(gate)}</span></h2>'
+                     + (f'<p class="note">{esc(t["gate_note"])}</p>' if gate else "")
+                     + "<ol>" + "".join(items) + "</ol></section>")
+    return tone, "".join(parts)
+
+
+def action_lists(record, t):
+    """Decisions, limitations and next steps: what a reader acts on, so they follow the conclusion
+    instead of trailing the evidence they are drawn from."""
+    parts = [f'<section class="actions"><h2 class="num">{esc(t["actions"])}</h2><div class="lists">']
+    for section in ("decisions", "limitations", "next_steps"):
+        items = record.get(section, [])
+        parts.append(f'<section id="{section}"><h3>{esc(t[section])} <span class="count">{len(items)}</span></h3>'
+                     + ("<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>" if items
+                        else f'<p class="note">{esc(t["none"])}</p>') + "</section>")
+    return "".join(parts) + "</div></section>"
+
+
+def criteria_matrix(record, evaluation, tally, t):
+    parts = [f'<h2 class="num" id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
+             f'<div class="toolbar js-only"><div class="seg" role="group" aria-label="{esc(t["verdicts_label"])}">'
+             f'<button type="button" class="btn" data-vf="all" aria-pressed="true">{esc(t["all"])}</button>'
+             f'<button type="button" class="btn" data-vf="issues" aria-pressed="false">{esc(t["issues"])}</button></div>'
+             f'<input type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-label="{esc(t["search"])}"></div>',
+             f'<div class="wrap"><table class="sortable"><thead><tr><th>ID</th><th>{esc(t["effective"])}</th>'
+             + "".join(f"<th>{esc(lvl)}</th>" for lvl in LEVELS) + f'<th>{esc(t["reason"])}</th></tr></thead><tbody>']
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         cells = "".join(
             f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
             if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
         reason = verdict_reason(c, result)
-        parts.append(f'<tr><td><a href="#{esc(c["id"])}">{esc(c["id"])}</a></td>'
-                     f'<td>{chip(result["computed"])}</td><td>{esc(c.get("verdict", "—"))}</td>{cells}'
+        declared = c.get("verdict")
+        differs = ("" if declared == result["computed"] else
+                   f'<span class="sub nw">{esc(t["declared"])} {esc(declared or "—")} · '
+                   f'{esc(t["computed"])} {esc(result["computed"])}</span>')
+        text = " ".join((c["id"], c.get("statement", ""), reason)).lower()
+        parts.append(f'<tr data-cid="{esc(c["id"])}" data-verdict="{esc(result["effective"])}" data-text="{esc(text)}">'
+                     f'<td><a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="sub">{esc(c.get("statement", ""))}</span></td>'
+                     f'<td data-sort="{SEVERITY[result["effective"]]}">{chip(result["effective"])}{differs}</td>{cells}'
                      f'<td class="note">{esc(reason)}</td></tr>')
-    parts.append("</tbody></table></div>")
+    parts.append(f'</tbody></table></div><p class="empty js-only" data-empty="criteria" hidden>{esc(t["no_match"])}</p>')
+    return "".join(parts)
+
+
+def render_locked(out, lang):
+    record = load(out)
+    lang = lang or record["meta"].get("lang", "ja")
+    t = TEXT[lang]
+    evaluation, broken, invalid = evaluate_all(out, record)
+    gate = list(record_violations(record, evaluation, broken))
+    arts = {a["id"]: a for a in record["artifacts"]}
+    meta = record["meta"]
+    digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
+    cited_arts, cited_tests = citations(record)
+    tally = verdict_tally(evaluation)
+    tone, top = hero(record, evaluation, tally, broken, invalid, gate, t)
+    sections = [("decisions", t["decisions"]), ("limitations", t["limitations"]), ("next_steps", t["next_steps"]),
+                ("criteria", t["criteria"]), ("evidence", t["index"]), ("runs", t["runs"])]
+
+    parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width,initial-scale=1">',
+             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+             f'img-src \'self\' data:; media-src \'self\'; style-src \'unsafe-inline\'; script-src \'sha256-{SCRIPT_HASH}\'; '
+             'base-uri \'none\'; form-action \'none\'">',
+             f'<meta name="verify-scan-source" content="sha256:{digest}">',
+             f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
+             f'<header class="top {tone}"><div class="top-in"><div class="brand"><span class="dot" aria-hidden="true"></span>'
+             f'<span>{esc(t["title"])}</span><span>{esc(meta.get("feature", ""))}</span></div>'
+             '<nav>' + "".join(f'<a href="#{sid}">{esc(label)}</a>' for sid, label in sections) + "</nav>"
+             f'<div class="tools js-only"><button type="button" class="btn" data-act="expand">{esc(t["expand"])}</button>'
+             f'<button type="button" class="btn" data-act="collapse">{esc(t["collapse"])}</button>'
+             f'<button type="button" class="btn" data-act="theme" data-label-auto="{esc(t["theme_auto"])}" '
+             f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
+             f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header><main>',
+             top, action_lists(record, t), criteria_matrix(record, evaluation, tally, t)]
     run_ids = {run["id"] for run in record["runs"]}
     parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids) for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
-    for section in ("limitations", "decisions", "next_steps"):
-        items = record.get(section, [])
-        parts.append(f'<h2 id="{section}">{esc(t[section])}</h2>'
-                     + ("<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>" if items
-                        else f'<p class="note">{esc(t["none"])}</p>'))
-    parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}</footer></main>')
-    parts.extend(lightbox(art, t) for art in record["artifacts"]
-                 if art["kind"] in IMAGE_KINDS and art["id"] not in broken)
-    parts.append("</body></html>\n")
+    parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main>'
+                 f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>')
+    images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
+    parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))
+    parts.append(f"<script>{SCRIPT}</script></body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
     print(f"rendered {out / 'dashboard.html'}")
     for line in summary_lines(record, evaluation):
