@@ -245,8 +245,13 @@ def base_changes_problem(cwd, meta, overlay):
                                     "HEAD", "--").split("\0") if name]
     added = [name for name in git(cwd, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                                   "--full-name", "--", ":/").split("\0") if name and not workstation_file(name)]
+    # A file the change adds or modifies that the base's own rules ignore is still a copy to check.
+    tracked = set(git(cwd, "ls-files", "-z", "--full-name", "--", ":/").split("\0"))
+    hidden = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"], meta["head"],
+                                   "--").split("\0")
+              if name and name not in tracked and os.path.lexists(top / name)]
     overlaid = {path.resolve() for path in overlay}
-    names = [name for name in dict.fromkeys(changed + added) if (top / name).resolve() not in overlaid]
+    names = [name for name in dict.fromkeys(changed + added + hidden) if (top / name).resolve() not in overlaid]
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
     for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
@@ -456,6 +461,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             after_overlays = {str(path): sha256_file(path) for path in overlay}
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
                 checkout_problem = "checkout or overlay changed while the command ran"
+            # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
+            changes = base_changes_problem(cwd, meta, overlay) if args.label == "base" else None
+            if changes and not checkout_problem:
+                checkout_problem = f"the base checkout changed while the command ran: {changes}"
         except (RecordError, OSError) as exc:
             checkout_problem = f"cannot verify checkout after execution: {exc}"
         captured_junit, results, junit_problem = None, None, None

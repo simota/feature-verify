@@ -688,6 +688,11 @@ class EvidenceGate(unittest.TestCase):
         del unreadable["junit"]
         self.criterion(unreadable)
         self.assertEqual(self.result()["checks"][0], ("failed", "cart::total failed in RUN-002"))
+        # A cited run that cannot count holds the selector twice: the clean runs still decide.
+        twice = ("<testsuite><testcase classname='cart' name='total'/>"
+                 "<testcase classname='cart' name='total'/></testsuite>")
+        self.criterion(self.add_run(xml=twice, dirty=True))
+        self.assertEqual(self.result()["checks"][0][0], "failed")
         # Shards whose unique match is another test each: no one test failed by that name.
         self.criterion(unreadable)["checks"][0]["test"] = "total"
         for run in self.data["runs"][:-1]:
@@ -1846,7 +1851,10 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "tests").mkdir()
         (self.repo / "tests/test_cart.py").write_text("# the new test\n")
         (self.repo / "package.json").write_text('{"type": "module"}\n')
+        (self.repo / "out/tests").mkdir(parents=True)                   # out/ is ignored at base
+        (self.repo / "out/tests/test_hidden.py").write_text("# forced in\n")
         fixtures.git(self.repo, "add", "tests", "package.json")
+        fixtures.git(self.repo, "add", "-f", "out/tests/test_hidden.py")
         fixtures.git(self.repo, "commit", "-q", "-m", "feature test")
         out = self.tmp / "base-rules"
         fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
@@ -1885,6 +1893,20 @@ class CaptureAndMerge(unittest.TestCase):
         (tree / ".DS_Store").write_bytes(b"\0")                                     # a workstation file
         code, text = capture()
         self.assertEqual(code, 0, text)
+        # A copy the base's own ignore rules hide is checked all the same.
+        (tree / "out/tests").mkdir(parents=True, exist_ok=True)
+        (tree / "out/tests/test_hidden.py").write_text("# altered\n")
+        meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
+        self.assertIn("out/tests/test_hidden.py differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        (tree / "out/tests/test_hidden.py").unlink()
+        # A command that rewrites a copied test while it runs leaves a run that cannot count.
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                    "--junit", "out/junit.xml", "--", sys.executable, "-c",
+                                    "open('tests/test_cart.py', 'a').write('# rewritten\\n'); " + FAILING_SUITE)
+        self.assertEqual(code, 3, text)
+        self.assertIn("base checkout changed while the command ran", self.saved_run(out)["checkout_problem"])
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        fixtures.git(tree, "reset", "-q")
         # Written as a checkout under core.autocrlf writes it, it is still head's...
         meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
         fixtures.git(tree, "config", "core.autocrlf", "true")
@@ -1906,6 +1928,9 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(tree, "checkout", self.saved_head(out), "--", "package.json")
         fixtures.git(tree, "reset", "-q")
         self.assertIn("package.json sets up how tests run", run_capture.base_changes_problem(tree, meta, []) or "")
+
+    def saved_run(self, out):
+        return json.loads((out / vrecord.RECORD).read_text())["runs"][-1]
 
     def saved_head(self, out):
         return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]

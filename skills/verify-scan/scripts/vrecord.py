@@ -953,7 +953,9 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         # cited run may mean another test of that name there: such a failure is named, never
         # counted, and a precise citation decides.
         clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
-        ambiguous_here = sum(case_matches(check["test"], c) for c in (run.get("junit") or {}).get("cases", [])) > 1
+        # (A cited run that cannot count says nothing about the selector: the clean runs decide.)
+        ambiguous_here = not problem and sum(case_matches(check["test"], c)
+                                             for c in (run.get("junit") or {}).get("cases", [])) > 1
         if not ambiguous_here:
             # One test across the runs: sharded runs may each hold another case of that name.
             named = {r["id"]: find_case(r, check["test"]) for r in clean}
