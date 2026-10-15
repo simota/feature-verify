@@ -1864,9 +1864,17 @@ class CaptureAndMerge(unittest.TestCase):
         (tree / ".DS_Store").write_bytes(b"\0")                                     # a workstation file
         code, text = capture()
         self.assertEqual(code, 0, text)
-        # The same test written with other line endings (core.autocrlf) is still head's.
+        # Written as a checkout under core.autocrlf writes it, it is still head's...
+        meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
+        fixtures.git(tree, "config", "core.autocrlf", "true")
         (tree / "tests/test_cart.py").write_bytes(b"# the new test\r\n")
-        self.assertIsNone(run_capture.base_changes_problem(tree, json.loads((out / vrecord.RECORD).read_text())["meta"], []))
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        # ...but a newline more (a golden file's expected bytes) is not, whatever the line endings.
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\r\n\r\n")
+        self.assertIn("differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        fixtures.git(tree, "config", "core.autocrlf", "false")
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\n\n")
+        self.assertIn("differs", run_capture.base_changes_problem(tree, meta, []) or "")
 
     def saved_head(self, out):
         return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]

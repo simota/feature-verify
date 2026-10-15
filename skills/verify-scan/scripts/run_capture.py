@@ -68,7 +68,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
+    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
+    git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file,
 )
@@ -259,9 +260,9 @@ def base_changes_problem(cwd, meta, overlay):
             return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
         if path.is_symlink() or not path.is_file():
             return f"{name} is removed or not a regular file"
-        # As git would store it here (clean filters), or else by content with line endings aside: a
-        # checkout under core.autocrlf writes head's blob with other line endings.
-        if git(top, "hash-object", "--", name) != head[name][2] and not same_text(top, meta["head"], name):
+        # As git would store it here (clean filters), or byte for byte as head's blob or as a checkout
+        # of it writes it here (core.autocrlf, eol attributes): never merely similar.
+        if git(top, "hash-object", "--", name) != head[name][2] and not checked_out_copy(top, meta["head"], name):
             return f"{name} differs from its version at the pinned head"
     # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
     # inside a submodule) is judged as a head run's checkout is.
@@ -271,11 +272,12 @@ def base_changes_problem(cwd, meta, overlay):
     return None
 
 
-def same_text(top, head, name):
-    """True when the work-tree file is head's blob but for line endings (CRLF vs LF)."""
-    work = (top / name).read_bytes().decode("utf-8", "surrogateescape")
-    blob = git(top, "cat-file", "blob", f"{head}:{name}")
-    return work.replace("\r\n", "\n").rstrip("\n") == blob.replace("\r\n", "\n").rstrip("\n")
+def checked_out_copy(top, head, name):
+    """True when the work-tree file holds exactly head's blob, or exactly what checking it out here
+    writes (the repository's own conversion of line endings and smudge filters)."""
+    work = (top / name).read_bytes()
+    return work in (git_bytes(top, "cat-file", "blob", f"{head}:{name}"),
+                    git_bytes(top, "cat-file", "--filters", f"{head}:{name}"))
 
 
 def feature_files(cwd, base, head, prefix=""):

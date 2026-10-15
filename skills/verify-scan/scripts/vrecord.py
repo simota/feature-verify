@@ -195,6 +195,19 @@ def git(repo, *args, stdin=None, ok_codes=(0,)):
     return result.stdout if "-z" in args else result.stdout.rstrip("\n")
 
 
+def git_bytes(repo, *args):
+    """git's exact output, for content compared byte for byte (git() decodes and trims it)."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True, env=env)
+    except OSError as exc:
+        raise RecordError(f"cannot run git: {exc}", code=2) from exc
+    if result.returncode:
+        raise RecordError(f"git {' '.join(args)} failed in {repo}: {result.stderr.decode(errors='replace').strip()}",
+                          code=2)
+    return result.stdout
+
+
 def git_commit(repo, ref="HEAD"):
     return git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
