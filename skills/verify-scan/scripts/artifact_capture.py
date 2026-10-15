@@ -144,8 +144,10 @@ def main(argv=None):
                                   f"not a clean checkout of the pinned {pin}")
             # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
             # --full-tree: meta.repo may be a package inside a monorepo; mocks live anywhere in it.
-            committed = {entry.split()[2] for entry in
-                         git(repo, "ls-tree", "-r", "-z", "--full-tree", "HEAD").split("\0")
+            # The pinned head's tree too: a before capture's checkout is the base, which lacks a mock
+            # the change itself committed.
+            committed = {entry.split()[2] for tree in {"HEAD", record["meta"]["head"]} for entry in
+                         git(repo, "ls-tree", "-r", "-z", "--full-tree", tree).split("\0")
                          if len(entry.split()) > 2 and entry.split()[1] == "blob"}
             hashes = [{blob} for blob in
                       git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()]

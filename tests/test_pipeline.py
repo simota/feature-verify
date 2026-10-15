@@ -387,6 +387,22 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 1, output)                               # the checkout is at head, not base
         self.assertIn("not a clean checkout of the pinned base", output)
 
+    def test_a_before_capture_cannot_be_a_mock_the_change_committed(self):
+        (self.repo / "mock.png").write_bytes(PNG)
+        git(self.repo, "add", "mock.png")
+        git(self.repo, "commit", "-q", "-m", "feature mock")
+        out = self.tmp / "report-mock"
+        self.assertEqual(quiet(record.main, "init", str(out), "--feature", "cart total", "--repo", str(self.repo),
+                               "--head", "HEAD", "--base", "HEAD~2")[0], 0)
+        tree = self.tmp / "base-mock"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~2")
+        copy = self.scratch / "before.png"
+        copy.write_bytes(PNG)
+        code, output = quiet(artifact_capture.main, str(out), "--kind", "screenshot", "--state", "before",
+                             "--repo", str(tree), str(copy))
+        self.assertEqual(code, 1, output)
+        self.assertIn("the same bytes are committed to the repository", output)
+
     def test_a_before_expectation_is_merged_before_its_observation(self):
         self.full_run()
         first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
