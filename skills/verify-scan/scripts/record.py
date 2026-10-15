@@ -20,6 +20,9 @@ shell heredoc or a generated script). It may hold:
   `"state": "before"` repeats the `before:` text); it must be recorded in an
   earlier merge than any observation of that level, each observation's
   `expected` must repeat it verbatim, and it cannot change after it is first recorded.
+  `budget` ({"wall_s": {"max_regression": 0.1, "limit": 30}, ...}) states what a
+  perf level must stay within; it must be recorded before any perf run exists
+  and cannot change after (reference/perf.md).
   Likewise `statement` and `source` cannot change and `levels` cannot shrink once
   recorded, and a cited check or observation whose evidence shows a failure
   cannot be removed or edited
@@ -40,7 +43,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, RecordError, failed_evidence, git, git_commit, load, locked, observation_key, parse_json, save, utc_now,
+    LOCK, PERF_LEVEL, RecordError, failed_evidence, git, git_commit, load, locked, observation_key, parse_json, save,
+    utc_now,
 )
 
 from validation import (  # noqa: E402
@@ -109,6 +113,20 @@ def check_expected_first(c, prior, earlier):
             raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{key}] verbatim")
 
 
+def check_budget_first(c, prior, runs):
+    """A budget is set before anything is timed, like an expectation before any image is opened:
+    one chosen after seeing the numbers would fit them."""
+    if "budget" not in c:
+        return
+    if prior and "budget" in prior:
+        if c["budget"] != prior["budget"]:
+            raise RecordError(f"{c['id']}: budget is recorded and cannot change")
+        return
+    if any(run["level"] == PERF_LEVEL for run in runs):
+        raise RecordError(f"{c['id']}: merge the budget in PLAN, before the first perf run; this output "
+                          "directory already has one, so start over in a new one")
+
+
 def check_scope_kept(c, prior, failed):
     """What a criterion requires cannot be narrowed once recorded, and evidence of a failure
     cannot be dropped or rewritten: either would turn a computed Failed or Partial into Verified."""
@@ -124,7 +142,7 @@ def check_scope_kept(c, prior, failed):
     for item in failed:
         section = "checks" if "run" in item else "observations"
         if section in c and item not in c[section]:
-            cited = item.get("test") or item.get("artifact")
+            cited = item.get("test") or item.get("artifact") or item["run"]
             raise RecordError(f"{c['id']}: {cited} shows a failure and stays cited; declare Failed instead")
 
 
@@ -181,6 +199,7 @@ def merge_locked(out, fragments):
             raise RecordError(f"{path}: adds {len(new)} criteria; at most {MAX_NEW} per fragment")
         for c in fragment.get("criteria", []):
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
+            check_budget_first(c, known.get(c["id"]), record["runs"])
             check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []))
             candidate = {**known.get(c["id"], {}), **c}
             validate_criterion(candidate)

@@ -18,15 +18,22 @@ import posixpath
 import re
 import shlex
 import shutil
+import statistics
 import struct
 import subprocess
 import tempfile
 
 RECORD = "verification.json"
 LOCK = ".verification.lock"
-AUTOMATED_LEVELS = ("unit", "e2e")    # cited as checks of a test run
-OBSERVED_LEVELS = ("visual", "video")  # cited as observations of an image
-LEVELS = AUTOMATED_LEVELS + OBSERVED_LEVELS
+AUTOMATED_LEVELS = ("unit", "e2e")    # cited as checks of a test case in a run
+PERF_LEVEL = "perf"                   # cited as checks of a run's timed repetitions
+CHECK_LEVELS = AUTOMATED_LEVELS + (PERF_LEVEL,)
+MEDIA_LEVELS = ("visual", "video")    # every output shows the feature: one of each is required
+OBSERVED_LEVELS = MEDIA_LEVELS + ("output",)  # cited as observations of a captured file
+LEVELS = CHECK_LEVELS + OBSERVED_LEVELS
+# Runs of these levels execute a probe (a request, a batch) rather than a test suite: no JUnit.
+PROBE_LEVELS = ("output", PERF_LEVEL)
+RUN_LEVELS = AUTOMATED_LEVELS + PROBE_LEVELS
 # Every picture, video and result is shown twice: before the change (at meta.base) and after it (at meta.head).
 STATES = ("before", "after")
 VERDICTS = ("Verified", "Partial", "Unverified", "Failed", "NotApplicable")
@@ -35,9 +42,12 @@ CRITERION_ID = re.compile(r"AC-[0-9]{3}")
 RUN_LABELS = ("head", "base", "mutant")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
-ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "other")
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "output", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
-TEXT_KINDS = ("log", "junit", "other")
+TEXT_KINDS = ("log", "junit", "output", "other")
+# Measured by run_capture.py itself for every timed repetition; lower is better for each.
+PERF_METRICS = ("wall_s", "cpu_s", "peak_rss_bytes")
+MIN_PERF_SAMPLES = 5
 MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screenshot", ".webp": "screenshot",
                   ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
@@ -602,6 +612,8 @@ def run_problem(run, broken):
         return f"{run['id']}: {run['checkout_problem']}"
     if run.get("timed_out"):
         return f"{run['id']} timed out; its results are incomplete"
+    if run.get("level") in PROBE_LEVELS:
+        return probe_run_problem(run, broken)
     if "junit" not in run or run.get("junit_problem"):
         state = "ended unsuccessfully" if run.get("exit_code") != 0 else "ended"
         return f"{run['id']} {state} without readable JUnit; {run.get('junit_problem', 'no --junit given')}"
@@ -620,6 +632,28 @@ def run_problem(run, broken):
     failing = junit["failures"] + junit["errors"]
     if (run["exit_code"] == 0 and failing) or (run["exit_code"] != 0 and not failing and not junit.get("flaky")):
         return f"{run['id']} exit code {run['exit_code']} disagrees with its JUnit"
+    return None
+
+
+def probe_run_problem(run, broken):
+    """Why an output or perf run cannot count. An output run's exit code is part of what it shows (the
+    old code may answer an error); every timed repetition of a perf run must succeed."""
+    if run.get("exit_code") is None or run["exit_code"] < 0:
+        return f"{run['id']} did not finish with a normal exit code"
+    keys = ("log", "samples_artifact") if run["level"] == PERF_LEVEL else ("log",)
+    for key in keys:
+        if not run.get(key):
+            return f"{run['id']} has no captured {key}"
+        if run[key] in broken:
+            return broken[run[key]]
+    if run["level"] == PERF_LEVEL:
+        failed = [i for i, sample in enumerate(run.get("samples", []), 1) if sample["exit_code"] != 0]
+        if failed:
+            return f"{run['id']} repetition {failed[0]} exited {run['samples'][failed[0] - 1]['exit_code']}"
+        if run["exit_code"] != 0:
+            return f"{run['id']} exited {run['exit_code']} in a warm-up, before its timed repetitions"
+        if not run.get("samples"):
+            return f"{run['id']} has no timed repetitions"
     return None
 
 
@@ -642,12 +676,27 @@ def run_evidence_problems(out, record, broken):
         if problem:
             problems[run["id"]] = problem
             continue
-        for key, kind in (("log", "log"), ("junit_artifact", "junit")):
+        owned = ((("log", "log"), ("samples_artifact", "other")) if run["level"] == PERF_LEVEL
+                 else (("log", "log"),) if run["level"] in PROBE_LEVELS
+                 else (("log", "log"), ("junit_artifact", "junit")))
+        for key, kind in owned:
             art = arts.get(run[key])
             if not art or art["kind"] != kind or art.get("run") != run["id"] or art.get("commit") != run["commit"]:
                 problems[run["id"]] = f"{run['id']}: {key} does not identify its own captured {kind}"
                 break
         if run["id"] in problems:
+            continue
+        if run["level"] == PERF_LEVEL:
+            # The samples the record holds are the ones the capture hashed, not numbers typed later.
+            try:
+                captured = json.loads(safe_artifact_path(out, arts[run["samples_artifact"]]["path"]).read_text())
+            except (RecordError, OSError, ValueError) as exc:
+                problems[run["id"]] = f"{run['id']}: {exc}"
+                continue
+            if captured != {"samples": run["samples"], "host": run.get("host")}:
+                problems[run["id"]] = f"{run['id']}: recorded samples disagree with the captured samples"
+            continue
+        if run["level"] in PROBE_LEVELS:
             continue
         try:
             captured = parse_junit(safe_artifact_path(out, arts[run["junit_artifact"]]["path"]))
@@ -1089,6 +1138,101 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 
+def same_probe(run, other):
+    """Two perf runs time the same thing when they run the same argv from the same place in their
+    repository: a head checkout and a base worktree differ only in the code under test."""
+    return run.get("command") == other.get("command") and run.get("cwd_in_repo") == other.get("cwd_in_repo")
+
+
+def metric_values(samples, name, rule):
+    """One value per sample: a measured metric, a number the command wrote, or one derived as A / B."""
+    def value(sample, key):
+        found = sample.get(key) if key in PERF_METRICS else sample.get("metrics", {}).get(key)
+        return found if type(found) in (int, float) else None
+    if rule.get("derive"):
+        top, _, bottom = (part.strip() for part in rule["derive"].partition("/"))
+        pairs = [(value(s, top), value(s, bottom)) for s in samples]
+        return [a / b if a is not None and b else None for a, b in pairs]
+    return [value(s, name) for s in samples]
+
+
+def perf_metric(name, rule, head, base):
+    """(status, note, detail) for one budgeted metric: the head median against the base median within
+    max_regression, and the worst head sample against an absolute limit. A base too noisy to tell
+    the budget apart is weak, never ok."""
+    higher = rule.get("direction") == "higher"
+    detail = {"metric": name, "direction": "higher" if higher else "lower", "head": head, "base": base,
+              "max_regression": rule["max_regression"], "limit": rule.get("limit")}
+    if None in head or None in base:
+        return "weak", f"{name}: a sample has no value (the command must write it every repetition)", detail
+    mid_head, mid_base = statistics.median(head), statistics.median(base)
+    detail.update(head_median=mid_head, base_median=mid_base)
+    if mid_base <= 0:
+        return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
+    change = mid_head / mid_base - 1
+    q1, _, q3 = statistics.quantiles(base, n=4, method="inclusive")
+    spread = (q3 - q1) / mid_base
+    detail.update(change=change, spread=spread)
+    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{rule['max_regression']:.0%})"
+    worst = min(head) if higher else max(head)
+    if rule.get("limit") is not None and (worst < rule["limit"] if higher else worst > rule["limit"]):
+        return "failed", f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}", detail
+    worse = -change if higher else change
+    # A regression larger than the budget and the base's own spread together is one noise cannot explain.
+    if worse > rule["max_regression"] + spread:
+        return "failed", f"{summary}: worse than the budget", detail
+    if spread > rule["max_regression"]:
+        return ("weak", f"{summary}; the base varies by {spread:.0%} (IQR / median), more than the budget can "
+                "tell apart: raise --repeat or measure on a quieter machine", detail)
+    if worse > rule["max_regression"]:
+        return "failed", f"{summary}: worse than the budget", detail
+    return "ok", summary, detail
+
+
+def _perf_status(check, criterion, record, runs, invalid, details):
+    """(status, note) for one perf check; DETAILS, a list, gets one entry per budgeted metric."""
+    meta = record["meta"]
+    run = runs.get(check["run"])
+    if run is None:
+        return "missing", f"cites unknown run {check['run']}"
+    if run.get("level") != PERF_LEVEL:
+        return "weak", f"{run['id']} is a {run.get('level')} run, cited as perf"
+    if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
+        return "weak", f"{run['id']} is not a clean run at the pinned head"
+    budget = criterion.get("budget")
+    if not budget:
+        return "missing", "no budget declared; merge one in PLAN, before the first perf run"
+    head = [r for r in clean_head_runs(runs, PERF_LEVEL, meta) if same_probe(run, r)]
+    unusable = [invalid[r["id"]] for r in head if r["id"] in invalid]
+    if unusable:
+        return "weak", "; ".join(unusable)
+    base = [r for r in runs.values() if r.get("label") == "base" and r.get("level") == PERF_LEVEL
+            and r.get("commit") == meta.get("base") and same_probe(run, r) and r["id"] not in invalid]
+    if not base:
+        return "missing", f"no usable base perf run of {run['id']}'s command at the pinned base to compare with"
+    hosts = {json.dumps(r.get("host"), sort_keys=True) for r in head + base}
+    if len(hosts) > 1:
+        return "weak", "head and base were timed on different machines; time both on one"
+    head_samples = [s for r in head for s in r["samples"]]
+    base_samples = [s for r in base for s in r["samples"]]
+    few = [(label, len(samples)) for label, samples in (("head", head_samples), ("base", base_samples))
+           if len(samples) < MIN_PERF_SAMPLES]
+    if few:
+        return "weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side"
+    results = []
+    for name, rule in budget.items():
+        status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
+                                           metric_values(base_samples, name, rule))
+        detail.update(status=status, note=note, head_runs=[r["id"] for r in head], base_runs=[r["id"] for r in base])
+        details.append(detail)
+        results.append((status, note))
+    for wanted in ("failed", "weak"):
+        found = [note for status, note in results if status == wanted]
+        if found:
+            return wanted, "; ".join(found)
+    return "ok", "; ".join(note for _, note in results)
+
+
 def expectation_key(level, state="after"):
     """The `expected` key an observation repeats: `visual` after the change, `before:visual` before it."""
     return level if state == "after" else f"{state}:{level}"
@@ -1114,6 +1258,11 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         return "weak", f"{art['id']} was not captured at the {place}"
     if obs["level"] == "visual" and art["kind"] != "screenshot":
         return "weak", f"{art['id']} is a {art['kind']}; visual evidence is a screenshot"
+    if obs["level"] == "output":
+        # A file the probe wrote, or its console output; never a file typed or copied by hand.
+        run = runs.get(art.get("run", ""))
+        if art["kind"] not in ("output", "log") or not run or run.get("level") != "output":
+            return "weak", f"{art['id']} is not a file or the console output of an output run"
     if obs["level"] == "video":
         source = arts.get(art.get("derived_from", ""))
         if art["kind"] != "keyframe" or not source or source["kind"] != "video":
@@ -1185,13 +1334,15 @@ def evaluate_all(out, record):
     result = {}
     for c in record.get("criteria", []):
         shown = [{} for _ in c.get("checks", [])]
-        checks = [_check_status(ch, record, runs, invalid, mutated, info)
-                  for ch, info in zip(c.get("checks", []), shown)]
+        perf = [[] for _ in c.get("checks", [])]
+        checks = [_perf_status(ch, c, record, runs, invalid, details) if ch["level"] == PERF_LEVEL
+                  else _check_status(ch, record, runs, invalid, mutated, info)
+                  for ch, info, details in zip(c.get("checks", []), shown, perf)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
         levels = {}
         for level in c.get("levels", []):
-            if level in AUTOMATED_LEVELS:
+            if level in CHECK_LEVELS:
                 items = [st for ch, st in zip(c.get("checks", []), checks) if ch["level"] == level]
             else:
                 items = [st for o, st in zip(c.get("observations", []), observations) if o["level"] == level]
@@ -1221,6 +1372,6 @@ def evaluate_all(out, record):
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
                            "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
-                           "before": [info.get("before", []) for info in shown],
+                           "before": [info.get("before", []) for info in shown], "perf": perf,
                            "observations": observations}
     return result, broken, invalid

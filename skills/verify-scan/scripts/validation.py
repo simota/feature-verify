@@ -7,11 +7,14 @@ import math
 from pathlib import PurePosixPath
 import re
 
-from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS,
-                     OBSERVED_LEVELS, RUN_LABELS, STATES, VERDICTS, RecordError, expectation_key, observation_key)
+from vrecord import (ARTIFACT_KINDS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS, OBSERVED_LEVELS,
+                     PERF_LEVEL, PERF_METRICS, RUN_LABELS, RUN_LEVELS, STATES, VERDICTS, RecordError,
+                     expectation_key, observation_key)
 
 CRITERION_KEYS = {"id", "statement", "source", "levels", "checks", "observations", "expected",
-                  "verdict", "rationale"}
+                  "verdict", "rationale", "budget"}
+BUDGET_KEYS = {"max_regression", "limit", "direction", "derive"}
+METRIC_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 CHECK_KEYS = {"run", "test", "level", "proof"}
 OBSERVATION_KEYS = {"artifact", "level", "state", "expected", "observed", "matches", "reviewer"}
 EXPECTATION_KEYS = {expectation_key(level, state) for level in OBSERVED_LEVELS for state in STATES}
@@ -56,6 +59,36 @@ def artifact_path(value):
     return path
 
 
+def number(value, where, minimum=None):
+    require(type(value) in (int, float) and math.isfinite(value) and (minimum is None or value >= minimum),
+            f"{where}: expected a finite number" + (f" of at least {minimum}" if minimum is not None else ""))
+
+
+def validate_budget(budget, cid):
+    """What a perf level must stay within, per metric: a measured one (lower is better), a number the
+    command writes, or one derived from two of those as `A / B`."""
+    object_value(budget, f"{cid}.budget")
+    require(budget, f"{cid}.budget: name at least one metric")
+    for name, rule in budget.items():
+        where = f"{cid}.budget.{name}"
+        require(METRIC_NAME.fullmatch(name) is not None, f"{where}: a metric name is lowercase letters, digits and _")
+        object_value(rule, where)
+        require("max_regression" in rule and not set(rule) - BUDGET_KEYS,
+                f"{where}: expected max_regression and optionally limit, direction, derive")
+        number(rule["max_regression"], f"{where}.max_regression", 0)
+        if "limit" in rule:
+            number(rule["limit"], f"{where}.limit")
+        require(rule.get("direction", "lower") in ("lower", "higher"), f"{where}.direction: lower or higher")
+        if name in PERF_METRICS:
+            require(rule.get("direction", "lower") == "lower" and "derive" not in rule,
+                    f"{where}: a measured metric is lower-is-better and not derived")
+        if "derive" in rule:
+            text(rule["derive"], f"{where}.derive")
+            parts = [part.strip() for part in rule["derive"].split("/")]
+            require(len(parts) == 2 and all(METRIC_NAME.fullmatch(part) for part in parts),
+                    f"{where}.derive: expected two metric names as `A / B`")
+
+
 def validate_criterion(criterion, partial=False):
     object_value(criterion, "criterion")
     cid = criterion.get("id")
@@ -76,8 +109,12 @@ def validate_criterion(criterion, partial=False):
     require(not set(expected) - EXPECTATION_KEYS, f"{cid}: invalid expectation level (one of {sorted(EXPECTATION_KEYS)})")
     for value in expected.values():
         text(value, f"{cid}.expected")
+    if "budget" in criterion:
+        validate_budget(criterion["budget"], cid)
+        if not partial:
+            require(PERF_LEVEL in levels, f"{cid}: a budget belongs to a criterion that lists perf in levels")
     for section, allowed, required, choices in (
-            ("checks", CHECK_KEYS, {"run", "test", "level"}, AUTOMATED_LEVELS),
+            ("checks", CHECK_KEYS, {"run", "level"}, CHECK_LEVELS),
             ("observations", OBSERVATION_KEYS,
              {"artifact", "level", "expected", "observed", "matches"}, OBSERVED_LEVELS)):
         items = criterion.get(section, [])
@@ -89,8 +126,13 @@ def validate_criterion(criterion, partial=False):
             require(item["level"] in choices, f"{cid}.{section}: invalid level")
             if not partial:
                 require(item["level"] in levels, f"{cid}: evidence level must be listed in levels")
-            if section == "checks":
+            if section == "checks" and item["level"] == PERF_LEVEL:
+                # A perf check cites a run's timed repetitions as a whole, never a test case.
                 identifier(item["run"], "RUN", f"{cid}.check.run")
+                require(not {"test", "proof"} & set(item), f"{cid}: a perf check names a run only")
+            elif section == "checks":
+                identifier(item["run"], "RUN", f"{cid}.check.run")
+                require("test" in item, f"{cid}.checks: invalid keys; required ['level', 'run', 'test']")
                 text(item["test"], f"{cid}.check.test")
                 require("proof" not in item or type(item["proof"]) is bool,
                         f"{cid}: proof must be true/false")
@@ -144,6 +186,23 @@ def validate_junit(junit):
             "junit: counts disagree with cases")
 
 
+def validate_samples(run):
+    where = f"{run['id']}.samples"
+    require(run["level"] == PERF_LEVEL, f"{where}: only a perf run has timed samples")
+    list_value(run["samples"], where)
+    for sample in run["samples"]:
+        object_value(sample, where)
+        require(type(sample.get("exit_code")) is int, f"{where}: invalid exit_code")
+        for key in PERF_METRICS:
+            number(sample.get(key), f"{where}.{key}", 0)
+        object_value(sample.get("metrics", {}), f"{where}.metrics")
+        for name, value in sample.get("metrics", {}).items():
+            require(METRIC_NAME.fullmatch(name) is not None, f"{where}.metrics: invalid name {name!r}")
+            number(value, f"{where}.metrics.{name}")
+    object_value(run.get("host"), f"{run['id']}.host")
+    require(type(run.get("warmup", 0)) is int and run.get("warmup", 0) >= 0, f"{run['id']}: invalid warmup")
+
+
 def unique_items(items, prefix, where):
     list_value(items, where)
     seen = set()
@@ -166,7 +225,7 @@ def validate_record(record):
     for criterion in record["criteria"]:
         validate_criterion(criterion)
     for run in record["runs"]:
-        require(run.get("level") in AUTOMATED_LEVELS and run.get("label") in RUN_LABELS,
+        require(run.get("level") in RUN_LEVELS and run.get("label") in RUN_LABELS,
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
         text(run.get("cwd"), f"{run['id']}.cwd")
@@ -178,7 +237,7 @@ def validate_record(record):
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
                 f"{run['id']}: invalid exit_code")
-        for key in ("log", "junit_artifact", "overlay_artifact", "mutation"):
+        for key in ("log", "junit_artifact", "overlay_artifact", "mutation", "samples_artifact"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
         for key in ("junit_problem", "checkout_problem", "dirty_reason"):
@@ -190,6 +249,8 @@ def validate_record(record):
                     f"{run['id']}: invalid duration_s")
         if "junit" in run:
             validate_junit(run["junit"])
+        if "samples" in run:
+            validate_samples(run)
         if "artifacts" in run:
             string_list(run["artifacts"], f"{run['id']}.artifacts")
         if "capture_problems" in run:

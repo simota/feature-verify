@@ -4,6 +4,9 @@
     python3 run_capture.py OUT --level unit|e2e --label head|base|mutant \
         [--cwd DIR] [--junit PATH] [--collect DIR ...] [--overlay PATH ...] [--timeout SECONDS] \
         -- COMMAND [ARG ...]
+    python3 run_capture.py OUT --level output --label head|base [--output PATH ...] -- COMMAND [ARG ...]
+    python3 run_capture.py OUT --level perf --label head|base [--repeat N] [--warmup K] \
+        [--metrics PATH] -- COMMAND [ARG ...]
 
 The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
@@ -41,8 +44,21 @@ new tests against `meta.base` (a worktree with the tests overlaid) and are
 expected to fail; `mutant` runs execute them against a deliberately broken
 feature. See reference/falsification.md.
 
-`--junit` is required, and a relative PATH is resolved against DIR: a run whose
-results cannot be read counts for nothing. A `base` or `mutant` run is refused
+`--junit` is required for unit and e2e, and a relative PATH is resolved against
+DIR: a run whose results cannot be read counts for nothing.
+
+Output and perf runs execute a probe (a request, a batch, a CLI call) instead of
+a test suite, at `head` or, in a worktree at `meta.base`, at `base`; neither
+takes `--junit` nor is expected to fail at base. `--level output` registers
+each `--output PATH` the command wrote during the run (as JUnit is checked) as
+an `output` artifact; its console output is the run's log. `--level perf` runs
+the command K untimed warm-up times (default 1), then N timed times (default 5),
+and records per repetition the wall time, the CPU time and the peak resident
+memory of the command and the descendants it waited for (os.wait4), plus the
+numbers in the JSON object the command wrote to `--metrics PATH` that time.
+The samples, with the machine they ran on, are also kept as a hashed artifact.
+A failing or timed-out repetition ends the run, which then does not count
+(reference/perf.md). A `base` or `mutant` run is refused
 in the requester's checkout (`meta.repo`) or a worktree inside it; use a
 worktree outside it.
 
@@ -52,10 +68,12 @@ record or input, 3 recorded but it cannot count (why is printed: a dirty or
 unreadable head run, a base or mutant run in which no case failed).
 """
 import argparse
+import json
 import contextlib
 import fcntl
 import math
 import os
+import platform
 import re
 from pathlib import Path, PurePosixPath
 import shutil
@@ -64,16 +82,18 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
+    MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
     git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file,
 )
 from junit import parse_junit  # noqa: E402
+from validation import METRIC_NAME  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 OVERLAY_TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
@@ -176,13 +196,15 @@ def filesystem_now(fd):
     return os.fstat(fd).st_mtime
 
 
-def execute(command, cwd, log, timeout, lock_fd=None):
+def execute(command, cwd, log, timeout, lock_fd=None, usage=None):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
-    the group's ID is kept in the capture lock while it runs."""
+    the group's ID is kept in the capture lock while it runs. USAGE, a dict, gets the command's
+    wall time, CPU time and peak memory."""
     # SIGTERM/SIGHUP raise SystemExit; held back until the group is started and recorded, they
     # cannot leave it running and unrecorded.
     deferred = (signal.SIGTERM, signal.SIGHUP)
     signal.pthread_sigmask(signal.SIG_BLOCK, deferred)
+    began = time.monotonic()
     try:
         # The tests themselves get the usual mask: browsers and servers are stopped with SIGTERM.
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
@@ -191,10 +213,15 @@ def execute(command, cwd, log, timeout, lock_fd=None):
     except (OSError, subprocess.SubprocessError) as exc:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         raise RecordError(f"cannot start {command[0]!r}: {exc}") from exc
+    # Reaped from the moment it starts, so recording the group below (a `ps` on macOS) adds nothing
+    # to the time a repetition is measured to take.
+    reaper = reap_with_usage(process) if usage is not None else None
     try:
         if lock_fd is not None:
             os.pwrite(lock_fd, f"{process.pid} {process_start(process.pid)}".encode(), 0)
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
+        if reaper is not None:
+            return wait_with_usage(process, reaper, began, timeout, usage)
         try:
             return process.wait(timeout=timeout), False
         except subprocess.TimeoutExpired:
@@ -210,6 +237,88 @@ def execute(command, cwd, log, timeout, lock_fd=None):
             os.ftruncate(lock_fd, 0)
         # Recording the group may have failed before the mask was restored; it is stopped now.
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
+
+
+def reap_with_usage(process):
+    """Wait for PROCESS in a thread with os.wait4, the only wait that reports the resource usage of
+    a child and every descendant it waited for; the thread also notes when it ended."""
+    reaped = {}
+
+    def reap():
+        # Once the group is killed after a timeout, Popen.wait may reap the child first.
+        with contextlib.suppress(ChildProcessError):
+            _, reaped["status"], reaped["usage"] = os.wait4(process.pid, 0)
+            reaped["at"] = time.monotonic()
+
+    waiter = threading.Thread(target=reap, daemon=True)
+    waiter.start()
+    return waiter, reaped
+
+
+def wait_with_usage(process, reaper, began, timeout, usage):
+    """Popen.wait bounded by TIMEOUT, with the wall time from BEGAN to the child's end, its CPU time
+    and its peak memory in USAGE."""
+    waiter, reaped = reaper
+    waiter.join(timeout)
+    if waiter.is_alive():
+        return None, True
+    process.returncode = os.waitstatus_to_exitcode(reaped["status"])
+    found = reaped["usage"]
+    # ru_maxrss: kilobytes on Linux, bytes on macOS.
+    usage.update(wall_s=round(reaped["at"] - began, 6), cpu_s=round(found.ru_utime + found.ru_stime, 6),
+                 peak_rss_bytes=found.ru_maxrss * (1 if sys.platform == "darwin" else 1024))
+    return process.returncode, False
+
+
+def host():
+    """The machine a perf run timed on: samples from two machines are not compared."""
+    return {"node": platform.node(), "system": platform.system(), "release": platform.release(),
+            "machine": platform.machine(), "cpus": os.cpu_count() or 0}
+
+
+def read_metrics(path, state_before, since, problems, label):
+    """The numbers the command wrote to PATH in this repetition, or {} with a problem noted."""
+    state = file_state(path)
+    if state is None or state == state_before or state[3] / 1e9 < since - 1:
+        problems.append(f"{label}: {path} was not written by this repetition")
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        problems.append(f"{label}: {path} is not readable JSON ({exc})")
+        return {}
+    if not isinstance(found, dict):
+        problems.append(f"{label}: {path} holds no JSON object")
+        return {}
+    metrics = {name: value for name, value in found.items() if METRIC_NAME.fullmatch(name)
+               and type(value) in (int, float) and math.isfinite(value)}
+    if len(metrics) != len(found):
+        problems.append(f"{label}: {path}: only finite numbers under lowercase names are kept")
+    return metrics
+
+
+def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
+    """Run the command --warmup times untimed, then --repeat times timed; stop at the first
+    repetition that fails or times out. Returns (exit code, timed out) of the last one."""
+    exit_code, timed_out = 0, False
+    for index in range(args.warmup + args.repeat):
+        timed = index >= args.warmup
+        label = f"repetition {index - args.warmup + 1}" if timed else f"warm-up {index + 1}"
+        log.write(f"\n--- verify-scan {label} ---\n".encode())
+        log.flush()
+        state_before = file_state(metrics) if metrics else None
+        since, usage = time.time(), {}
+        exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd, usage)
+        if timed_out:
+            break
+        if timed:
+            sample = {"exit_code": exit_code, **usage}
+            if metrics and exit_code == 0:
+                sample["metrics"] = read_metrics(metrics, state_before, since, problems, label)
+            samples.append(sample)
+        if exit_code != 0:
+            break
+    return exit_code, timed_out
 
 
 def mutation_outside_feature(cwd, meta, mutation):
@@ -344,9 +453,22 @@ def capture(args):
         raise RecordError("--timeout must be a finite number greater than zero")
     if not args.command:
         raise RecordError("no command given; put it after `--`")
-    if not args.junit:
+    probe = args.level in PROBE_LEVELS
+    if not args.junit and not probe:
         raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
                           "head run without them keeps its level from ok in this output directory")
+    if probe and (args.junit or args.label == "mutant"):
+        raise RecordError(f"a {args.level} run times or records a probe at head and at base: it takes no --junit "
+                          "and has no mutant label")
+    if args.output and args.level != "output":
+        raise RecordError("--output belongs to an output run (--level output)")
+    if args.level != PERF_LEVEL and (args.repeat is not None or args.warmup is not None or args.metrics):
+        raise RecordError("--repeat, --warmup and --metrics belong to a perf run (--level perf)")
+    if args.level == PERF_LEVEL:
+        args.repeat = 5 if args.repeat is None else args.repeat
+        args.warmup = 1 if args.warmup is None else args.warmup
+        if args.repeat < 1 or args.warmup < 0:
+            raise RecordError("--repeat must be at least 1 and --warmup at least 0")
     out = Path(args.out)
     meta = load(out)["meta"]
     cwd = Path(args.cwd or meta["repo"]).resolve()
@@ -444,6 +566,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if directory not in directories:
             directories.append(directory)
     before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
+    outputs = list(dict.fromkeys(cwd / name for name in args.output))
+    before_outputs = {path: file_state(path) for path in outputs}
+    metrics = (cwd / args.metrics) if args.metrics else None
     started, wall, monotonic = utc_now(), time.time(), time.monotonic()
     if lock_fd is not None:
         wall = min(wall, filesystem_now(lock_fd))
@@ -453,8 +578,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         frozen_overlay = [snapshot(path, scratch / "overlay" / path.name) for path in overlay]
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
+        samples, capture_problems = [], []
         with log_path.open("wb") as log:
-            exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
+            if args.level == PERF_LEVEL:
+                exit_code, timed_out = timed_repetitions(args, cwd, log, lock_fd, metrics, samples, capture_problems)
+            else:
+                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
         ended = time.time()
         if lock_fd is not None:
             ended = max(ended, filesystem_now(lock_fd))
@@ -490,7 +619,16 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             except (RecordError, OSError) as exc:
                 junit_problem = str(exc)
         media = []
-        capture_problems = []
+        for index, path in enumerate(outputs):
+            # Written by this run, as the JUnit file is: never a file left from before.
+            state = file_state(path)
+            if state is None or state == before_outputs[path] or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                capture_problems.append(f"{path} was not written by this run")
+                continue
+            try:
+                media.append((path, snapshot(path, scratch / "output" / str(index) / path.name)))
+            except (RecordError, OSError) as exc:
+                capture_problems.append(str(exc))
         seen = set()
         for directory in directories:
             try:
@@ -534,10 +672,17 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 if captured_junit is not None:
                     run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
+                if args.level == PERF_LEVEL:
+                    run.update(samples=samples, host=host(), warmup=args.warmup)
+                    kept = scratch / "perf-samples.json"
+                    kept.write_text(json.dumps({"samples": samples, "host": run["host"]}), encoding="utf-8")
+                    run["samples_artifact"] = register_artifact(out, record, kept, "other", run=run_id, commit=commit,
+                                                                origin="perf-samples.json")["id"]
                 collected = []
                 for path, frozen in media:
+                    kind = "output" if path in before_outputs else MEDIA_SUFFIXES[path.suffix.lower()]
                     try:
-                        collected.append(register_artifact(out, record, frozen, MEDIA_SUFFIXES[path.suffix.lower()],
+                        collected.append(register_artifact(out, record, frozen, kind,
                                                            run=run_id, commit=commit, origin=str(path)))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
@@ -548,17 +693,21 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 record["runs"].append(run)
                 save(out, record)
     summary = run.get("junit")
+    timed = [sample["wall_s"] for sample in run.get("samples", [])]
     # A dirty head run is already left out of every check, so it cannot block a level.
     unusable = run_problem(run, {}) if args.label == "head" and not run.get("dirty") else None
     print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
-             f"no junit ({run.get('junit_problem', 'none given')})")
+             f"samples={len(timed)} wall_s min={min(timed):.4g} max={max(timed):.4g}" if timed else
+             "" if args.level in PROBE_LEVELS else f"no junit ({run.get('junit_problem', 'none given')})")
           + f" artifacts={len(collected)}"
           + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
              if run.get("dirty") and args.label == "head" else ""))
     for entry in collected:
         print(f"  {entry['id']} {entry['kind']} {entry.get('origin', '')}")
+    for problem in run.get("capture_problems", []):
+        print(f"  problem: {problem}")
     if unusable:
         # Every clean head run of a level counts against that level's checks (record-schema.md).
         print(f"UNUSABLE ({unusable}): no {args.level} check can be ok in this output directory; fix the "
@@ -566,6 +715,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         return 3
     if args.label == "head" and run.get("dirty"):
         return 3
+    if args.level in PROBE_LEVELS:
+        problem = run_problem(run, {}) if args.label != "head" else None
+        if problem:
+            print(f"UNUSABLE ({problem}): this {args.label} run cannot be compared with head; fix the cause and "
+                  "capture it again")
+            return 3
+        return 0
     problem = run_problem(run, {}) if args.label != "head" else None
     if args.label != "head" and not problem and not run["junit"]["failures"] + run["junit"]["errors"]:
         problem = "every case passed"
@@ -589,13 +745,17 @@ def main(argv=None):
     options = argv[:argv.index("--")] if "--" in argv else argv
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
-    parser.add_argument("--level", choices=AUTOMATED_LEVELS, required=True)
+    parser.add_argument("--level", choices=RUN_LEVELS, required=True)
     parser.add_argument("--label", choices=RUN_LABELS, required=True)
     parser.add_argument("--cwd")
     parser.add_argument("--junit")
     parser.add_argument("--collect", action="append", default=[])
     parser.add_argument("--overlay", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=1800)
+    parser.add_argument("--output", action="append", default=[])
+    parser.add_argument("--repeat", type=int)
+    parser.add_argument("--warmup", type=int)
+    parser.add_argument("--metrics")
     args = parser.parse_args(options)
     args.command = command
     # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's

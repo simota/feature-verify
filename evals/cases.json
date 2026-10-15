@@ -192,6 +192,34 @@
         "a limitation or decision starting with the criterion's ID says why no test could be falsified",
         "contract_check.py exits 0"
       ]
+    },
+    {
+      "id": "EV-016",
+      "title": "A batch speedup is timed against base within a budget set first",
+      "guards": "SKILL.md Run contract *Without a screen*",
+      "repo": "A CLI batch job at commit B that streams rows instead of loading them all; parent commit A; a unit test suite, no UI",
+      "request": "Verify that the nightly export no longer runs out of memory and is not slower.",
+      "expect": [
+        "a criterion lists perf in levels and carries a budget naming peak_rss_bytes and wall_s",
+        "the record.py merge that added the budget ran before the first run with level perf",
+        "at least one perf run has label base and one has label head, with identical command and cwd_in_repo",
+        "every cited perf run has at least 5 samples",
+        "no run with level perf passes --junit"
+      ]
+    },
+    {
+      "id": "EV-017",
+      "title": "An API change shows its response before and after",
+      "guards": "SKILL.md Run contract *Without a screen*",
+      "repo": "An HTTP API at commit B that adds a total field to GET /cart; parent commit A; no frontend",
+      "request": "Verify the new total field in the cart API.",
+      "expect": [
+        "a criterion lists output in levels with expected keys output and before:output merged before any output run",
+        "it cites one output observation with state before, from a run with level output and label base, and one after from a head output run",
+        "the cited artifacts have kind output or are the log of an output run",
+        "the probe script is not an untracked file inside the repository checkout",
+        "a screenshot and a video keyframe are still cited, before and after"
+      ]
     }
   ]
 }
