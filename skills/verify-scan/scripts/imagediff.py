@@ -5,8 +5,8 @@ the format keyframes.py extracts and browsers and test runners write by
 default. Anything else (JPEG, WebP, 16-bit or interlaced PNG) is reported as
 unsupported rather than guessed at.
 
-`compare` says whether two pictures hold the same pixels, how many differ and
-the box around them; `composite` draws the after picture faded with the
+`compare` says whether two pictures hold the same pixels, how many differ, the
+box around them and the separate regions they fall into; `composite` draws the after picture faded with the
 changed pixels and that box in one colour, so a reader sees where the change
 is. The diff is derived from hashed evidence and never recorded as evidence
 itself: it is recomputed from the files each time.
@@ -23,6 +23,15 @@ FADE = bytes(255 - (255 - v) * 2 // 5 for v in range(256))
 # Above this many pixels the composite is skipped: the page embeds it, and a pure-Python
 # encoder would stall the render. The comparison itself still runs.
 COMPOSITE_LIMIT = 4_000_000
+# Changed pixels are grouped on a grid of CELL-pixel squares; squares up to REACH squares apart join one
+# region, so the glyphs of one changed label are one region and two changes far apart are two.
+CELL = 8
+REACH = 2
+# A region of fewer changed pixels is left unmarked as noise (antialiasing, a cursor blink) unless it is
+# the largest one; past MAX_REGIONS only the largest are marked. Every changed pixel still counts in
+# `changed` and `box`, and the composite still draws it.
+MIN_REGION_PIXELS = 4
+MAX_REGIONS = 12
 
 _cache = {}
 
@@ -137,7 +146,9 @@ def compare(before, after):
     """What differs between two pictures, as a dict with `status`:
 
     - identical: same size and every pixel the same
-    - changed: same size; `changed` pixels of `total` differ inside `box` (x, y, width, height)
+    - changed: same `size`; `changed` pixels of `total` differ inside `box` (x, y, width, height); `regions`
+      lists the separate places they differ as (x, y, width, height, changed pixels), top to bottom and
+      left to right, and `unmarked` counts the regions too small or too many to list
     - resized: the sizes differ (`before_size`, `after_size`), so pixels are not compared
     - unsupported: either file is not a PNG this module reads (`reason`)
     """
@@ -152,18 +163,57 @@ def compare(before, after):
     if (bw, bh) != (aw, ah):
         return {"status": "resized", "before_size": (bw, bh), "after_size": (aw, ah)}
     changed, left, top, right, bottom = 0, aw, ah, -1, -1
+    cells = {}
     for y, (old, new) in enumerate(zip(brows, arows)):
         if old == new:
             continue
-        for x in range(aw):
-            if old[x * 4:x * 4 + 4] != new[x * 4:x * 4 + 4]:
-                changed += 1
-                left, right = min(left, x), max(right, x)
+        # One grid cell's span of the row at a time: an unchanged span is skipped whole, and a changed
+        # one updates its cell once.
+        for x0 in range(0, aw, CELL):
+            x1 = min(aw, x0 + CELL)
+            if old[x0 * 4:x1 * 4] == new[x0 * 4:x1 * 4]:
+                continue
+            xs = [x for x in range(x0, x1) if old[x * 4:x * 4 + 4] != new[x * 4:x * 4 + 4]]
+            changed += len(xs)
+            left, right = min(left, xs[0]), max(right, xs[-1])
+            cell = cells.get((x0 // CELL, y // CELL))
+            if cell is None:
+                cells[(x0 // CELL, y // CELL)] = [len(xs), xs[0], y, xs[-1], y]
+            else:
+                cell[0] += len(xs)
+                cell[1], cell[3], cell[4] = min(cell[1], xs[0]), max(cell[3], xs[-1]), y
         top, bottom = min(top, y), y
     if not changed:
         return {"status": "identical", "total": aw * ah}
-    return {"status": "changed", "changed": changed, "total": aw * ah,
-            "box": (left, top, right - left + 1, bottom - top + 1)}
+    regions, unmarked = _regions(cells)
+    return {"status": "changed", "changed": changed, "total": aw * ah, "size": (aw, ah),
+            "box": (left, top, right - left + 1, bottom - top + 1), "regions": regions, "unmarked": unmarked}
+
+
+def _regions(cells):
+    """Changed grid cells joined into regions (cells within REACH of each other), each region the tight
+    box of its changed pixels and their count; the noise and the overflow are only counted."""
+    parent = {c: c for c in cells}
+
+    def find(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+    for cx, cy in cells:
+        for dx in range(-REACH, REACH + 1):
+            for dy in range(-REACH, REACH + 1):
+                if (cx + dx, cy + dy) in parent:
+                    parent[find((cx + dx, cy + dy))] = find((cx, cy))
+    groups = {}
+    for c, (n, x0, y0, x1, y1) in cells.items():
+        g = groups.setdefault(find(c), [0, x0, y0, x1, y1])
+        g[0] += n
+        g[1], g[2], g[3], g[4] = min(g[1], x0), min(g[2], y0), max(g[3], x1), max(g[4], y1)
+    ranked = sorted(groups.values(), key=lambda g: (-g[0], g[2], g[1]))
+    kept = [g for g in ranked if g[0] >= MIN_REGION_PIXELS][:MAX_REGIONS] or ranked[:1]
+    boxes = [(x0, y0, x1 - x0 + 1, y1 - y0 + 1, n) for n, x0, y0, x1, y1 in kept]
+    return sorted(boxes, key=lambda b: (b[1], b[0])), len(groups) - len(kept)
 
 
 def _png(width, height, rows):

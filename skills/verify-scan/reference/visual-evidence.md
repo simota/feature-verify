@@ -38,7 +38,9 @@ cites a reviewed observation of each; without the before one it is `weak`
   switches between 2-up (side by side), swipe, onion skin and, for PNGs that
   differ, a difference view computed from the two files: the share of changed
   pixels, the box around them, and the after picture faded with the change
-  marked (pictures of different sizes, JPEG or WebP get a note instead)
+  marked (pictures of different sizes, JPEG or WebP get a note instead). Every
+  view of such a pair boxes and numbers each separate region that changed, and
+  lists the regions as text; specks of a few pixels are counted but not boxed
 - When every after picture cited at a level has the same pixels as a before
   one, the level stays `weak` (`the before and after visual pictures are the
   same`), whatever the observations say: a pair that differs nowhere does not

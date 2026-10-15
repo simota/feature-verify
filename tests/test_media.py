@@ -136,12 +136,35 @@ class ImageDiff(unittest.TestCase):
         before = self.write("before.png", png(self.RGBA))
         after = self.write("after.png", png([bytes(r) for r in changed], filters=(4,)))
         result = imagediff.compare(before, after)
-        self.assertEqual(result, {"status": "changed", "changed": 2, "total": 9, "box": (1, 1, 2, 2)})
+        self.assertEqual(result, {"status": "changed", "changed": 2, "total": 9, "size": (3, 3), "box": (1, 1, 2, 2),
+                                  "regions": [(1, 1, 2, 2, 2)], "unmarked": 0})
         width, height, rows = imagediff.decode(self.write("diff.png", imagediff.composite(before, after, result)))
         self.assertEqual((width, height), (3, 3))
         self.assertEqual(rows[1][4:7], bytes(imagediff.MARK))      # a changed pixel
         self.assertEqual(rows[2][4:7], bytes(imagediff.MARK))      # the box's edge
         self.assertEqual(rows[0][0:3], bytes(imagediff.FADE[v] for v in self.RGBA[0][0:3]))  # outside: faded
+
+    def test_changes_far_apart_are_separate_regions_and_specks_are_left_unmarked(self):
+        width, height = 120, 60
+        blank = [bytes(width * 4) for _ in range(height)]
+
+        def paint(rows, x, y, w, h):
+            rows = [bytearray(r) for r in rows]
+            for yy in range(y, y + h):
+                rows[yy][x * 4:(x + w) * 4] = b"\xff\x00\x00\xff" * w
+            return rows
+        after = paint(blank, 4, 4, 10, 3)             # a label at the top left
+        after = paint(after, 17, 5, 4, 2)             # its next word, 3 px on: the same region
+        after = paint(after, 90, 40, 20, 12)          # a button far away: a region of its own
+        after = paint(after, 60, 55, 1, 1)            # one stray pixel: noise
+        before = self.write("blank.png", png(blank))
+        result = imagediff.compare(before, self.write("changed.png", png([bytes(r) for r in after])))
+        self.assertEqual(result["changed"], 30 + 8 + 240 + 1)
+        self.assertEqual(result["regions"], [(4, 4, 17, 3, 38), (90, 40, 20, 12, 240)])
+        self.assertEqual(result["unmarked"], 1)
+        # A lone speck is still marked when it is the only change.
+        speck = self.write("speck.png", png([bytes(r) for r in paint(blank, 60, 55, 1, 1)]))
+        self.assertEqual(imagediff.compare(before, speck)["regions"], [(60, 55, 1, 1, 1)])
 
     def test_other_sizes_and_formats_are_not_compared(self):
         small = self.write("small.png", png(self.RGBA[:2]))
@@ -341,7 +364,16 @@ class Dashboard(unittest.TestCase):
             self.assertIn(f'<label class="l-{mode}" for="m-AC-001-visual-{mode}">{label}</label>', overview)
         self.assertIn('<p class="diff-note">100.00% of pixels changed · box x=0 y=0 1×1</p>', overview)
         self.assertIn('<div class="view v-2up pair-body"><div class="before"><span class="state before">Before</span>'
-                      '<a href="#lb-ART-012">', overview)
+                      '<span class="shot" style="aspect-ratio:1/1;width:min(100%,calc(62vh*1.0000))"><a href="#lb-ART-012">',
+                      overview)
+        # The changed regions are numbered over every view of the pair, listed as text, and can be hidden.
+        box = ('<span class="marks" aria-hidden="true"><span class="rg" style="left:0.000%;top:0.000%;width:100.000%;'
+               'height:100.000%"><b>1</b></span></span>')
+        visual = overview[:overview.index('id="lb-diff-AC-001-visual"')]
+        self.assertEqual(visual.count(box), 5)        # 2-up before and after, swipe, onion skin, difference
+        self.assertIn('<ol class="regions" aria-label="Changed regions"><li><b>1</b>x=0 y=0 1×1 (1 px)</li></ol>', overview)
+        self.assertIn('<input type="checkbox" class="m-marks" id="m-AC-001-visual-marks" checked>', overview)
+        self.assertIn('<label class="toggle" for="m-AC-001-visual-marks">Mark changes</label>', overview)
         self.assertIn('<p class="dims">1×1 px · 70 B</p>', overview)
         # Swipe and onion skin lay the after picture over the before one; the sliders are the script's.
         self.assertIn('<img src="evidence/screenshot/ART-012-cart.png" alt="ART-012">'
@@ -361,6 +393,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn('<p class="diff-note weak">Before and after have the same pixels: no change is shown</p>', page)
         self.assertNotIn('class="m-diff"', page)                 # no Difference mode without a difference
         self.assertIn('class="m-swipe"', page)
+        self.assertNotIn('class="marks"', page)
         self.assertIn("visual: the before and after visual pictures are the same (ART-012 = ART-006)", text)
         self.assertIn("video: the before and after video pictures are the same (ART-016 = ART-014)", text)
 

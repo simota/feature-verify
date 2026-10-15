@@ -16,7 +16,8 @@ alone):
 - a before-and-after overview: one pair per criterion and level, the before
   picture beside the after one, each with whether it matches what was expected;
   an image pair switches between 2-up, swipe, onion skin and its pixel
-  difference (radio buttons, so without script too)
+  difference (radio buttons, so without script too), each separate region that
+  changed boxed and numbered over the pictures and listed as text
 - per criterion: every cited check with its status and reason, and every
   observation as a card in its level's before or after column — the image
   above its expected and observed text, whether it matches, who reviewed it,
@@ -117,7 +118,8 @@ TEXT = {
            "diff_alt": "変更後の画像の上で変化した画素を強調した差分", "overview": "概要", "details": "基準ごとの詳細",
            "sections": "セクション", "mode_2up": "2-up", "mode_swipe": "スワイプ", "mode_onion": "オニオンスキン",
            "modes": "比較の表示方法", "swipe_pos": "スワイプ位置", "onion_op": "変更後の不透明度",
-           "diff_legend": "変化した画素と、それを囲む範囲"},
+           "diff_legend": "変化した画素と、それを囲む範囲", "regions": "変化した箇所", "show_marks": "変化箇所の枠",
+           "region": "x={x} y={y} {w}×{h}（{n} 画素）", "unmarked": "ほか {n} 箇所は小さいか多すぎるため枠なし"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -164,7 +166,9 @@ TEXT = {
            "diff_alt": "Diff: the changed pixels highlighted on the after picture", "overview": "Overview",
            "details": "Criterion details", "sections": "Sections", "mode_2up": "2-up", "mode_swipe": "Swipe",
            "mode_onion": "Onion skin", "modes": "How to compare", "swipe_pos": "Swipe position",
-           "onion_op": "Opacity of the after picture", "diff_legend": "Changed pixels and the box around them"},
+           "onion_op": "Opacity of the after picture", "diff_legend": "Changed pixels and the box around them",
+           "regions": "Changed regions", "show_marks": "Mark changes", "region": "x={x} y={y} {w}×{h} ({n} px)",
+           "unmarked": "{n} more regions too small or too many to mark"},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -332,7 +336,8 @@ white-space:nowrap}.tabs label:hover{color:var(--fg)}
 .m-diff:focus-visible~.idiff-bar .l-diff{outline:2px solid var(--accent);outline-offset:1px}
 .idiff>.view{display:none}.m-2up:checked~.v-2up{display:grid}
 .m-swipe:checked~.v-swipe,.m-onion:checked~.v-onion,.m-diff:checked~.v-diff{display:block}
-.idiff .pair-body img{aspect-ratio:auto;height:auto;max-height:62vh;object-position:center}
+.shot{display:block;position:relative;margin:0 auto;max-width:100%}.shot>a{display:block;height:100%}
+.idiff .shot img,.v-diff .shot img{width:100%;height:100%;aspect-ratio:auto;object-fit:contain;object-position:center;margin:0}
 .checker,.idiff .pair-body img{background-color:var(--surface);background-image:conic-gradient(var(--surface-3) 25%,transparent 0 50%,
 var(--surface-3) 0 75%,transparent 0);background-size:16px 16px}
 .v-2up .before img{border-color:color-mix(in srgb,var(--muted) 55%,transparent)}.v-2up .after img{border-color:var(--cite)}
@@ -349,9 +354,21 @@ background:var(--surface);border:2px solid var(--accent);color:var(--accent);fon
 .stage input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;z-index:2}
 .slider{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px auto 0;font-size:.78rem;color:var(--muted)}
 .slider input{width:min(320px,60%);accent-color:var(--accent)}
-.v-diff img{display:block;max-width:100%;max-height:62vh;margin:0 auto;border:1px solid var(--line);border-radius:6px}
+.v-diff img{display:block;border:1px solid var(--line);border-radius:6px}
 .legend{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 0;font-size:.78rem;color:var(--muted)}
 .legend i{width:10px;height:10px;border-radius:2px;background:#e6007e;display:inline-block}
+.marks{position:absolute;inset:0;pointer-events:none;z-index:1}
+.rg{position:absolute;box-sizing:content-box;margin:-2px 0 0 -2px;min-width:6px;min-height:6px;border:2px solid #e6007e;
+border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.6)}
+.rg b,.regions b{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e6007e;color:#fff;
+font:700 11px/18px var(--sans);text-align:center}.rg b{position:absolute;top:-11px;left:-11px;box-shadow:0 0 0 2px #fff}
+.m-marks:not(:checked)~.view .marks{display:none}
+.toggle{font-size:.78rem;font-weight:500;color:var(--muted);cursor:pointer;user-select:none;padding:3px 10px;border-radius:999px;
+border:1px solid var(--line)}.toggle:before{content:"○ "}
+.m-marks:checked~.idiff-bar .toggle{color:#c0006a;border-color:#e6007e;background:color-mix(in srgb,#e6007e 9%,transparent)}
+.m-marks:checked~.idiff-bar .toggle:before{content:"● "}.m-marks:focus-visible~.idiff-bar .toggle{outline:2px solid var(--accent)}
+.regions{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;margin:0;padding:0;font:.75rem var(--mono);
+color:var(--muted)}.regions li{display:flex;align-items:center;gap:6px}
 pre.txt{margin:0;max-height:360px;overflow:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;
 padding:8px 0;font:.78rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 pre.txt span{display:block;padding:0 10px}pre.txt .del{background:color-mix(in srgb,var(--failed) 14%,transparent)}
@@ -756,67 +773,94 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None):
 
 
 def pixel_diff(out, pair_id, before, after, t, fit):
-    """Where the after picture differs from the before one: a note with the changed share and box,
-    and the Difference view, a composite (imagediff.py) sized by `fit` that opens in its viewer.
-    Derived from the two hashed files at render time, never recorded. No view when nothing to draw."""
+    """Where the after picture differs from the before one, derived from the two hashed files at render
+    time and never recorded: a note with the changed share and box, the numbered regions as marks to
+    lay over each picture and as a list, and the Difference view, a composite (imagediff.py) sized by
+    `fit` that opens in its viewer. Only the note when there is nothing to draw."""
     import imagediff
     from vrecord import safe_artifact_path
     old, new = safe_artifact_path(out, before["path"]), safe_artifact_path(out, after["path"])
     result = imagediff.compare(old, new)
     status = result["status"]
+    found = {"note": "", "marks": "", "regions": "", "view": "", "viewer": ""}
     if status == "identical":
-        return f'<p class="diff-note weak">{esc(t["diff_same"])}</p>', "", ""
+        return {**found, "note": f'<p class="diff-note weak">{esc(t["diff_same"])}</p>'}
     if status == "resized":
         sizes = {k: "×".join(map(str, result[f"{k}_size"])) for k in ("before", "after")}
-        return f'<p class="diff-note">{esc(t["diff_resized"].format(**sizes))}</p>', "", ""
+        return {**found, "note": f'<p class="diff-note">{esc(t["diff_resized"].format(**sizes))}</p>'}
     if status == "unsupported":
-        return f'<p class="diff-note">{esc(t["diff_unsupported"].format(reason=result["reason"]))}</p>', "", ""
+        return {**found, "note": f'<p class="diff-note">{esc(t["diff_unsupported"].format(reason=result["reason"]))}</p>'}
     x, y, w, h = result["box"]
     share = result["changed"] / result["total"]
     summary = t["diff_changed"].format(share=f"{share:.2%}", x=x, y=y, w=w, h=h)
-    note = f'<p class="diff-note">{esc(summary)}</p>'
+    found["note"] = f'<p class="diff-note">{esc(summary)}</p>'
+    found["marks"] = region_marks(result["regions"], *result["size"])
+    found["regions"] = (f'<ol class="regions" aria-label="{esc(t["regions"])}">' + "".join(
+        f'<li><b>{i}</b>{esc(t["region"].format(x=rx, y=ry, w=rw, h=rh, n=n))}</li>'
+        for i, (rx, ry, rw, rh, n) in enumerate(result["regions"], 1))
+        + (f'<li class="note">{esc(t["unmarked"].format(n=result["unmarked"]))}</li>' if result["unmarked"] else "")
+        + "</ol>")
     image = imagediff.composite(old, new, result)
     if image is None:
-        return note, f'<div class="mix"><p class="cmp-none">{esc(t["diff_large"])}</p></div>', ""
+        found["view"] = f'<div class="mix"><p class="cmp-none">{esc(t["diff_large"])}</p></div>'
+        return found
     src = "data:image/png;base64," + base64.b64encode(image).decode()
     lb = f"lb-diff-{pair_id}"
     caption = f'{esc(before["id"])} → {esc(after["id"])} · {esc(summary)}'
-    view = (f'<div class="mix"><a href="#{esc(lb)}"><img class="checker" loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}" style="{fit}"></a>'
-            f'<p class="legend"><i aria-hidden="true"></i>{esc(t["diff_legend"])}</p></div>')
-    viewer = (f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
-              f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
-    return note, view, viewer
+    found["view"] = (f'<div class="mix"><span class="shot" style="{fit}"><a href="#{esc(lb)}"><img class="checker" '
+                     f'loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}"></a>{found["marks"]}</span>'
+                     f'<p class="legend"><i aria-hidden="true"></i>{esc(t["diff_legend"])}</p></div>')
+    found["viewer"] = (f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
+                       f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
+    return found
+
+
+def region_marks(regions, width, height):
+    """A numbered box over each changed region, placed in percent of the picture so it lands on the
+    region at any displayed size; the list beside the pictures carries the same numbers as text."""
+    return ('<span class="marks" aria-hidden="true">' + "".join(
+        f'<span class="rg" style="left:{100 * x / width:.3f}%;top:{100 * y / height:.3f}%;'
+        f'width:{100 * w / width:.3f}%;height:{100 * h / height:.3f}%"><b>{i}</b></span>'
+        for i, (x, y, w, h, _) in enumerate(regions, 1)) + "</span>")
 
 
 def picture_size(art):
     return f'{art["width"]}×{art["height"]} px · ' if art.get("width") and art.get("height") else ""
 
 
-def image_compare(out, pair_id, cells, pictures, t):
+def fit(*pictures):
+    """The style of a box with the larger picture's shape, as wide as it may be without passing 62% of
+    the window's height; a picture fitted into it fills it, so marks in percent land on its pixels."""
+    sizes = [(a.get("width"), a.get("height")) for a in pictures]
+    w, h = max(sizes, key=lambda s: (s[0] or 0) * (s[1] or 0))
+    w, h = (w, h) if w and h else (4, 3)
+    return f'aspect-ratio:{w}/{h};width:min(100%,calc(62vh*{w / h:.4f}))'
+
+
+def image_compare(pair_id, cells, pictures, stage, diff, t):
     """A before and an after picture compared the way a code host shows a changed image: 2-up (the
     pictures side by side, the default), Swipe (the after picture revealed over the before one up to a
     handle), Onion skin (the after picture faded over the before one) and, when pixels changed,
-    Difference. The modes are radio buttons, so they switch without script; the script only moves
-    the swipe handle and the opacity, which otherwise stay at half."""
+    Difference, each with the changed regions boxed and numbered (a switch hides the boxes). The
+    modes are radio buttons, so they switch without script; the script only moves the swipe handle
+    and the opacity, which otherwise stay at half. Pictures of different sizes share one stage."""
     before, after = pictures["before"], pictures["after"]
-    # The stage takes the larger picture's shape; each picture is fitted into it, so different sizes overlay too.
-    sizes = [(a.get("width"), a.get("height")) for a in (before, after)]
-    w, h = max(sizes, key=lambda s: (s[0] or 0) * (s[1] or 0))
-    w, h = (w, h) if w and h else (4, 3)
-    stage = f'aspect-ratio:{w}/{h};width:min(100%,calc(62vh*{w / h:.4f}))'
-    note, diff, viewer = pixel_diff(out, pair_id, before, after, t, stage)
     modes = [("2up", t["mode_2up"]), ("swipe", t["mode_swipe"]), ("onion", t["mode_onion"])] + (
-        [("diff", t["diff"])] if diff else [])
+        [("diff", t["diff"])] if diff["view"] else [])
     name = f"m-{pair_id}"
     radios = "".join(f'<input type="radio" class="m-{m}" name="{esc(name)}" id="{esc(name)}-{m}"'
                      f'{" checked" if m == "2up" else ""}>' for m, _ in modes)
+    toggle = ""
+    if diff["marks"]:
+        radios += f'<input type="checkbox" class="m-marks" id="{esc(name)}-marks" checked>'
+        toggle = f'<label class="toggle" for="{esc(name)}-marks">{esc(t["show_marks"])}</label>'
     tabs = (f'<div class="idiff-bar"><div class="tabs" role="group" aria-label="{esc(t["modes"])}">'
             + "".join(f'<label class="l-{m}" for="{esc(name)}-{m}">{esc(label)}</label>' for m, label in modes)
-            + f"</div>{note}</div>")
+            + f'</div>{toggle}{diff["note"]}{diff["regions"]}</div>')
 
     def layers(extra):
         return (f'<div class="stage checker" style="{stage}"><img src="{href(before)}" alt="{esc(before["id"])}">'
-                f'<img class="top-img" src="{href(after)}" alt="{esc(after["id"])}">'
+                f'<img class="top-img" src="{href(after)}" alt="{esc(after["id"])}">{diff["marks"]}'
                 f'<span class="state before">{esc(t["before"])}</span><span class="state after">{esc(t["after"])}</span>'
                 f"{extra}</div>")
     swipe = layers(f'<span class="handle" aria-hidden="true"></span><input class="js-only" type="range" min="0" max="100" '
@@ -827,13 +871,18 @@ def image_compare(out, pair_id, cells, pictures, t):
             f'<div class="view v-2up pair-body">{"".join(cells)}</div>'
             f'<div class="view v-swipe"><div class="mix">{swipe}</div></div>'
             f'<div class="view v-onion"><div class="mix">{onion}</div></div>'
-            + (f'<div class="view v-diff">{diff}</div>' if diff else "") + f"</div>{viewer}")
+            + (f'<div class="view v-diff">{diff["view"]}</div>' if diff["view"] else "") + f'</div>{diff["viewer"]}')
 
 
 def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
-    once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference."""
+    once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
+    with the regions that changed boxed and numbered."""
     pairs = []
+
+    def displayable(o):
+        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
+                    and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {})))
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         for check, (status, _), details in zip(c.get("checks", []), result["checks"], result["perf"]):
@@ -849,40 +898,45 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
                              f'{esc(c.get("statement", ""))}</span></div><div class="pair-body">{"".join(cells)}</div></div>')
         for level, items in by_level(c, result):
             panes = output_panes(items, texts or {}, t, limit=12) if level == "output" else {}
-            cells, pictures = [], {}
+            chosen, pictures = {}, {}
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-
-                def displayable(o):
-                    return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
-                                and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {})))
                 # The side's thumbnail is a mismatch when it has one, so a failing side never reads as matched.
                 obs = min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
+                art = arts.get(obs["artifact"]) if obs and obs["artifact"] not in broken else None
+                chosen[state] = (shown, obs, art)
+                if art and art["kind"] in IMAGE_KINDS:
+                    pictures[state] = art
+            # A pair of pictures is compared first, so each picture in it can carry the changed regions.
+            wide = bool(out) and len(pictures) == 2
+            stage = fit(pictures["before"], pictures["after"]) if wide else ""
+            diff = pixel_diff(out, f'{c["id"]}-{level}', pictures["before"], pictures["after"], t, stage) if wide else None
+            cells = []
+            for state in STATES:
+                shown, obs, art = chosen[state]
                 if obs is None:
                     body = f'<p class="cmp-none">{esc(t["no_capture"])}</p>'
                 else:
-                    art = arts.get(obs["artifact"]) if obs["artifact"] not in broken else None
-                    if art and art["kind"] in IMAGE_KINDS:
-                        pictures[state] = art
                     pane = panes.get((state, obs["artifact"]))
-                    body = (pane if pane else
-                            f'<a href="#lb-{esc(art["id"])}"><img loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
-                            if art and art["kind"] in IMAGE_KINDS else f'<p class="cmp-none">{link(art, obs["artifact"])}</p>')
+                    picture = (f'<a href="#lb-{esc(art["id"])}"><img loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
+                               if art and art["kind"] in IMAGE_KINDS else "")
+                    if picture and wide:
+                        picture = f'<span class="shot" style="{fit(art)}">{picture}{diff["marks"]}</span>'
+                    body = pane or picture or f'<p class="cmp-none">{link(art, obs["artifact"])}</p>'
                     mark = '<span class="ok">✓</span>' if obs["matches"] else '<span class="failed">✕</span>'
                     hidden = len(shown) - 1
                     failing = sum(not o["matches"] for o in shown if o is not obs)
                     more = (f' +{hidden}' + (f' · <span class="failed">✕ {failing}</span>' if failing else "")
                             if hidden else "")
-                    if art and art["kind"] in IMAGE_KINDS:
+                    if picture:
                         body += f'<p class="dims">{esc(picture_size(art))}{esc(human_bytes(art["bytes"]))}</p>'
                     body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{more}</span></p>'
                 cells.append(f'<div class="{state}"><span class="state {state}">{esc(t[state])}</span>{body}</div>')
             status = result["levels"].get(level, ("missing", ""))[0]
-            wide = out and len(pictures) == 2
             pairs.append(f'<div class="pair{" wide" if wide else ""} v-{esc(result["effective"])}"><div class="pair-head">'
                          f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">{esc(level)}</span>{chip(status)}'
                          f'<span class="stmt" title="{esc(c.get("statement", ""))}">{esc(c.get("statement", ""))}</span></div>'
-                         + (image_compare(out, f'{c["id"]}-{level}', cells, pictures, t) if wide else
+                         + (image_compare(f'{c["id"]}-{level}', cells, pictures, stage, diff, t) if wide else
                             f'<div class="pair-body">{"".join(cells)}</div>') + "</div>")
     if not pairs:
         return ""
