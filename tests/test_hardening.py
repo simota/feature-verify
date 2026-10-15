@@ -475,6 +475,21 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(self.result()["checks"][0][0], "failed")    # a clean head run failed it
         self.assertIn("· falsified<", page())
 
+    def test_dashboard_heads_with_the_counted_verdict_and_shows_why_a_counterexample_failed(self):
+        self.criterion(self.add_run(), proof=True, verdict="Failed", rationale="wrong reason")
+        self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                     "<failure message='ZeroDivisionError in total'/></testcase></testsuite>")
+        mutant = self.add_run(label="mutant", failed=True, dirty=True)
+        (self.out / next(a for a in self.data["artifacts"] if a["id"] == mutant["mutation"])["path"]).unlink()
+        self.assertEqual(self.result()["computed"], "Verified")
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn('<h3>AC-001 <span class="chip Failed">Failed</span></h3>', page)
+        self.assertIn("ZeroDivisionError in total", page)
+        self.assertNotIn('">mutation.diff</a>', page)                 # its copy is gone: no link
+        self.assertIn("mutation.diff", page)
+
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
         self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
@@ -1849,7 +1864,11 @@ class CaptureAndMerge(unittest.TestCase):
         status.write_text("fail\n")
         os.utime(status, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         self.assertIn("status.txt", vrecord.dirty_reason(self.repo) or "")
-        fixtures.git(self.repo, "checkout", "--", "status.txt")
+        # Restored by hand: under those settings git checkout itself may take the file as unchanged.
+        fixtures.git(self.repo, "config", "--unset", "core.checkStat")
+        fixtures.git(self.repo, "config", "--unset", "core.trustctime")
+        status.write_text("pass\n")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
         # A name that is not UTF-8 is recorded, not a crash after the tests ran.
         odd = self.repo / os.fsdecode(b"not\xe9s.txt")
         odd.write_text("x")
