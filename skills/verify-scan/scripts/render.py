@@ -62,7 +62,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
 )
 
 TEXT = {
@@ -608,7 +608,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None):
                          + " ".join(run_link(r, run_ids) for r in runs[1]) + "</p>" + perf_table(details, t))
         else:
             parts.append(f'<p class="note">{esc(note)}</p>')
-    if c.get("observations"):
+    if by_level(c, result):
         parts.append(f'<h4>{esc(t["observations"])}</h4>')
     videos = []
     # Each level's before pictures sit beside its after pictures, so the change reads at a glance.
@@ -635,8 +635,11 @@ STATES = ("before", "after")
 
 
 def by_level(c, result):
-    """The criterion's observations with their results, grouped by level in LEVELS order."""
-    groups = {}
+    """The criterion's observations with their results, grouped by level in LEVELS order. Every
+    observed level it requires has a group, an empty one included: a pair with nothing cited is
+    the gap the comparison exists to show (a NotApplicable criterion requires nothing)."""
+    groups = ({} if result["computed"] == "NotApplicable" else
+              {level: [] for level in c.get("levels", []) if level in OBSERVED_LEVELS})
     for obs, outcome in zip(c.get("observations", []), result["observations"]):
         groups.setdefault(obs["level"], []).append((obs, outcome))
     return sorted(groups.items(), key=lambda item: LEVELS.index(item[0]))
@@ -691,9 +694,12 @@ def comparison(record, evaluation, arts, broken, t, texts=None):
             cells = []
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                obs = next((o for o in shown if arts.get(o["artifact"]) and o["artifact"] not in broken
-                            and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {}))),
-                           shown[0] if shown else None)
+
+                def displayable(o):
+                    return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
+                                and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {})))
+                # The side's thumbnail is a mismatch when it has one, so a failing side never reads as matched.
+                obs = min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
                 if obs is None:
                     body = f'<p class="cmp-none">{esc(t["no_capture"])}</p>'
                 else:
@@ -703,8 +709,11 @@ def comparison(record, evaluation, arts, broken, t, texts=None):
                             f'<a href="#lb-{esc(art["id"])}"><img loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
                             if art and art["kind"] in IMAGE_KINDS else f'<p class="cmp-none">{link(art, obs["artifact"])}</p>')
                     mark = '<span class="ok">✓</span>' if obs["matches"] else '<span class="failed">✕</span>'
-                    more = f' +{len(shown) - 1}' if len(shown) > 1 else ""
-                    body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{esc(more)}</span></p>'
+                    hidden = len(shown) - 1
+                    failing = sum(not o["matches"] for o in shown if o is not obs)
+                    more = (f' +{hidden}' + (f' · <span class="failed">✕ {failing}</span>' if failing else "")
+                            if hidden else "")
+                    body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{more}</span></p>'
                 cells.append(f'<div><span class="state {state}">{esc(t[state])}</span>{body}</div>')
             status = result["levels"].get(level, ("missing", ""))[0]
             pairs.append(f'<div class="pair v-{esc(result["effective"])}"><div class="pair-head">'

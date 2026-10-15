@@ -244,6 +244,35 @@ class Dashboard(unittest.TestCase):
         self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
         self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
 
+    def test_a_required_level_with_nothing_cited_shows_as_an_empty_pair(self):
+        self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
+                                  "levels": ["unit", "visual"], "verdict": "Unverified"}]})
+        page, _ = self.page()
+        overview = page[page.index('id="compare"'):page.index('<section class="crit')]
+        self.assertIn('<span class="lvl">visual</span>', overview)
+        self.assertEqual(overview.count('<p class="cmp-none">none cited</p>'), 2)      # before and after
+        self.assertIn('<div class="cmp-col before"><span class="state before">Before</span>'
+                      '<p class="cmp-none">none cited</p></div>', page)                 # in the criterion too
+
+    def test_the_overview_shows_a_mismatch_before_a_match(self):
+        self.full_run()
+        mismatch = {"artifact": "ART-009", "level": "visual", "expected": "total 1,200", "observed": "total 0",
+                    "matches": False}
+        self.merge_criterion(verdict="Failed", observations=[*self.criterion()["observations"], mismatch])
+        page, _ = self.page()
+        overview = page[page.index('id="compare"'):page.index('<section class="crit')]
+        self.assertIn('href="#lb-ART-009"', overview)
+        self.assertNotIn('href="#lb-ART-006"', overview)
+        self.assertIn('<span class="failed">✕</span> total 0', overview)
+        # A match hidden behind the thumbnail is counted, a hidden mismatch is named.
+        self.assertIn('<span class="note"> +1</span>', overview)
+        second = {**mismatch, "artifact": "ART-003", "observed": "no total"}
+        self.merge_criterion(verdict="Failed", observations=[second, *self.criterion()["observations"], mismatch])
+        page, _ = self.page()
+        overview = page[page.index('id="compare"'):page.index('<section class="crit')]
+        self.assertIn('href="#lb-ART-003"', overview)                           # the first mismatch
+        self.assertIn('<span class="note"> +2 · <span class="failed">✕ 1</span></span>', overview)
+
     def test_conclusion_says_whether_there_is_a_problem(self):
         self.full_run()
         self.merge_criterion()
