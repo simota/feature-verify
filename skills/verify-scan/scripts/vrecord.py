@@ -877,7 +877,9 @@ def runner_paths(paths, command, cwd_in_repo=None):
     values = [part for word in words for part in (word, word.partition("=")[2])]
     # A shell that changes directory first (sh -c 'cd pkg/sub && python ../suite.py') climbs from
     # somewhere the record does not know.
-    moves = any(word in ("cd", "pushd") or word.split("=")[0] in DIRECTORY_FLAGS for word in words)
+    # (-C may carry its value attached: make -Cpkg, env -Cpkg.)
+    moves = any(word in ("cd", "pushd") or word.split("=")[0] in DIRECTORY_FLAGS or word.startswith("-C")
+                for word in words)
     named, exact = set(), set()
     for value in values:
         if not value or value.startswith("-"):
@@ -946,12 +948,19 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         problem = None
     case = find_case(run, check["test"])
     if case is None:
-        # Without the cited case its identity is unknown, so a failing case the selector also
-        # matches (maybe another test of that name) is named, never counted: a precise citation
-        # then decides.
-        failing = [r["id"] for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid
-                   and any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
-                           for c in r["junit"]["cases"])]
+        # Without the cited case, a selector that picks one case out in another clean head run still
+        # names the test, and that case's failure counts. One that matches several cases in the
+        # cited run may mean another test of that name there: such a failure is named, never
+        # counted, and a precise citation decides.
+        clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
+        ambiguous_here = sum(case_matches(check["test"], c) for c in (run.get("junit") or {}).get("cases", [])) > 1
+        if not ambiguous_here:
+            counted = [r["id"] for r in clean
+                       if (find_case(r, check["test"]) or {}).get("status") in HEAD_FAILING]
+            if counted:
+                return "failed", f"{check['test']} failed in {', '.join(counted)}"
+        failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
+                                                 for c in r["junit"]["cases"])]
         if failing:
             seen = f"; a case it matches failed in {', '.join(failing)}"
             status, note = problem or ("missing", f"{check['test']} does not name one case in {run['id']}")

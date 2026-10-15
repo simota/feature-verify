@@ -683,6 +683,11 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("a case it matches failed in RUN-002", note)
         self.data["criteria"][0]["checks"][0]["test"] = "other::total"
         self.assertEqual(self.result()["checks"][0][0], "ok")
+        # A cited run without readable results hides nothing a precise selector names elsewhere.
+        unreadable = self.add_run(failed=True)
+        del unreadable["junit"]
+        self.criterion(unreadable)
+        self.assertEqual(self.result()["checks"][0], ("failed", "cart::total failed in RUN-002"))
 
     def test_head_runs_from_different_directories_name_the_same_test(self):
         def xml(failed):
@@ -835,7 +840,9 @@ class EvidenceGate(unittest.TestCase):
         # Options that run from another directory make a climb's start unknown too.
         for command in (["yarn", "--cwd", "packages/web", "node", "../../scripts/run-e2e.js"],
                         ["npm", "--prefix=packages/web", "exec", "node", "../../scripts/run-e2e.js"],
-                        ["env", "-C", "packages/web", "node", "../../scripts/run-e2e.js"]):
+                        ["env", "-C", "packages/web", "node", "../../scripts/run-e2e.js"],
+                        ["env", "-Cpackages/web", "node", "../../scripts/run-e2e.js"],
+                        ["make", "-Cpackages/web", "SCRIPT=../../scripts/run-e2e.js"]):
             self.assertEqual(vrecord.runner_paths(["scripts/run-e2e.js"], command, "."), ["scripts/run-e2e.js"], command)
         self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "cd pkg/sub && python ../suite.py"], "."),
                          ["pkg/suite.py"])
@@ -1919,6 +1926,17 @@ class CaptureAndMerge(unittest.TestCase):
         run = self.saved()["runs"][-1]
         self.assertTrue(run["dirty"])
         self.assertIn(os.fsdecode(b"not\xe9s.txt"), run["dirty_reason"])
+
+    def test_a_tracked_config_cannot_be_named_as_the_overlay(self):
+        (self.repo / "verify.config.json").write_text("{}")
+        fixtures.git(self.repo, "add", "verify.config.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "a committed config")
+        (self.repo / "verify.config.json").write_text('{"forced": "failure"}')
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                    "--junit", "out/junit.xml", "--overlay", "verify.config.json", "--",
+                                    sys.executable, "suite.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is tracked", text)
 
     def test_evidence_the_saved_record_cites_survives_a_late_signal(self):
         data = vrecord.load(self.out)
