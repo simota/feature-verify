@@ -18,6 +18,8 @@ Checks what can be checked mechanically, not whether the feature is good:
 - a non-Verified criterion (by its effective verdict), NotApplicable included,
   and a Verified one with no `proof` check, is named in `limitations` or
   `decisions`
+- some observation reviews a screenshot (visual) and some a video keyframe (video), each from a
+  clean head run or a manual capture at the pinned head: the output always shows the feature
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
@@ -29,7 +31,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import AUTOMATED_LEVELS, LOCK, RANK, RECORD, RecordError, evaluate, load, locked  # noqa: E402
+from vrecord import AUTOMATED_LEVELS, LOCK, OBSERVED_LEVELS, RANK, RECORD, RecordError, evaluate, load, locked  # noqa: E402
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -116,6 +118,16 @@ def record_violations(record, evaluation, broken):
         # A more cautious declared verdict is what the report counts, so it is named like any gap.
         if evaluation[cid]["effective"] != "Verified" and not named(cid):
             yield f"{cid} is {evaluation[cid]['effective']}; name it in limitations or decisions"
+
+    # The bundle always shows the feature, not only reports on it: some observation must review a
+    # screenshot and some a video keyframe whose provenance holds (ok, or a mismatch it shows).
+    reviewed = {o["level"] for c in record["criteria"]
+                for o, (status, _) in zip(c.get("observations", []), evaluation[c["id"]]["observations"])
+                if status in ("ok", "failed")}
+    for level in OBSERVED_LEVELS:
+        if level not in reviewed:
+            yield (f"no reviewed {level} evidence; the output always includes a reviewed screenshot and a video "
+                   "keyframe from a clean head run or a manual capture (reference/visual-evidence.md)")
 
 
 def main(argv=None):

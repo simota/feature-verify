@@ -64,13 +64,13 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Writing the record | Criteria, observations, verdicts, limitations and decisions go in JSON fragments written with the host's file-write tool into scratch, then `scripts/record.py merge`. Never a heredoc, `echo` redirection or generated script. At most five new criteria per fragment. `checks` and `observations` replace a criterion's whole list: merge each criterion's checks for all levels in one fragment, and the same for observations. A recorded `statement`, `source` or `expected` never changes and `levels` never shrink; evidence of a failure stays cited. A criterion written wrongly is corrected in a new output directory |
 | Test changes | New or changed tests, test config and fixtures are made only when the requester asked for them, and they change the tree. Ask once to commit them; with the go-ahead, commit and start over in a new output directory with `record.py init --head <that commit>` (same `--base`). Without it, leave them uncommitted, judge the original head, and list them in `next_steps`. Runs from an uncommitted tree never count |
 | Criterion IDs | `AC-001`…, assigned once in SCOPE, in the order of the source document. Never renumbered |
-| Required levels | Each criterion lists the levels its behaviour needs from `unit`, `e2e`, `visual`, `video` (`reference/criteria.md` §Levels) — chosen from the behaviour, never from what the repository can run; at least one of `unit`/`e2e` (a `NotApplicable` criterion excepted) |
+| Required levels | Each criterion lists the levels its behaviour needs from `unit`, `e2e`, `visual`, `video` (`reference/criteria.md` §Levels) — chosen from the behaviour, never from what the repository can run; at least one of `unit`/`e2e` (a `NotApplicable` criterion excepted). The output always shows the feature: at least one criterion carries `visual` and one `video` — the ones whose result a user sees or that unfold as a sequence |
 | Freshness | Evidence counts only from clean runs at the pinned `head`: a changed tracked file or an untracked file the repository's own `.gitignore` does not ignore makes a run dirty, except the one overlay config named with `run_capture.py --overlay` and loaded by the command's `--config`. Write JUnit and media only to ignored paths (`reference/e2e.md` §Output paths). JUnit written before the command started is recorded as `junit_problem` and never counts; older media are not collected |
 | Falsification | Mark each criterion's key unit/e2e test `proof`: it must also fail in a `base` run (new tests overlaid on the old code) or a `mutant` run (`reference/falsification.md`). A test that cannot fail proves nothing; a `Verified` criterion with no proof check is named in `limitations` with why (`contract_check.py` enforces it) |
 | Stability | An e2e check needs at least two passing head runs and no failing one. Every clean head run of a level counts against that level's checks: a head run whose results cannot be read (`run_capture.py` requires `--junit` and exits 3 on such a run) keeps the whole level from `ok` |
 | Visual review | Each criterion's `expected` text is merged in PLAN, before any image exists or is opened, and `record.py` refuses an observation whose `expected` differs. The agent opens every image before citing it, cites only usable ones, and records what it sees (`reference/visual-evidence.md`) |
 | Verdict | `scripts/contract_check.py` computes each verdict from the evidence; the declared verdict may be more cautious, never stronger, and the more cautious one is the *effective verdict* the report counts. Every criterion declares a `verdict`. Every non-`Verified` criterion, `NotApplicable` included, is named in `limitations` or `decisions` by an entry that starts with its literal ID, as `AC-003 (Partial): e2e not run — no Chromium here; run: <command>` |
-| Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`) |
+| Outputs | Exactly `verification.json`, `evidence/`, `dashboard.html`, rendered with `scripts/render.py` after the last merge, in the requester's language. Nothing else unless asked (`contract_check.py --allow NAME`). `evidence/` always holds at least one screenshot and one video, each reviewed in an observation (a video through its keyframes); `contract_check.py` fails without them |
 | Gate | `scripts/contract_check.py <out>` runs before the chat summary, and its result is part of it. It checks each criterion's effective verdict (the declared one when it is more cautious) against the evidence |
 
 | Verdict | Means |
@@ -103,7 +103,11 @@ can run themselves. A repository with no e2e suite, when tests were not
 requested: the e2e/video levels stay missing, `visual` may rest on a manual
 capture, nothing is installed or configured, and one limitation says
 `no e2e suite in this repository`. Never substitute a description of what the
-test "would" show.
+test "would" show. Media stay required: when no screenshot or no video can be
+captured at the pinned head (a manual capture of a terminal or a browser counts),
+the gate fails with `no reviewed visual evidence` or `no reviewed video evidence`;
+report that `Gate: FAILED` line with the capture command the requester can run,
+never a design mock, an earlier picture or a picture from the repository.
 
 ## Outputs
 
@@ -111,5 +115,5 @@ test "would" show.
 |---|---|
 | Chat summary | As in REPORT |
 | `verification.json` | Pins, criteria, runs, artifacts, limitations — the single source |
-| `evidence/` | Run logs, JUnit files, screenshots, videos, keyframes and traces, each hashed in the record |
+| `evidence/` | Run logs, JUnit files, screenshots, videos, keyframes and traces, each hashed in the record; always at least one reviewed screenshot and one reviewed video |
 | `dashboard.html` | Rendered by `render.py` from the record; never edited |

@@ -115,11 +115,13 @@ class Pipeline(unittest.TestCase):
         return quiet(record.main, "merge", str(self.out), str(path))
 
     def criterion(self, **overrides):
-        c = {"id": "AC-001", "statement": "The cart shows the total", "levels": ["unit", "e2e", "visual"],
+        c = {"id": "AC-001", "statement": "The cart shows the total", "levels": ["unit", "e2e", "visual", "video"],
              "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit", "proof": True},
                         {"run": "RUN-002", "test": "cart.test_total", "level": "e2e"}],
              "observations": [{"artifact": "ART-006", "level": "visual", "expected": "total 1,200",
-                               "observed": "total 1,200", "matches": True, "reviewer": "agent"}],
+                               "observed": "total 1,200", "matches": True, "reviewer": "agent"},
+                              {"artifact": "ART-014", "level": "video", "expected": "total updates to 1,200",
+                               "observed": "total updates to 1,200", "matches": True, "reviewer": "agent"}],
              "verdict": "Verified"}
         c.update(overrides)
         return c
@@ -127,7 +129,8 @@ class Pipeline(unittest.TestCase):
     def merge_criterion(self, **overrides):
         """Merge `expected` first, as PLAN does, then the evidence."""
         first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
-                                          "levels": ["unit", "e2e", "visual"], "expected": {"visual": "total 1,200"}}]})
+                                          "levels": ["unit", "e2e", "visual", "video"],
+                                          "expected": {"visual": "total 1,200", "video": "total updates to 1,200"}}]})
         self.assertEqual(first[0], 0, first[1])
         return self.merge({"criteria": [self.criterion(**overrides)]})
 
@@ -136,6 +139,22 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-002: ART-004..006
         self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-003: ART-007..009
         self.assertEqual(self.run_suite("unit", "base", cwd=self.base_worktree())[0], 0)  # RUN-004 red
+        self.capture_video()                                     # ART-013 video, ART-014 its keyframe
+
+    def capture_video(self):
+        """A manual video at the pinned head and one keyframe of it, as keyframes.py would register."""
+        video = self.scratch / "clip.webm"
+        video.write_bytes(WEBM)
+        code, output = quiet(artifact_capture.main, str(self.out), "--kind", "video", str(video))
+        self.assertEqual(code, 0, output)
+        frame = self.scratch / "frame-001.png"
+        frame.write_bytes(PNG)
+        with vrecord.locked(self.out):
+            record_ = vrecord.load(self.out)
+            source = record_["artifacts"][-1]
+            vrecord.register_artifact(self.out, record_, frame, "keyframe", derived_from=source["id"],
+                                      commit=source["commit"], at_s=1.0)
+            vrecord.save(self.out, record_)
 
     def gate(self):
         quiet(render.main, str(self.out))
@@ -308,7 +327,26 @@ class Pipeline(unittest.TestCase):
         self.assertIn("AC-001 is NotApplicable; name it", output)
         self.merge({"decisions": ["AC-001 is out of scope: the export was removed"]})
         code, output = self.gate()
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 1, output)
+        self.assertNotIn("AC-001", output)
+        self.assertIn("no reviewed visual evidence", output)   # even an empty scope shows the feature
+        self.assertIn("no reviewed video evidence", output)
+
+    def test_output_always_carries_a_reviewed_video(self):
+        self.run_suite("unit", "head")
+        self.run_suite("e2e", "head")
+        self.run_suite("e2e", "head")
+        self.run_suite("unit", "base", cwd=self.base_worktree())
+        first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
+                                          "levels": ["unit", "e2e", "visual"], "expected": {"visual": "total 1,200"}}]})
+        self.assertEqual(first[0], 0, first[1])
+        self.merge({"criteria": [self.criterion(levels=["unit", "e2e", "visual"],
+                                                observations=self.criterion()["observations"][:1])]})
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("no reviewed video evidence", output)
+        self.assertNotIn("no reviewed visual evidence", output)
+        self.assertEqual(output.count("VIOLATION"), 1, output)
 
     def test_unreadable_junit_still_records_the_run(self):
         code, output = self.run_suite("e2e", "head", status="broken")
