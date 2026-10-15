@@ -3,6 +3,13 @@
 **Read when:** FALSIFY, for each criterion's key unit or e2e test, and before
 marking any check `proof`.
 
+Every criterion with tests needs a before result: a usable `base` run that
+holds one of its cited tests, whatever that test's status there. The dashboard
+shows it beside the head result, and the gate reports `AC-001 has no before
+result` without it — a mutant run alone is a counterexample, not a before
+result. An e2e base run with `--collect` also supplies the before pictures
+(`reference/visual-evidence.md` §Before and after).
+
 A green test proves the feature only if the same test is red without it.
 Tests written after the code often pass for the wrong reason: an assertion that
 is always true, a fixture that already contains the expected value, a mock
@@ -34,8 +41,9 @@ that returns it. This phase runs the head tests where the feature is absent.
    When every case passed, the test does not depend on the feature: try a
    mutant run, or name the criterion in `limitations` with why — never change
    the base checkout to make a test fail
-6. `git worktree remove --force <scratch>/base` when done, so the requester's
-   repository keeps no worktree
+6. `git worktree remove --force <scratch>/base` when done — after the before
+   captures (`artifact_capture.py --state before --repo <scratch>/base`) — so the
+   requester's repository keeps no worktree
 
 ```sh
 python3 <skill>/scripts/run_capture.py <out> --level unit --label base --cwd <scratch>/base --junit <ignored>/junit.xml -- <unit command>

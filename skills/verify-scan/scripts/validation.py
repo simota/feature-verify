@@ -8,12 +8,13 @@ from pathlib import PurePosixPath
 import re
 
 from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS,
-                     OBSERVED_LEVELS, RUN_LABELS, VERDICTS, RecordError)
+                     OBSERVED_LEVELS, RUN_LABELS, STATES, VERDICTS, RecordError, expectation_key, observation_key)
 
 CRITERION_KEYS = {"id", "statement", "source", "levels", "checks", "observations", "expected",
                   "verdict", "rationale"}
 CHECK_KEYS = {"run", "test", "level", "proof"}
-OBSERVATION_KEYS = {"artifact", "level", "expected", "observed", "matches", "reviewer"}
+OBSERVATION_KEYS = {"artifact", "level", "state", "expected", "observed", "matches", "reviewer"}
+EXPECTATION_KEYS = {expectation_key(level, state) for level in OBSERVED_LEVELS for state in STATES}
 LIST_SECTIONS = ("limitations", "decisions", "next_steps")
 
 
@@ -72,7 +73,7 @@ def validate_criterion(criterion, partial=False):
         require(criterion["verdict"] in VERDICTS, f"{cid}: invalid verdict")
     expected = criterion.get("expected", {})
     object_value(expected, f"{cid}.expected")
-    require(not set(expected) - set(OBSERVED_LEVELS), f"{cid}: invalid expectation level")
+    require(not set(expected) - EXPECTATION_KEYS, f"{cid}: invalid expectation level (one of {sorted(EXPECTATION_KEYS)})")
     for value in expected.values():
         text(value, f"{cid}.expected")
     for section, allowed, required, choices in (
@@ -99,8 +100,9 @@ def validate_criterion(criterion, partial=False):
                     if key in item:
                         text(item[key], f"{cid}.observation.{key}")
                 require(type(item["matches"]) is bool, f"{cid}: matches must be true/false")
+                require(item.get("state", "after") in STATES, f"{cid}: observation state must be one of {STATES}")
                 if not partial:
-                    require(expected.get(item["level"]) == item["expected"],
+                    require(expected.get(observation_key(item)) == item["expected"],
                             f"{cid}: observation must repeat the recorded expected text")
 
 

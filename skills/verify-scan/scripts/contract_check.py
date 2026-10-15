@@ -19,7 +19,10 @@ Checks what can be checked mechanically, not whether the feature is good:
   and a Verified one with no `proof` check, is named in `limitations` or
   `decisions`
 - some observation reviews a screenshot (visual) and some a video keyframe (video), each from a
-  clean head run or a manual capture at the pinned head: the output always shows the feature
+  clean head run or a manual capture at the pinned head, and each again before the change, from a
+  base run or a manual capture at the pinned base: the output always shows the feature and what changed
+- every criterion with tests cites one whose result is also recorded in a base run: the result
+  before the change beside the result after it
 - dashboard.html carries the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
@@ -31,7 +34,8 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vrecord import AUTOMATED_LEVELS, LOCK, OBSERVED_LEVELS, RANK, RECORD, RecordError, evaluate, load, locked  # noqa: E402
+from vrecord import (AUTOMATED_LEVELS, LOCK, OBSERVED_LEVELS, RANK, RECORD, RecordError,  # noqa: E402
+                     evaluate, load, locked)
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -103,6 +107,9 @@ def record_violations(record, evaluation, broken):
             continue
         if not set(AUTOMATED_LEVELS) & set(c.get("levels", [])):
             yield f"{cid} requires no automated level; every criterion needs unit or e2e evidence"
+        elif c.get("checks") and not any(evaluation[cid]["before"]):
+            yield (f"{cid} has no before result; run its tests in a base run, the old code with the new tests "
+                   "(reference/falsification.md), so the result before the change sits beside the one after it")
         if computed == "Failed" and declared != "Failed":
             yield f"{cid} declares {declared} but its evidence shows a failure"
         elif declared in RANK and RANK[declared] > RANK[computed]:
@@ -121,13 +128,19 @@ def record_violations(record, evaluation, broken):
 
     # The bundle always shows the feature, not only reports on it: some observation must review a
     # screenshot and some a video keyframe whose provenance holds (ok, or a mismatch it shows).
-    reviewed = {o["level"] for c in record["criteria"]
+    # Each again before the change, so a reader sees what changed, not only the result.
+    reviewed = {(o["level"], o.get("state", "after")) for c in record["criteria"]
                 for o, (status, _) in zip(c.get("observations", []), evaluation[c["id"]]["observations"])
                 if status in ("ok", "failed")}
     for level in OBSERVED_LEVELS:
-        if level not in reviewed:
+        if (level, "after") not in reviewed:
             yield (f"no reviewed {level} evidence; the output always includes a reviewed screenshot and a video "
                    "keyframe from a clean head run or a manual capture (reference/visual-evidence.md)")
+    for level in OBSERVED_LEVELS:
+        if (level, "before") not in reviewed:
+            yield (f"no reviewed before {level} evidence; the output always includes a screenshot and a video "
+                   "keyframe of the app before the change, from a base run or artifact_capture.py --state before "
+                   "at the pinned base (reference/visual-evidence.md)")
 
 
 def main(argv=None):

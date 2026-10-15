@@ -1,7 +1,8 @@
 # Screenshots and video — capturing and reviewing what a user sees
 
-**Read when:** PLAN, to record each criterion's `expected` text; OBSERVE, for
-every criterion with the `visual` or `video` level.
+**Read when:** PLAN, to record each criterion's `expected` text (after and
+before); RUN, for the before captures; OBSERVE, for every criterion with the
+`visual` or `video` level.
 
 ## Always included
 
@@ -11,6 +12,30 @@ reports `no reviewed visual evidence` / `no reviewed video evidence` otherwise.
 A browser tool's or the operating system's screen recording of the head build,
 registered with `artifact_capture.py --kind video`, is the fallback when no
 e2e run records one.
+
+## Before and after
+
+Every picture comes as a pair: the app after the change (at `meta.head`) and
+before it (at `meta.base`). A `visual` or `video` level is `ok` only when it
+cites a reviewed observation of each; without the before one it is `weak`
+(`no before visual at the pinned base to compare with`), and the gate reports
+`no reviewed before visual evidence` / `no reviewed before video evidence`.
+
+- Sources of a before picture, in order: media an e2e `base` run wrote
+  (`run_capture.py --label base --collect`, `reference/falsification.md`), then
+  a manual capture of the base build running from a worktree at `meta.base`,
+  registered with `artifact_capture.py <out> --state before --repo <scratch>/base
+  --kind screenshot|video <file>` (refused unless that checkout is a clean
+  `meta.base`). Take it in the same place and the same steps as the after
+  picture, so the two differ only by the change
+- Its `expected` is a separate text, `before:visual` / `before:video`, merged in
+  PLAN with the after text: what the old code shows there (`No total line under
+  the item list`). A before picture that already shows the feature does not
+  match, and the level fails
+- The observation cites it with `"state": "before"`; the dashboard shows each
+  level's before picture directly above its after picture
+- A head picture, an earlier session's picture or a mock is never a before
+  picture: the record ties each one to the base commit
 
 ## Sources, in order of preference
 
@@ -65,7 +90,8 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
    merged. Fragments add levels one at a time; a later fragment never has to
    repeat an earlier level's text
    ```json
-   {"criteria": [{"id": "AC-001", "expected": {"visual": "Cart total shows ¥1,200 under the item list"}}]}
+   {"criteria": [{"id": "AC-001", "expected": {"visual": "Cart total shows ¥1,200 under the item list",
+                                               "before:visual": "No total line under the item list"}}]}
    ```
 2. In OBSERVE, copy that text unchanged into the observation's `expected`,
    open the image with the image-reading tool and describe what is there in
@@ -79,6 +105,8 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
 
 ```json
 {"criteria": [{"id": "AC-001", "observations": [
+  {"artifact": "ART-012", "level": "visual", "state": "before", "expected": "No total line under the item list",
+   "observed": "Item list with one row and no total line", "matches": true, "reviewer": "agent"},
   {"artifact": "ART-006", "level": "visual", "expected": "Cart total shows ¥1,200 under the item list",
    "observed": "Cart total ¥1,200 under one item row; no error banner", "matches": true, "reviewer": "agent"}
 ]}]}

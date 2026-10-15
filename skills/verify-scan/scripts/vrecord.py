@@ -27,6 +27,8 @@ LOCK = ".verification.lock"
 AUTOMATED_LEVELS = ("unit", "e2e")    # cited as checks of a test run
 OBSERVED_LEVELS = ("visual", "video")  # cited as observations of an image
 LEVELS = AUTOMATED_LEVELS + OBSERVED_LEVELS
+# Every picture, video and result is shown twice: before the change (at meta.base) and after it (at meta.head).
+STATES = ("before", "after")
 VERDICTS = ("Verified", "Partial", "Unverified", "Failed", "NotApplicable")
 RANK = {"Unverified": 0, "Partial": 1, "Verified": 2}
 CRITERION_ID = re.compile(r"AC-[0-9]{3}")
@@ -996,6 +998,13 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run_root(run), run_root(other), projects)]
 
+    def before_results():
+        # The same test's result without the change: each usable base run that holds it once.
+        return [(r["id"], cases[0]["status"]) for r in runs.values()
+                if r.get("label") == "base" and r.get("level") == check["level"]
+                and r.get("commit") == meta.get("base") and r["id"] not in invalid
+                for cases in [same_test(r)] if len(cases) == 1]
+
     cited = case_identity(case, run_root(run))
 
     def any_project(other, c):
@@ -1016,6 +1025,9 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     # when every run held a single project.
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
         projects |= {case["suite"]}
+
+    if shown is not None:
+        shown["before"] = before_results()
 
     if check.get("proof"):
         # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
@@ -1077,14 +1089,29 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 
+def expectation_key(level, state="after"):
+    """The `expected` key an observation repeats: `visual` after the change, `before:visual` before it."""
+    return level if state == "after" else f"{state}:{level}"
+
+
+def observation_key(obs):
+    return expectation_key(obs["level"], obs.get("state", "after"))
+
+
 def _observation_status(obs, record, arts, broken, runs, invalid):
     art = arts.get(obs["artifact"])
     if art is None:
         return "missing", f"cites unknown artifact {obs['artifact']}"
     if art["id"] in broken:
         return "weak", broken[art["id"]]
-    if art.get("commit") != record["meta"]["head"]:
-        return "weak", f"{art['id']} was not captured at the pinned head"
+    before = obs.get("state") == "before"
+    if before and "base" not in record["meta"]:
+        return "weak", f"{art['id']} is cited as before, but no base is pinned"
+    # A before picture shows the old code (meta.base), an after picture the change (meta.head).
+    commit, label, place = ((record["meta"].get("base"), "base", "pinned base") if before
+                            else (record["meta"]["head"], "head", "pinned head"))
+    if art.get("commit") != commit:
+        return "weak", f"{art['id']} was not captured at the {place}"
     if obs["level"] == "visual" and art["kind"] != "screenshot":
         return "weak", f"{art['id']} is a {art['kind']}; visual evidence is a screenshot"
     if obs["level"] == "video":
@@ -1094,12 +1121,15 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         if source["id"] in broken:
             return "weak", broken[source["id"]]
     origin = source if obs["level"] == "video" else art
-    if origin.get("commit") != record["meta"]["head"]:
-        return "weak", f"{origin['id']} was not captured at the pinned head"
+    if origin.get("commit") != commit:
+        return "weak", f"{origin['id']} was not captured at the {place}"
     if origin.get("run"):
         run = runs.get(origin["run"])
-        if not run or run.get("label") != "head" or run.get("dirty") or run.get("commit") != record["meta"]["head"]:
-            return "weak", f"{origin['id']} is not from a clean head run"
+        # A base run carries the new tests copied from head, so it is dirty by design; its checkout
+        # is checked by run_capture.py and run_evidence_problems instead.
+        if (not run or run.get("label") != label or run.get("commit") != commit
+                or (run.get("dirty") and not before)):
+            return "weak", f"{origin['id']} is not from a clean {label} run"
         if run["id"] in invalid:
             return "weak", invalid[run["id"]]
     elif not origin.get("manual"):
@@ -1110,7 +1140,8 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
         # A downscaled overview may show a mismatch, never a match: the review cites the single
         # frames before, during and after.
         return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
-    return "ok", f"{art['id']} reviewed{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}"
+    return "ok", (f"{art['id']}{' (before)' if before else ''} reviewed"
+                  f"{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}")
 
 
 def failed_evidence(out, record):
@@ -1164,14 +1195,19 @@ def evaluate_all(out, record):
                 items = [st for ch, st in zip(c.get("checks", []), checks) if ch["level"] == level]
             else:
                 items = [st for o, st in zip(c.get("observations", []), observations) if o["level"] == level]
-            if not items:
+            states = ([o.get("state", "after") for o in c.get("observations", []) if o["level"] == level]
+                      if level in OBSERVED_LEVELS else [])
+            if not items or (states and "after" not in states):
                 levels[level] = ("missing", "no evidence cited")
             elif any(s == "failed" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] == "failed")
             elif any(s != "ok" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] != "ok")
+            elif states and "before" not in states:
+                # A picture of the change alone does not show what changed.
+                levels[level] = ("weak", f"no before {level} at the pinned base to compare with")
             else:
-                levels[level] = items[0]
+                levels[level] = next(i for i, state in zip(items, states or ["after"]) if state == "after")
         # A declared NotApplicable stands for missing evidence, never for evidence of a failure.
         if any(s == "failed" for s, _ in levels.values()):
             computed = "Failed"
@@ -1185,5 +1221,6 @@ def evaluate_all(out, record):
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
                            "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
+                           "before": [info.get("before", []) for info in shown],
                            "observations": observations}
     return result, broken, invalid

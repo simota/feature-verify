@@ -59,6 +59,10 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 成果物には必ず画像と動画を含める。レビュー済みのスクショ（`visual` の観察）と動画のキーフレーム（`video` の観察）が
 それぞれ一つもなければゲートで拒否する。読み手が報告だけでなく機能そのものを目で確かめられるようにするため。
 撮れない環境ではゲートが失敗し、その旨と撮影コマンドを報告する（モックや過去の画像で埋めない）。
+スクショ・動画・テスト結果は必ず before（`meta.base`）と after（`meta.head`）の対で揃える。
+`visual`/`video` レベルは `"state": "before"` の観察（base run の収集物か `artifact_capture.py --state before`）が
+なければ ok にならず（`before:visual` 等の期待文も PLAN で先に記録する）、テストを持つ基準は引用テストの base run の結果が
+なければゲートで拒否する。変更後だけでは何が変わったかを示せないため。limitations に書いても免除しない。
 
 ## 改ざん・取り違えへの対策
 

@@ -9,9 +9,10 @@ violation you do not understand.
 {
   "schema_version": 1,
   "meta": {"feature": "…", "repo": "/abs/path", "head": "<sha>", "base": "<sha>", "lang": "ja", "assessor": "…", "created": "…"},
-  "criteria": [{"id": "AC-001", "statement": "…", "source": "…", "levels": ["unit", "e2e", "visual"], "expected": {"visual": "…"},
+  "criteria": [{"id": "AC-001", "statement": "…", "source": "…", "levels": ["unit", "e2e", "visual"], "expected": {"visual": "…", "before:visual": "…"},
                 "checks": [{"run": "RUN-001", "test": "classname::name", "level": "unit", "proof": true}],
-                "observations": [{"artifact": "ART-006", "level": "visual", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"}],
+                "observations": [{"artifact": "ART-012", "level": "visual", "state": "before", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"},
+                                 {"artifact": "ART-006", "level": "visual", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"}],
                 "verdict": "Verified", "rationale": "…"}],
   "runs": [{"id": "RUN-001", "level": "unit", "label": "head", "command": ["…"], "cwd": "…", "cwd_in_repo": ".", "commit": "<sha>",
             "dirty": false, "overlay": ["…/playwright.verify.config.ts"], "exit_code": 0, "timed_out": false, "started": "…", "duration_s": 3.2,
@@ -72,7 +73,15 @@ run that cites them. Repeated and counterexample runs use the same integrity
 and completion checks as the directly cited run; counterexamples additionally
 match its level and case identity. Skipped or ambiguous results are not passes.
 
-Visual/video evidence from a run requires a valid clean head run; keyframes also
+An observation's `state` is `after` (the default: media at `meta.head`) or
+`before` (media at `meta.base`, from a usable base run or a manual capture
+there; it repeats `expected["before:<level>"]`). A visual/video level whose
+observations are all `ok` but include no `before` one is `weak`, and one with
+only `before` ones is `missing`. Each check's `before` results are the same
+case's statuses in usable base runs; the gate requires one for every criterion
+with checks.
+
+Visual/video evidence from a run requires a valid clean head run (a before one, a usable base run); keyframes also
 require an intact, pinned source video. Manual captures are explicitly marked
 `manual`, not inferred solely from their commit field.
 
@@ -154,6 +163,8 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | exit code disagrees with its JUnit | Pointing `--junit` at the file this command writes |
 | not rendered from the current verification.json | Running `render.py` after the last merge (JUDGE's `--no-render` skips this check) |
 | merge expected[…] in PLAN, before opening any image | Merging the criterion's `expected` in its own earlier fragment, then the observation repeating it verbatim |
+| no before X at the pinned base / no reviewed before X evidence | Capturing the same screen at `meta.base` (`artifact_capture.py --state before --repo <base worktree>`, or an e2e base run with `--collect`) and citing it with `"state": "before"` |
+| has no before result | A base run of the criterion's tests (`reference/falsification.md`) |
 | is Verified without a falsified check | Marking its key test `proof` after a base or mutant run, or naming it in `limitations` with why no test could be falsified |
 | is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
 | has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
