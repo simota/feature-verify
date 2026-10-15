@@ -15,16 +15,25 @@ that returns it. This phase runs the head tests where the feature is absent.
 2. Install dependencies there the way the repository documents (`npm ci`,
    `uv sync`, …): a worktree has none of the ignored ones, and a run that fails
    on a missing module fails for the wrong reason
-3. Copy only the new or changed test files from head into the worktree; for an
-   e2e run, also copy the overlay config and name it with `--overlay` and
-   `--config` as at head
+3. Copy only the new or changed test files from head into the worktree,
+   unchanged (`git -C <scratch>/base checkout <meta.head> -- <test files>`); for
+   an e2e run, also copy the overlay config and name it with `--overlay` and
+   `--config` as at head. `run_capture.py` refuses a base run with any other
+   change: a file that is not test code, a test that differs from head's (in
+   content or executable bit), a file head does not have, or anything that
+   changes which files git sees (an untracked `.gitignore`). Manifests and
+   runner configuration (`package.json`, `pyproject.toml`, `jest.config.js`,
+   `.gitignore`, …) stay base's own: head's could break the run by itself. Tests inside a submodule cannot be overlaid:
+   use a mutant run for them
 4. Run the same command with `--label base --cwd <scratch>/base`; a relative
    `--junit` path is resolved against `--cwd`
 5. The cited test case must **fail or error** there. A pass means the test does
    not depend on the feature; a missing case means it did not run.
-   `run_capture.py` exits 3 with `NO COUNTEREXAMPLE` when no case failed for
-   the right kind of reason (all passed, no readable results, the run was
-   killed): fix the cause and capture again
+   `run_capture.py` exits 3 with `NO COUNTEREXAMPLE` when no case failed. When
+   the run was killed or its results unreadable, fix that and capture again.
+   When every case passed, the test does not depend on the feature: try a
+   mutant run, or name the criterion in `limitations` with why — never change
+   the base checkout to make a test fail
 6. `git worktree remove --force <scratch>/base` when done, so the requester's
    repository keeps no worktree
 

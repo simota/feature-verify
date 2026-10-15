@@ -472,8 +472,23 @@ class EvidenceGate(unittest.TestCase):
         self.data["criteria"][0]["checks"][0]["run"] = self.data["runs"][0]["id"]
         log = next(a for a in self.data["artifacts"] if a["id"] == self.data["runs"][0]["log"])
         (self.out / log["path"]).unlink()
-        self.assertEqual(self.result()["checks"][0][0], "weak")
+        self.assertEqual(self.result()["checks"][0][0], "failed")    # a clean head run failed it
         self.assertIn("· falsified<", page())
+
+    def test_dashboard_heads_with_the_counted_verdict_and_shows_why_a_counterexample_failed(self):
+        self.criterion(self.add_run(), proof=True, verdict="Failed", rationale="wrong reason")
+        self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                     "<failure message='ZeroDivisionError in total'/></testcase></testsuite>")
+        mutant = self.add_run(label="mutant", failed=True, dirty=True)
+        (self.out / next(a for a in self.data["artifacts"] if a["id"] == mutant["mutation"])["path"]).unlink()
+        self.assertEqual(self.result()["computed"], "Verified")
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn('<h3>AC-001 <span class="chip Failed">Failed</span></h3>', page)
+        self.assertIn("ZeroDivisionError in total", page)
+        self.assertNotIn('">mutation.diff</a>', page)                 # its copy is gone: no link
+        self.assertIn("mutation.diff", page)
 
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
@@ -648,6 +663,87 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(level="e2e", failed=True, xml=xml(["chromium", "firefox"], ["chromium"]))
         self.assertEqual(self.result()["computed"], "Failed", self.result())
 
+    def test_a_failure_in_any_clean_head_run_is_never_hidden_by_the_citation(self):
+        skipped = "<testsuite><testcase classname='cart' name='total'><skipped/></testcase></testsuite>"
+        cited = self.add_run(xml=skipped)
+        self.criterion(cited)
+        self.add_run(failed=True)
+        self.assertEqual(self.result()["checks"][0][0], "failed")          # not "skipped is not a pass"
+        self.data["runs"][0]["dirty"] = True                               # a cited run that cannot count
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # Nor a selector that matches more than one case in the cited run.
+        both = ("<testsuite><testcase classname='cart' name='total'/>"
+                "<testcase classname='other' name='total'/></testsuite>")
+        ambiguous = self.add_run(xml=both)
+        self.criterion(ambiguous)["checks"][0]["test"] = "total"
+        # ...but a selector that names no single case cannot pin a failure on this test: it may be
+        # another test of that name. The failure is named, and a precise citation decides.
+        status, note = self.result()["checks"][0]
+        self.assertEqual(status, "missing")
+        self.assertIn("a case it matches failed in RUN-002", note)
+        self.data["criteria"][0]["checks"][0]["test"] = "other::total"
+        self.assertEqual(self.result()["checks"][0][0], "ok")
+        # A cited run without readable results hides nothing a precise selector names elsewhere.
+        unreadable = self.add_run(failed=True)
+        del unreadable["junit"]
+        self.criterion(unreadable)
+        self.assertEqual(self.result()["checks"][0], ("failed", "cart::total failed in RUN-002"))
+        # A cited run that cannot count holds the selector twice: the clean runs still decide.
+        twice = ("<testsuite><testcase classname='cart' name='total'/>"
+                 "<testcase classname='cart' name='total'/></testsuite>")
+        self.criterion(self.add_run(xml=twice, dirty=True))
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # A cited run that cannot count does not name the test by its own case either: the clean
+        # runs do, and here they name checkout::total, which failed.
+        for run in self.data["runs"]:
+            run["dirty"] = True
+        self.criterion(self.add_run(dirty=True))["checks"][0]["test"] = "total"
+        self.add_run(failed=True, xml="<testsuite><testcase classname='checkout' name='total'>"
+                                       "<failure/></testcase></testsuite>")
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # Shards whose unique match is another test each: no one test failed by that name.
+        self.criterion(unreadable)["checks"][0]["test"] = "total"
+        for run in self.data["runs"][:-1]:
+            run["dirty"] = True
+        self.add_run(xml="<testsuite><testcase classname='checkout' name='total'/></testsuite>")
+        self.add_run(failed=True)                                  # cart::total fails in this shard
+        self.assertNotEqual(self.result()["checks"][0][0], "failed")
+        # Nor when one clean run holds the selector twice and another fails the one it names alone.
+        for run in self.data["runs"][:-1]:
+            run["dirty"] = True
+        self.add_run(xml="<testsuite><testcase classname='cart' name='total'/>"
+                         "<testcase classname='other' name='total'/></testsuite>")
+        self.assertNotEqual(self.result()["checks"][0][0], "failed")
+
+    def test_a_project_named_only_as_a_suite_is_still_that_project(self):
+        # One e2e run held only chromium (its project written as the suite), another held both.
+        one = ("<testsuites><testsuite hostname='chromium'><testcase classname='cart.spec.ts' name='total'>"
+               "<failure/></testcase></testsuite></testsuites>")
+        both = ("<testsuites>" + "".join(f"<testsuite hostname='{p}'><testcase classname='cart.spec.ts' name='total'/>"
+                                          "</testsuite>" for p in ("chromium", "firefox")) + "</testsuites>")
+        cited = self.add_run(level="e2e", failed=True)                   # its results unreadable
+        del cited["junit"]
+        self.criterion(cited)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.add_run(level="e2e", xml=both)
+        self.add_run(level="e2e", failed=True, xml=one)
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+
+    def test_head_runs_from_different_directories_name_the_same_test(self):
+        def xml(failed):
+            return ("<testsuite><testcase classname='t' name='total' file='/r/pkg/test_cart.py'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        top = self.add_run(xml=xml(False))
+        self.data["runs"][0].update(cwd="/r", cwd_in_repo=".")
+        self.criterion(top)["checks"][0]["test"] = "t::total"
+        self.add_run(failed=True, xml=xml(True))
+        self.data["runs"][1].update(cwd="/r/pkg", cwd_in_repo="pkg")
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        self.assertEqual(vrecord.run_root({"cwd": "/r/pkg", "cwd_in_repo": "pkg"}), "/r")
+        self.assertEqual(vrecord.run_root({"cwd": "/r/pkg"}), "/r/pkg")                   # older records
+        self.assertEqual(vrecord.run_root({"cwd": "/elsewhere", "cwd_in_repo": "pkg"}), "/elsewhere")
+        self.assertEqual(vrecord.run_root({"cwd": "/x", "cwd_in_repo": "/x"}), "/x")         # hand-edited
+        self.assertEqual(vrecord.run_root({"cwd": "/r/a", "cwd_in_repo": "../a"}), "/r/a")
+
     def test_another_tests_projects_cannot_hide_a_failure(self):
         def xml(hosts, name="total", failed=False):
             return "<testsuites>" + "".join(
@@ -733,7 +829,29 @@ class EvidenceGate(unittest.TestCase):
                  ("", "cart", ["src/AUDIT.py"], False),                    # not an integration test
                  ("", "cart", ["src/AuditIT.py"], False),
                  ("", "cart", ["src/main/java/CartIT.java"], True),
-                 ("", "cart", ["src/main/java/APIIT.java"], True)]
+                 ("", "cart", ["src/main/java/APIIT.java"], True),
+                 # Python test modules: Django's tests.py, and the module of pytest's dotted classname.
+                 ("", "cart", ["shop/tests.py"], True),
+                 ("", "shop.checks.TestCart", ["shop/checks.py"], True),
+                 ("", "shop.test_cart", ["shop/test_cart.py"], True),
+                 ("", "shop.checks.TestCart", ["shop/cart.py"], False),
+                 # Snapshots, fixtures, scenarios and runner set-up are test code too.
+                 ("", "cart", ["src/__snapshots__/Cart.test.tsx.snap"], True),
+                 ("", "cart", ["src/__fixtures__/cart.json"], True),
+                 ("", "cart", ["features/cart.feature"], True),
+                 ("", "cart", ["features/step_definitions/cart_steps.rb"], True),
+                 ("", "cart", ["src/components/Cart.cy.tsx"], True),
+                 ("", "cart", ["karma.conf.js"], True),
+                 ("", "cart", ["jest.setup.js"], True),
+                 ("", "cart", ["src/setupTests.ts"], True),
+                 ("", "cart", ["app/src/androidTest/java/CartHelper.kt"], True),
+                 ("", "cart", ["src/features/cart/slice.ts"], False),     # Redux-style feature code
+                 ("", "cart", ["src/checkout/wizard_steps.ts"], False),
+                 ("", "cart", ["src/mytool/commands/test.py"], False),    # a CLI's `test` command
+                 ("", "cart", ["app/mocks/server.ts"], False),
+                 # Files that decide what git sees.
+                 ("", "cart", [".gitignore"], True),
+                 ("", "cart", ["src/.gitattributes"], True)]
         self.assertTrue(vrecord.mutates_test("", "cart", ["suite.py"], ["python3", "suite.py"]))
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/run.sh"], ["sh", "./tools/run.sh", "-q"]))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/cart.py"], ["python3", "suite.py"]))
@@ -758,10 +876,23 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(vrecord.runner_paths(["src/runner.py", "tools/runner.py"], ["python", "../runner.py"],
                                               "tools/sub"), ["tools/runner.py"])
         self.assertEqual(vrecord.runner_paths(["suite.py"], ["python", "../suite.py"], "."), [])
+        # Options that run from another directory make a climb's start unknown too.
+        for command in (["yarn", "--cwd", "packages/web", "node", "../../scripts/run-e2e.js"],
+                        ["npm", "--prefix=packages/web", "exec", "node", "../../scripts/run-e2e.js"],
+                        ["env", "-C", "packages/web", "node", "../../scripts/run-e2e.js"],
+                        ["env", "-Cpackages/web", "node", "../../scripts/run-e2e.js"],
+                        ["make", "-Cpackages/web", "SCRIPT=../../scripts/run-e2e.js"]):
+            self.assertEqual(vrecord.runner_paths(["scripts/run-e2e.js"], command, "."), ["scripts/run-e2e.js"], command)
         self.assertEqual(vrecord.runner_paths(["pkg/suite.py"], ["sh", "-c", "cd pkg/sub && python ../suite.py"], "."),
                          ["pkg/suite.py"])
         self.assertTrue(vrecord.mutates_test("", "cart", ["tools/runner.py"], ["python", "../runner.py"], "tools/sub"))
         self.assertFalse(vrecord.mutates_test("", "cart", ["src/runner.py"], ["python", "../runner.py"], "tools/sub"))
+        # Hunk content is not a header: a removed SQL comment `-- b/tests/x` names no file, and an
+        # escape-like `\1st` in it must not crash.
+        hunk = ('diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1 @@\n'
+                '--- "\\1st match"\n--- b/tests/x\n keep\n')
+        self.assertEqual(vrecord.diff_paths(hunk), {"q.sql"})
+        self.assertEqual(vrecord.unquote_git_path('"\\1st"'), "\x01st")
         renamed = "diff --git a/support.py b/tests/support.py\nsimilarity index 100%\nrename from support.py\nrename to tests/support.py\n"
         self.assertEqual(vrecord.diff_paths(renamed), {"support.py", "tests/support.py"})
         quoted = ('diff --git "a/src/caf\\303\\251.py" "b/src/caf\\303\\251.py"\n'
@@ -1736,6 +1867,202 @@ class CaptureAndMerge(unittest.TestCase):
                                     sys.executable, "suite.py", fixtures.PNG.hex())
         self.assertEqual(code, 1, text)
         self.assertIn("it changes suite.py, which the command runs", text)
+
+    def test_a_base_run_is_the_old_code_with_tests_copied_from_head(self):
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests/test_cart.py").write_text("# the new test\n")
+        (self.repo / "package.json").write_text('{"type": "module"}\n')
+        (self.repo / "out/tests").mkdir(parents=True)                   # out/ is ignored at base
+        (self.repo / "out/tests/test_hidden.py").write_text("# forced in\n")
+        fixtures.git(self.repo, "add", "tests", "package.json")
+        fixtures.git(self.repo, "add", "-f", "out/tests/test_hidden.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "feature test")
+        out = self.tmp / "base-rules"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        tree = self.tmp / "base"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~2")
+
+        def capture():
+            return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                  "--junit", "out/junit.xml", "--", sys.executable, "suite.py", fixtures.PNG.hex())
+        (tree / "suite.py").write_text(fixtures.SUITE + "# forced to fail\n")        # the runner, edited
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("suite.py is not test code", text)
+        fixtures.git(tree, "checkout", "--", "suite.py")
+        (tree / "tests").mkdir()
+        (tree / "tests/test_cart.py").write_text("# rewritten\n")                   # not head's version
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/test_cart.py differs from its version at the pinned head", text)
+        (tree / "tests/test_other.py").write_text("# made up\n")
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/test_other.py is not a file at the pinned head", text)
+        (tree / "tests/test_other.py").unlink()
+        # An untracked .gitignore beside the copies hides a conftest.py that fails every test.
+        (tree / "tests/.gitignore").write_text("*\n")
+        (tree / "tests/conftest.py").write_text("raise SystemExit(1)\n")
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/.gitignore changes which files git reports", text)
+        (tree / "tests/.gitignore").unlink()
+        (tree / "tests/conftest.py").unlink()
+        fixtures.git(tree, "reset", "-q")                                            # copied, not staged
+        (tree / ".DS_Store").write_bytes(b"\0")                                     # a workstation file
+        code, text = capture()
+        self.assertEqual(code, 0, text)
+        # A copy the base's own ignore rules hide is checked all the same.
+        (tree / "out/tests").mkdir(parents=True, exist_ok=True)
+        (tree / "out/tests/test_hidden.py").write_text("# altered\n")
+        meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
+        self.assertIn("out/tests/test_hidden.py differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        # A copy found before the run is never excused as the overlay, even as a link to it.
+        overlay = tree / "verify.config.json"
+        overlay.write_text("{}")
+        (tree / "out/tests/test_hidden.py").unlink()
+        (tree / "out/tests/test_hidden.py").symlink_to(overlay)
+        self.assertIn("out/tests/test_hidden.py is removed or not a regular file",
+                      run_capture.base_changes_problem(tree, meta, [overlay], required=["out/tests/test_hidden.py"])
+                      or "")
+        (tree / "out/tests/test_hidden.py").unlink()
+        overlay.unlink()
+        # A command that rewrites a copied test while it runs leaves a run that cannot count.
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                    "--junit", "out/junit.xml", "--", sys.executable, "-c",
+                                    "open('tests/test_cart.py', 'a').write('# rewritten\\n'); " + FAILING_SUITE)
+        self.assertEqual(code, 3, text)
+        self.assertIn("base checkout changed while the command ran", self.saved_run(out)["checkout_problem"])
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        fixtures.git(tree, "reset", "-q")
+        # ...and so does one that deletes the copy before it exits.
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
+                                    "--junit", "out/junit.xml", "--", sys.executable, "-c",
+                                    "import os; os.remove('tests/test_cart.py'); " + FAILING_SUITE)
+        self.assertEqual(code, 3, text)
+        self.assertIn("tests/test_cart.py is removed", self.saved_run(out)["checkout_problem"])
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "tests/test_cart.py")
+        fixtures.git(tree, "reset", "-q")
+        # Written as a checkout under core.autocrlf writes it, it is still head's...
+        meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
+        fixtures.git(tree, "config", "core.autocrlf", "true")
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\r\n")
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        # ...but a newline more (a golden file's expected bytes) is not, whatever the line endings.
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\r\n\r\n")
+        self.assertIn("differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        fixtures.git(tree, "config", "core.autocrlf", "false")
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\n\n")
+        self.assertIn("differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        (tree / "tests/test_cart.py").write_bytes(b"# the new test\n")
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        (tree / "tests/test_cart.py").chmod(0o755)                                 # head has it 100644
+        self.assertIn("executable bit", run_capture.base_changes_problem(tree, meta, []) or "")
+        (tree / "tests/test_cart.py").chmod(0o645)                 # git tracks the owner's bit only
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        # A manifest or runner configuration stays base's: head's may break the run by itself.
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "package.json")
+        fixtures.git(tree, "reset", "-q")
+        self.assertIn("package.json sets up how tests run", run_capture.base_changes_problem(tree, meta, []) or "")
+
+    def saved_run(self, out):
+        return json.loads((out / vrecord.RECORD).read_text())["runs"][-1]
+
+    def saved_head(self, out):
+        return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]
+
+    def test_symlinks_stat_settings_and_odd_names_cannot_hide_a_change(self):
+        overlay = self.repo / "verify.config.json"
+        overlay.write_text("{}")
+        self.assertIsNone(vrecord.dirty_reason(self.repo, [overlay]))
+        (self.repo / "cart_impl.py").symlink_to("verify.config.json")             # another file, same target
+        self.assertIn("cart_impl.py", vrecord.dirty_reason(self.repo, [overlay]) or "")
+        (self.repo / "cart_impl.py").unlink()
+        overlay.unlink()
+        # Same size, mtime restored: local stat settings must not vouch for the old content.
+        fixtures.git(self.repo, "config", "core.checkStat", "minimal")
+        fixtures.git(self.repo, "config", "core.trustctime", "false")
+        status = self.repo / "status.txt"
+        stat = status.stat()
+        status.write_text("fail\n")
+        os.utime(status, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertIn("status.txt", vrecord.dirty_reason(self.repo) or "")
+        # Restored by hand: under those settings git checkout itself may take the file as unchanged.
+        fixtures.git(self.repo, "config", "--unset", "core.checkStat")
+        fixtures.git(self.repo, "config", "--unset", "core.trustctime")
+        status.write_text("pass\n")
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        # A name that is not UTF-8 is recorded, not a crash after the tests ran.
+        odd = self.repo / os.fsdecode(b"not\xe9s.txt")
+        odd.write_text("x")
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 3, text)
+        run = self.saved()["runs"][-1]
+        self.assertTrue(run["dirty"])
+        self.assertIn(os.fsdecode(b"not\xe9s.txt"), run["dirty_reason"])
+
+    def test_a_tracked_config_cannot_be_named_as_the_overlay(self):
+        (self.repo / "verify.config.json").write_text("{}")
+        fixtures.git(self.repo, "add", "verify.config.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "a committed config")
+        (self.repo / "verify.config.json").write_text('{"forced": "failure"}')
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                    "--junit", "out/junit.xml", "--overlay", "verify.config.json", "--",
+                                    sys.executable, "suite.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is tracked", text)
+        (self.repo / "alias").symlink_to("real", target_is_directory=True)
+        (self.repo / "real").mkdir()
+        (self.repo / "real/verify.config.json").write_text("{}")
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                    "--junit", "out/junit.xml", "--overlay", "alias/verify.config.json", "--",
+                                    sys.executable, "suite.py", "--config", "alias/verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("without symlinks", text)
+        (self.repo / "alias").unlink()
+        (self.repo / "real/verify.config.json").unlink()
+        (self.repo / "real").rmdir()
+        # Committed at the pinned head and untracked in a base worktree: still head's file.
+        tree = self.tmp / "base-overlay"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        out = self.tmp / "overlay-at-head"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~1")
+        (tree / "verify.config.json").write_text('{"forced": "failure"}')
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--overlay", "verify.config.json",
+                                    "--", sys.executable, "suite.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is committed at the pinned head", text)
+        (tree / "sub").mkdir()
+        (tree / "sub/verify.config.json").write_text('{"forced": "failure"}')
+        fixtures.git(self.repo, "rm", "-q", "--cached", "verify.config.json")
+        (self.repo / "sub").mkdir()
+        (self.repo / "sub/verify.config.json").write_text("{}")
+        fixtures.git(self.repo, "add", "sub")
+        fixtures.git(self.repo, "commit", "-q", "-m", "config in a subdirectory")
+        sub_out = self.tmp / "overlay-in-sub"
+        fixtures.quiet(record.main, "init", str(sub_out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        code, text = fixtures.quiet(run_capture.main, str(sub_out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree / "sub"), "--junit", "out/junit.xml", "--overlay",
+                                    "verify.config.json", "--", sys.executable, "x.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is committed at the pinned head", text)
+
+    def test_evidence_the_saved_record_cites_survives_a_late_signal(self):
+        data = vrecord.load(self.out)
+        source = self.scratch / "late.log"
+        source.write_text("log")
+        with self.assertRaises(KeyboardInterrupt):
+            with vrecord.registering(self.out, data):
+                art = vrecord.register_artifact(self.out, data, source, "log")
+                vrecord.save(self.out, data)
+                raise KeyboardInterrupt                                              # after the replace
+        self.assertTrue((self.out / art["path"]).is_file())
+        self.assertEqual(vrecord.artifact_problems(self.out, vrecord.load(self.out)), {})
 
     def test_a_mutation_is_read_from_the_top_of_the_repository(self):
         # diff.relative would leave a mutation outside the run's directory out of its diff.

@@ -31,9 +31,9 @@ Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 | Status | Meaning |
 |---|---|
 | `ok` | Evidence present, fresh, intact, passing (and proven, when `proof`) |
-| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact, a timed-out run, an exit code that disagrees with its JUnit, an ambiguous test name, or another head run of that level whose results cannot be read (no or unreadable JUnit, timed out, tampered) |
+| `weak` | Evidence exists but does not count: dirty or wrong commit, skipped, a single e2e run, not falsified, a tampered or misattributed artifact, a timed-out run, an exit code that disagrees with its JUnit, a test name ambiguous in another head run, or another head run of that level whose results cannot be read (no or unreadable JUnit, timed out, tampered) |
 | `failed` | A cited test failed or errored at head, failed in another head run (flaky), or an observation does not match |
-| `missing` | Nothing cited, an unknown run or artifact, or the test is not in the run's results |
+| `missing` | Nothing cited, an unknown run or artifact, or the test is not in the cited run's results or matches more than one case there |
 
 A level takes `failed` if any item failed. Otherwise **all cited items** must be
 `ok`; a missing or weak item prevents that level from being `ok`. The computed
@@ -89,7 +89,9 @@ expectation rather than rewriting the evidence contract. A cited check or
 observation whose evidence shows a failure cannot be dropped or edited by a
 later fragment — declare `Failed` instead. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
-`failed`. A `mutant` run needs a change to tracked files, kept as its
+`failed` — whether or not the cited run itself counts. A `base` run is
+recorded only when its checkout differs from `meta.base` by test files copied
+unchanged from `meta.head` (and the named overlay). A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
 changes no test code — nothing under a test directory (`tests/`, `spec/`,

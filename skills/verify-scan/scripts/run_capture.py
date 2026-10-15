@@ -57,7 +57,7 @@ import fcntl
 import math
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import signal
 import stat
@@ -68,9 +68,10 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_commit, git_tree_digest, load, locked,
-    OPAQUE_SUBMODULE_CHANGE, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
-    tracked_diff, utc_now,
+    AUTOMATED_LEVELS, MEDIA_SUFFIXES, RUN_LABELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
+    git_tree_digest, load, locked,
+    OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
+    tracked_diff, utc_now, workstation_file,
 )
 from junit import parse_junit  # noqa: E402
 
@@ -233,6 +234,71 @@ def mutation_outside_feature(cwd, meta, mutation):
     return None
 
 
+def base_changes_problem(cwd, meta, overlay, required=(), found=None):
+    """Why a base checkout is more than the old code with the new tests overlaid, or None. Every
+    change must be a test file (or test infrastructure) whose content is exactly its version at
+    the pinned head: a runner rewritten to fail, or code edited by hand, shows nothing about the
+    feature."""
+    top = Path(git(cwd, "rev-parse", "--show-toplevel"))
+    # A submodule moved to another commit is listed; files inside one are left to dirty_reason below.
+    changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=untracked",
+                                    "HEAD", "--").split("\0") if name]
+    added = [name for name in git(cwd, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
+                                  "--full-name", "--", ":/").split("\0") if name and not workstation_file(name)]
+    # A file the change adds or modifies that the base's own rules ignore is still a copy to check.
+    tracked = set(git(cwd, "ls-files", "-z", "--full-name", "--", ":/").split("\0"))
+    hidden = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"], meta["head"],
+                                   "--").split("\0")
+              if name and name not in tracked and os.path.lexists(top / name)]
+    # The overlay is excused by its own name only (it is named without symlinks): never a copy
+    # found before the run (REQUIRED, which must still be there, unchanged), nor a link to it.
+    overlaid = {Path(os.path.abspath(path)) for path in overlay}
+    names = [name for name in dict.fromkeys([*changed, *added, *hidden])
+             if Path(os.path.abspath(top / name)) not in overlaid]
+    names = list(dict.fromkeys([*names, *required]))
+    if found is not None:
+        found.extend(names)                                 # FOUND gets them, for the check after
+    file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
+    head = {}
+    for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
+        info, _, name = entry.partition("\t")
+        if name in names:
+            head[name] = info.split()
+    for name in names:
+        path = top / name
+        if not is_test_path(name):
+            return f"{name} is not test code (a leftover from an earlier run is deleted first)"
+        if SETUP_NAME.match(PurePosixPath(name).name):
+            return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
+                    "named with --overlay)")
+        if name not in head or head[name][1] != "blob":
+            return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
+        if path.is_symlink() or not path.is_file():
+            return f"{name} is removed or not a regular file"
+        # The executable bit is part of the copy too (a helper a test runs), where git tracks it.
+        if file_mode and (head[name][0] == "100755") != bool(path.stat().st_mode & 0o100):
+            return f"{name} differs from its version at the pinned head in its executable bit"
+        # Byte for byte as head's blob or as a checkout of it writes it here (core.autocrlf, eol
+        # attributes, smudge filters): the test reads these bytes, and a clean filter that drops
+        # some could make other bytes hash alike.
+        if not checked_out_copy(top, meta["head"], name):
+            return f"{name} differs from its version at the pinned head"
+    # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
+    # inside a submodule) is judged as a head run's checkout is.
+    besides = dirty_reason(cwd, [*overlay, *(top / name for name in names)], tracked=False)
+    if besides:
+        return besides
+    return None
+
+
+def checked_out_copy(top, head, name):
+    """True when the work-tree file holds exactly head's blob, or exactly what checking it out here
+    writes (the repository's own conversion of line endings and smudge filters)."""
+    work = (top / name).read_bytes()
+    return work in (git_bytes(top, "cat-file", "blob", f"{head}:{name}"),
+                    git_bytes(top, "cat-file", "--filters", f"{head}:{name}"))
+
+
 def feature_files(cwd, base, head, prefix=""):
     """The files the change base..head modifies. A submodule it moves stands for the files changed
     between its two commits inside it, recursively (all of them when the change adds it, BASE
@@ -299,6 +365,20 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
     for path, given in zip(overlay, args.overlay):
+        # Spelled without symlinks, so the name checked against git is the file the command reads.
+        if Path(os.path.abspath(cwd / given)) != path:
+            raise RecordError(f"{given}: --overlay must name its file without symlinks")
+        # An overlay is a new, untracked config: excusing a tracked one would excuse its edits.
+        if path.exists() and git(cwd, "ls-files", "-z", "--", str(path)):
+            raise RecordError(f"{given} is tracked; --overlay names an untracked runner config, and a "
+                              "tracked one is used as committed")
+        # ...nor one the pinned head commits (untracked in a base worktree): that file is head's.
+        top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+        with contextlib.suppress(ValueError):
+            name = path.relative_to(top).as_posix()
+            if git(top, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
+                raise RecordError(f"{given} is committed at the pinned head; --overlay names a new, "
+                                  "untracked runner config")
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
         if not OVERLAY_NAME.fullmatch(path.name) or OVERLAY_TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
@@ -318,6 +398,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError("no base is pinned; run record.py init --base <the commit before the feature> in a new output directory")
     if args.label == "base" and commit != meta["base"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
+    copies = []
+    if args.label == "base":
+        changes = base_changes_problem(cwd, meta, overlay, found=copies)
+        if changes:
+            raise RecordError(f"a base run is the old code with the new tests copied from the pinned head, but "
+                              f"{changes}; copy the tests from head unchanged (git checkout {meta['head'][:12]} -- "
+                              "<test files>) and change nothing else")
     # A submodule's changes are spelled out file by file, so a test edited inside one is seen.
     mutation = tracked_diff(cwd) if args.label == "mutant" else ""
     if args.label == "mutant" and not mutation.strip():
@@ -381,6 +468,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             after_overlays = {str(path): sha256_file(path) for path in overlay}
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
                 checkout_problem = "checkout or overlay changed while the command ran"
+            # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
+            changes = base_changes_problem(cwd, meta, overlay, copies) if args.label == "base" else None
+            if changes and not checkout_problem:
+                checkout_problem = f"the base checkout changed while the command ran: {changes}"
         except (RecordError, OSError) as exc:
             checkout_problem = f"cannot verify checkout after execution: {exc}"
         captured_junit, results, junit_problem = None, None, None
@@ -478,6 +569,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     problem = run_problem(run, {}) if args.label != "head" else None
     if args.label != "head" and not problem and not run["junit"]["failures"] + run["junit"]["errors"]:
         problem = "every case passed"
+    if problem == "every case passed":
+        what = ("the tests pass without the feature, so they do not depend on it. Try a mutant run"
+                if args.label == "base" else "the mutation broke no test, so the tests do not catch it. Break "
+                "the code the criterion is about")
+        print(f"NO COUNTEREXAMPLE ({problem}): {what}, or name the criterion in limitations with why; never "
+              "change tests or their runner to make a test fail")
+        return 3
     if problem:
         print(f"NO COUNTEREXAMPLE ({problem}): this {args.label} run cannot show a test failing; fix the "
               "cause and capture it again")

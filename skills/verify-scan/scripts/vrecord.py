@@ -109,7 +109,9 @@ def atomic_write(path, content):
         raise RecordError(f"{path}: output must not be a symlink", code=2)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".verification.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        # A path or argument that is not UTF-8 holds lone surrogates (surrogateescape); written as
+        # JSON's \uDCxx escapes they read back as the same string instead of failing the write.
+        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as fh:
             fh.write(content)
             fh.flush()
             # mkstemp creates 0600; the report is read like any other file the user writes.
@@ -173,7 +175,10 @@ GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"c
                  # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
                  "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
                  # ...and stay relative to the top of the repository whatever directory git runs in.
-                 "-c", "diff.relative=false")
+                 "-c", "diff.relative=false",
+                 # Stat data cannot vouch for a file that was rewritten in place (same size, mtime
+                 # restored), and an untracked cache cannot answer for the directories it skips.
+                 "-c", "core.trustctime=true", "-c", "core.checkStat=default", "-c", "core.untrackedCache=false")
 
 
 def git(repo, *args, stdin=None, ok_codes=(0,)):
@@ -188,6 +193,19 @@ def git(repo, *args, stdin=None, ok_codes=(0,)):
     if result.returncode not in ok_codes:
         raise RecordError(f"git {' '.join(args)} failed in {repo}: {result.stderr.strip()}", code=2)
     return result.stdout if "-z" in args else result.stdout.rstrip("\n")
+
+
+def git_bytes(repo, *args):
+    """git's exact output, for content compared byte for byte (git() decodes and trims it)."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True, env=env)
+    except OSError as exc:
+        raise RecordError(f"cannot run git: {exc}", code=2) from exc
+    if result.returncode:
+        raise RecordError(f"git {' '.join(args)} failed in {repo}: {result.stderr.decode(errors='replace').strip()}",
+                          code=2)
+    return result.stdout
 
 
 def git_commit(repo, ref="HEAD"):
@@ -255,11 +273,17 @@ def dirty_reason(repo, allow=(), tracked=True):
         reason = hidden_entry_change(repo, top, present)
         if reason:
             return f"{reason}; it is marked assume-unchanged or skip-worktree"
-    allowed = {Path(p).resolve() for p in allow}
+    # Compared as spelled, the last component unresolved: a symlink to an allowed file is another
+    # file, which could stand in for a test or source module.
+    def spelled(path):
+        path = Path(path)
+        return path.parent.resolve() / path.name
+
+    allowed = {spelled(p) for p in allow}
     untracked = git(repo, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore",
                     "--full-name", "--", ":/")
     for name in untracked.split("\0"):
-        if name and (top / name).resolve() not in allowed and not workstation_file(name):
+        if name and spelled(top / name) not in allowed and not workstation_file(name):
             return f"untracked file {name}"
     # An uncommitted .gitignore (e.g. `*`) hides itself and the uncommitted tests beside it, and an
     # uncommitted .gitattributes can install a clean filter; both count, ignored or not, except in
@@ -541,7 +565,14 @@ def registering(out, record):
     try:
         yield
     except BaseException:
+        # A signal may land after the record was replaced: evidence it already cites stays.
+        saved = set()
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            saved = {(art["id"], art["path"]) for art in
+                     json.loads((Path(out) / RECORD).read_text(encoding="utf-8"))["artifacts"]}
         for art in record["artifacts"][before:]:
+            if (art["id"], art["path"]) in saved:
+                continue
             with contextlib.suppress(OSError, RecordError):
                 safe_artifact_path(out, art["path"]).unlink()
         del record["artifacts"][before:]
@@ -655,6 +686,20 @@ def case_identity(case, root=None, projects=frozenset()):
     return project, case.get("classname", ""), case["name"], file
 
 
+def run_root(run):
+    """The directory a run's absolute test paths are made relative to: the top of its repository
+    when the run recorded where in it it ran (cwd_in_repo), so head runs from different
+    directories still name the same test alike; else its cwd (records from before that field)."""
+    cwd, inside = run.get("cwd"), run.get("cwd_in_repo")
+    if not cwd or not inside or inside == "." or inside.startswith("/") or ".." in PurePosixPath(inside).parts:
+        return cwd
+    depth = len(PurePosixPath(inside).parts)
+    path = PurePosixPath(cwd)
+    if PurePosixPath(*path.parts[-depth:]) != PurePosixPath(inside):
+        return cwd
+    return str(path.parents[depth - 1])
+
+
 def same_case(left, right, left_root=None, right_root=None, projects=frozenset()):
     return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
 
@@ -703,9 +748,10 @@ def unquote_git_path(text):
         char = body[index]
         if char == "\\" and index + 1 < len(body):
             escape = body[index + 1]
-            if escape in "01234567":
-                out.append(int(body[index + 1:index + 4], 8) & 0xFF)
-                index += 4
+            digits = re.match(r"[0-7]{1,3}", body[index + 1:])
+            if digits:
+                out.append(int(digits.group(), 8) & 0xFF)
+                index += 1 + len(digits.group())
                 continue
             out.append(GIT_ESCAPES.get(escape, ord(escape)))
             index += 2
@@ -736,6 +782,9 @@ def diff_paths(diff):
             # A submodule's commit line names no file of its own; its files are diffed on their own.
             continue
         for line in block.splitlines():
+            # Past the header, lines are content: a removed `-- b/x` line is not a file.
+            if line.startswith(("@@", "GIT binary patch", "Binary files ")):
+                break
             if line.startswith(("--- ", "+++ ")):
                 side = diff_side(line[4:])
                 if side:
@@ -763,18 +812,35 @@ OPAQUE_SUBMODULE_CHANGE = "\0submodule commit"
 # helper, a runner's configuration, or a manifest that defines the test command (`npm test`).
 # A mutation is meant to break the feature, never these. This is a guard, not a proof: the
 # mutation diff stays linked from the report for a reader to judge.
-TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "e2e", "testing", "fixtures",
-             "testdata", "cypress", "playwright"}
-TEST_NAME = re.compile(r"^(?:test_.*|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e)\.[^.]+"
+TEST_DIRS = {"test", "tests", "spec", "specs", "__tests__", "__mocks__", "__snapshots__", "__fixtures__",
+             "e2e", "testing", "fixtures", "testdata", "cypress", "playwright", "step_definitions",
+             # Gradle source sets for tests and their helpers (compared lower-cased).
+             "androidtest", "testfixtures", "integrationtest"}
+TEST_NAME = re.compile(r"^(?:test_.*|tests\.py|.*_(?:test|tests|spec)\.[^.]+|.*\.(?:test|spec|e2e|cy)\.[^.]+"
+                       # Snapshots a test compares with, and Cucumber scenarios.
+                       r"|.*\.snap|.*\.feature"
                        # CartTest.py, CartSpec.scala; CartIT.java and APIIT.java are JVM integration
                        # tests (AUDIT.py is not).
                        r"|.*(?:Test|Tests|Spec)\.[^.]+|.*IT\.(?:java|kt|kts|scala|groovy)"
                        r"|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg"
-                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.config\..*|\.mocharc.*"
+                       r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.(?:config|conf|setup)\..*|\.mocharc.*"
+                       r"|cypress\.json|\.rspec|setup[Tt]ests\.[^.]+"
+                       # Which files git sees: changing them can hide an untracked file that breaks a test.
+                       r"|\.git(?:ignore|attributes|modules)"
                        r"|package\.json|deno\.jsonc?|bunfig\.toml|pyproject\.toml|setup\.py|noxfile\.py"
                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
                        r"|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|build\.sbt|.*\.csproj|mix\.exs"
                        r"|composer\.json|phpunit\.xml(?:\.dist)?)$")
+
+
+# What a test runs under rather than test code: manifests, runner configuration and the files that
+# decide what git sees. A mutant may not change them (TEST_NAME); a base run keeps base's own.
+SETUP_NAME = re.compile(r"^(?:pytest\.ini|tox\.ini|setup\.cfg|setup\.py|noxfile\.py|pyproject\.toml"
+                        r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.(?:config|conf)\..*|\.mocharc.*"
+                        r"|cypress\.json|\.rspec|package\.json|deno\.jsonc?|bunfig\.toml"
+                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
+                        r"|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|build\.sbt|.*\.csproj|mix\.exs"
+                        r"|composer\.json|phpunit\.xml(?:\.dist)?|\.git(?:ignore|attributes|modules))$")
 
 
 def is_test_path(path):
@@ -797,6 +863,10 @@ def command_words(command):
             yield from (word.strip("'\"") for word in arg.split())
 
 
+# Options that run a command from another directory (make -C, yarn --cwd, npm --prefix, env -C).
+DIRECTORY_FLAGS = {"-C", "--cwd", "--prefix", "--dir", "--directory", "--chdir", "--cd", "--working-directory"}
+
+
 def runner_paths(paths, command, cwd_in_repo=None):
     """The PATHS a run's COMMAND names itself (`python suite.py`, --config=suite.py,
     RUNNER=tools/suite.py, sh -c 'python suite.py'). Which other files it reads (an inherited
@@ -807,7 +877,9 @@ def runner_paths(paths, command, cwd_in_repo=None):
     values = [part for word in words for part in (word, word.partition("=")[2])]
     # A shell that changes directory first (sh -c 'cd pkg/sub && python ../suite.py') climbs from
     # somewhere the record does not know.
-    moves = any(word in ("cd", "pushd") for word in words)
+    # (-C may carry its value attached: make -Cpkg, env -Cpkg.)
+    moves = any(word in ("cd", "pushd") or word.split("=")[0] in DIRECTORY_FLAGS or word.startswith("-C")
+                for word in words)
     named, exact = set(), set()
     for value in values:
         if not value or value.startswith("-"):
@@ -841,9 +913,34 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     # Playwright uses the test's file as classname (cart.spec.ts); a dotted classname names its class
     # (com.acme.cart.CartTest -> com/acme/cart/CartTest); a bare one (`cart`) names no file reliably.
     as_file = classname if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname) else ""
-    dotted = "/".join(classname.replace("::", ".").split(".")) if "." in classname and not as_file else ""
-    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name] + [dotted]
+    # A dotted classname names a class's file (com/acme/cart/CartTest), a module (pytest's
+    # shop.test_cart), or a module and its pytest class (shop.checks.TestCart, in shop/checks.py).
+    parts = classname.replace("::", ".").split(".") if "." in classname and not as_file else []
+    dotted = ["/".join(parts)] if parts else []
+    if len(parts) > 1 and parts[-1].startswith("Test"):
+        dotted.append("/".join(parts[:-1]))
+    names = [str(PurePosixPath(name).with_suffix("")) for name in (file, as_file) if name] + dotted
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
+
+
+def failure_named_by_selector(test, clean):
+    """The clean head runs in which TEST, read as a selector, names one failing case: only when it
+    names one case in each run that holds it, the same test in all of them (sharded runs may each
+    hold another case of that name)."""
+    named = {r["id"]: find_case(r, test) for r in clean}
+    # A suite the selector names (chromium::...) is that case's project, as for a cited case: a
+    # single-project run writes it only as the suite.
+    projects = frozenset(c["suite"] for c in named.values() if c and c.get("suite") and test.startswith(c["suite"] + "::"))
+    identities = {case_identity(c, run_root(r), projects) for r in clean for c in [named[r["id"]]] if c}
+    if len(identities) != 1 or any(sum(case_matches(test, c) for c in r["junit"]["cases"]) > 1 for r in clean):
+        return []
+    return [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
+
+
+def clean_head_runs(runs, level, meta):
+    """Every run of LEVEL at the pinned head with an unchanged checkout: each one counts."""
+    return [r for r in runs.values() if r.get("label") == "head" and r.get("level") == level
+            and r.get("commit") == meta["head"] and not r.get("dirty")]
 
 
 def _check_status(check, record, runs, invalid, mutated=None, shown=None):
@@ -864,6 +961,26 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     else:
         problem = None
     case = find_case(run, check["test"])
+    clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
+    # Without the cited case, or with a cited run that cannot count (which then says nothing about
+    # the selector either), the clean head runs alone name the test: a selector that picks one case
+    # out across them names it, and that case's failure counts. (With a case, after the
+    # counterexample below is known.)
+    if case is None:
+        counted = failure_named_by_selector(check["test"], clean)
+        ambiguous_here = not problem and sum(case_matches(check["test"], c)
+                                             for c in (run.get("junit") or {}).get("cases", [])) > 1
+        if counted and not ambiguous_here:
+            return "failed", f"{check['test']} failed in {', '.join(counted)}"
+    if case is None:
+        # One that matches several cases in the cited run may mean another test of that name: such
+        # a failure is named, never counted, and a precise citation decides.
+        failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
+                                                 for c in r["junit"]["cases"])]
+        if failing:
+            seen = f"; a case it matches failed in {', '.join(failing)}"
+            status, note = problem or ("missing", f"{check['test']} does not name one case in {run['id']}")
+            return status, note + seen + "; cite the test as classname::name"
     if case is None and problem:
         return problem
     if case is None:
@@ -877,21 +994,21 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
         return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run.get("cwd"), other.get("cwd"), projects)]
+                if same_case(case, c, run_root(run), run_root(other), projects)]
 
-    cited = case_identity(case, run.get("cwd"))
+    cited = case_identity(case, run_root(run))
 
     def any_project(other, c):
         # The cited test in any project but one a run names explicitly as different.
-        return case_identity(c, other.get("cwd"))[1:] == cited[1:]
+        return case_identity(c, run_root(other))[1:] == cited[1:]
 
     def may_be_this_test(other):
         # A failure is never hidden by a guess about projects: only a known project (a run's
         # repeated case, a suite a citation or a counting run names) tells a case apart from the
         # cited one, read the same way for both.
-        own = case_identity(case, run.get("cwd"), projects)[0]
+        own = case_identity(case, run_root(run), projects)[0]
         return [c for c in other["junit"]["cases"] if any_project(other, c)
-                and (not own or case_identity(c, other.get("cwd"), projects)[0] in ("", own))]
+                and (not own or case_identity(c, run_root(other), projects)[0] in ("", own))]
 
     projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
                 else frozenset())
@@ -910,7 +1027,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
                    if len(cases) == 1 and cases[0]["status"] in FAILING]
         tampered = [r["id"] for r, _ in failing
-                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run.get("cwd"))[3],
+                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run_root(run))[3],
                                                                    case.get("classname", ""),
                                                                    (mutated or {}).get(r["id"], ()),
                                                                    r.get("command", ()), r.get("cwd_in_repo"))]
@@ -920,21 +1037,26 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
             shown["falsified"] = bool(red)
 
     if problem:
-        return problem
-    if case["status"] in HEAD_FAILING:
+        counted = failure_named_by_selector(check["test"], clean)
+        if counted:
+            return "failed", f"{check['test']} failed in {', '.join(counted)}"
+    if not problem and case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
-    if case["status"] != "passed":
-        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
-
-    head_runs = [r for r in runs.values() if r.get("label") == "head" and r.get("level") == check["level"]
-                 and r.get("commit") == meta["head"] and not r.get("dirty")]
-    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
-    ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
-    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
+    head_runs = clean_head_runs(runs, check["level"], meta)
+    # A failure in any clean head run counts first: neither a cited run that cannot count nor a
+    # skipped citation hides it.
     flaky = [r["id"] for r in head_runs if r["id"] not in invalid
              and any(c["status"] in HEAD_FAILING for c in may_be_this_test(r))]
     if flaky:
         return "failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}"
+    if problem:
+        return problem
+    if case["status"] != "passed":
+        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
+
+    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
+    ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
+    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
     if ambiguous:
         return "weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity"
     skipped = [rid for rid, status in statuses if status != "passed"]

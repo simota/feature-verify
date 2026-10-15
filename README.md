@@ -74,7 +74,10 @@ files can fabricate a self-consistent bundle. Use a trusted local or disposable
 environment. The recorder does not prove that an app served the pinned build,
 that a failure had the right cause, or that a human/agent actually reviewed an
 image. Those remain explicit review obligations. It also cannot detect changes
-that a test makes and restores between the before/after checkout checks.
+that a test makes and restores between the before/after checkout checks, nor
+files hidden inside a directory marked as a tool's cache (`CACHEDIR.TAG`,
+`pyvenv.cfg`, `node_modules`) or ignored by the repository: a workspace prepared
+that way is outside what the record can prove.
 Detached processes or external services require separate lifecycle management.
 
 ## Development

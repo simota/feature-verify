@@ -215,7 +215,9 @@ def citations(record):
 
 
 def criterion_section(c, result, arts, broken, t, run_ids=()):
-    parts = [f'<section class="card" id="{esc(c["id"])}"><h3>{esc(c["id"])} {chip(result["computed"])}</h3>',
+    # The headline is the verdict the report counts (a more cautious declaration wins); the alert
+    # below says when the evidence alone would give another.
+    parts = [f'<section class="card" id="{esc(c["id"])}"><h3>{esc(c["id"])} {chip(result["effective"])}</h3>',
              f'<p>{esc(c.get("statement", ""))}</p>']
     if c.get("source"):
         parts.append(f'<p class="note">{esc(c["source"])}</p>')
@@ -356,11 +358,14 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
                                          skipped=j["skipped"])) if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{href(log)}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
-        overlays = "".join(f'<br><span class="note">{esc(t["overlay"])} {link(arts.get(run.get("overlay_artifact")), Path(o).name)} '
+        def usable(art_id):
+            # A missing or altered copy is not linked: its index row says what is wrong with it.
+            return arts.get(art_id) if art_id not in broken else None
+        overlays = "".join(f'<br><span class="note">{esc(t["overlay"])} {link(usable(run.get("overlay_artifact")), Path(o).name)} '
                            f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
                            for o in run.get("overlay", []))
         if run.get("mutation"):
-            overlays += f'<br><span class="note">{link(arts.get(run["mutation"]), "mutation.diff")}</span>'
+            overlays += f'<br><span class="note">{link(usable(run["mutation"]), "mutation.diff")}</span>'
         if run.get("dirty_reason"):
             overlays += f'<br><span class="note">{esc(run["dirty_reason"])}</span>'
         # A base or mutant run is a counterexample: changed on purpose, so "dirty" is expected there.
@@ -392,8 +397,11 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
                 if case.get("project"):
                     name = f'{case["project"]}::{name}'
                 links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids))
+                # The failure message lets a reader judge a counterexample's reason (falsification.md).
+                message = (f'<br><span class="note">{esc(case["message"])}</span>'
+                           if case.get("message") and case["status"] != "passed" else "")
                 parts.append(f'<tr class="{"cited" if ids else ""}"><td>{chip(case["status"])}</td>'
-                             f'<td><code>{esc(name)}</code></td><td>{links}</td></tr>')
+                             f'<td><code>{esc(name)}</code>{message}</td><td>{links}</td></tr>')
             parts.append("</tbody></table></div>")
         media_ids = [a for a in run.get("artifacts", []) if a in arts and a not in broken
                      and arts[a]["kind"] == "screenshot"]

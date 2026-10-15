@@ -27,5 +27,17 @@ class EvalCases(unittest.TestCase):
                 self.assertIn(phrase.strip(), doc, f"{case['id']} guards {phrase!r}, not found in {path}")
 
 
+class Documentation(unittest.TestCase):
+    def test_every_marker_a_capture_prints_is_explained(self):
+        # An agent acts on what run_capture.py prints; each marker must say somewhere what to do.
+        source = (SKILL / "scripts" / "run_capture.py").read_text(encoding="utf-8")
+        docs = "\n".join(path.read_text(encoding="utf-8")
+                         for path in [SKILL / "SKILL.md", *sorted((SKILL / "reference").glob("*.md"))])
+        markers = set(re.findall(r'"\s*([A-Z][A-Z ]{3,}[A-Z]) \(', source))
+        self.assertTrue({"DIRTY", "UNUSABLE", "NO COUNTEREXAMPLE"} <= markers, markers)
+        for marker in markers:
+            self.assertIn(f"`{marker}`", docs, f"run_capture.py prints {marker}, which no instruction explains")
+
+
 if __name__ == "__main__":
     unittest.main()
