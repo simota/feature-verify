@@ -34,10 +34,11 @@ cites a reviewed observation of each; without the before one it is `weak`
   match, and the level fails
 - The observation cites it with `"state": "before"`; the dashboard shows each
   level's before pictures beside its after pictures, and a before-and-after
-  overview of every criterion after the criteria table. Under each pair of
-  PNGs the overview folds a diff computed from the two files: the share of
-  changed pixels, the box around them, and the after picture faded with the
-  change marked (pictures of different sizes, JPEG or WebP get a note instead)
+  overview of every criterion after the criteria table. Each image pair there
+  switches between 2-up (side by side), swipe, onion skin and, for PNGs that
+  differ, a difference view computed from the two files: the share of changed
+  pixels, the box around them, and the after picture faded with the change
+  marked (pictures of different sizes, JPEG or WebP get a note instead)
 - When every after picture cited at a level has the same pixels as a before
   one, the level stays `weak` (`the before and after visual pictures are the
   same`), whatever the observations say: a pair that differs nowhere does not

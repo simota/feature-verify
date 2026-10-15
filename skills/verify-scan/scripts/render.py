@@ -14,7 +14,9 @@ alone):
 - a verdict bar and counts, then a criteria × levels matrix with the reason
   each level is not `ok`
 - a before-and-after overview: one pair per criterion and level, the before
-  picture beside the after one, each with whether it matches what was expected
+  picture beside the after one, each with whether it matches what was expected;
+  an image pair switches between 2-up, swipe, onion skin and its pixel
+  difference (radio buttons, so without script too)
 - per criterion: every cited check with its status and reason, and every
   observation as a card in its level's before or after column — the image
   above its expected and observed text, whether it matches, who reviewed it,
@@ -32,11 +34,16 @@ alone):
 - every run with its log, why it does not count, and its JUnit cases, with the
   cited tests marked by criterion
 
+The page is laid out as an app: a header with the conclusion's tone, a sidebar
+listing every section with its count and every criterion by verdict (it follows
+the scroll), and cards for each section.
+
 The page reads completely without script. One fixed inline script, allowed by
 its SHA-256 in the Content-Security-Policy and no other, adds filtering by
 verdict and text, sortable tables, evidence filters, a theme switch, expand
-and collapse, and keyboard navigation in the image viewer (a CSS-only viewer
-without it). Record text is only ever escaped into the page, never handed to
+and collapse, the swipe and onion-skin sliders, the sidebar's position, and
+keyboard navigation in the image viewer (a CSS-only viewer without it).
+Record text is only ever escaped into the page, never handed to
 the script as code. The policy allows media only from the output directory,
 which opens offline as a unit. The page carries
 <meta name="verify-scan-source" content="sha256:..."> with the digest of the
@@ -107,7 +114,10 @@ TEXT = {
            "diff": "差分", "diff_changed": "画素の {share} が変化 · 範囲 x={x} y={y} {w}×{h}",
            "diff_same": "変更前後の画素が同一で、変化が写っていません", "diff_resized": "サイズが違うため画素を比較していません（{before} → {after}）",
            "diff_unsupported": "差分を計算できません: {reason}", "diff_large": "画像が大きいため差分画像は省略しています",
-           "diff_alt": "変更後の画像の上で変化した画素を強調した差分"},
+           "diff_alt": "変更後の画像の上で変化した画素を強調した差分", "overview": "概要", "details": "基準ごとの詳細",
+           "sections": "セクション", "mode_2up": "2-up", "mode_swipe": "スワイプ", "mode_onion": "オニオンスキン",
+           "modes": "比較の表示方法", "swipe_pos": "スワイプ位置", "onion_op": "変更後の不透明度",
+           "diff_legend": "変化した画素と、それを囲む範囲"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -147,190 +157,245 @@ TEXT = {
            "after_result": "After (head)", "compare": "Before and after", "no_capture": "none cited", "perf": "Performance",
            "metric": "Metric", "median": "median", "change": "Change", "budget": "Budget", "limit": "limit",
            "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown", "full": "full text",
-           "diff": "Diff", "diff_changed": "{share} of pixels changed · box x={x} y={y} {w}×{h}",
+           "diff": "Difference", "diff_changed": "{share} of pixels changed · box x={x} y={y} {w}×{h}",
            "diff_same": "Before and after have the same pixels: no change is shown",
            "diff_resized": "Sizes differ, so pixels are not compared ({before} → {after})",
            "diff_unsupported": "No diff: {reason}", "diff_large": "The picture is too large to embed its diff",
-           "diff_alt": "Diff: the changed pixels highlighted on the after picture"},
+           "diff_alt": "Diff: the changed pixels highlighted on the after picture", "overview": "Overview",
+           "details": "Criterion details", "sections": "Sections", "mode_2up": "2-up", "mode_swipe": "Swipe",
+           "mode_onion": "Onion skin", "modes": "How to compare", "swipe_pos": "Swipe position",
+           "onion_op": "Opacity of the after picture", "diff_legend": "Changed pixels and the box around them"},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
 SEVERITY = {"Failed": 0, "Unverified": 1, "Partial": 2, "Verified": 3, "NotApplicable": 4}
 ICON = {"good": "✓", "warn": "!", "bad": "✕"}
 
+DARK = ("color-scheme:dark;--bg:#0d1117;--surface:#151b23;--surface-2:#10151c;--surface-3:#212830;--fg:#f0f6fc;"
+        "--muted:#9198a1;--line:#2f363f;--line-strong:#4b535d;--accent:#4493f8;--accent-soft:#16253a;--mark:#3a3216;"
+        "--ok:#3fb950;--weak:#d29922;--failed:#f85149;--missing:#9198a1;--na:#ab7df8;--cite:#4493f8;"
+        "--shadow:0 0 0 1px rgba(0,0,0,.2)")
 CSS = """
-:root{color-scheme:light;--bg:#f6f4ef;--surface:#fffdf9;--surface-2:#eeeae1;--fg:#1b1a17;--muted:#5c584f;
---line:#d9d4c8;--line-strong:#b9b2a3;--accent:#2a4fa8;--mark:#f6ecc8;--ok:#16703f;--weak:#8f5200;
---failed:#b3202a;--missing:#5c584f;--na:#465a96;--cite:#2a4fa8;
---serif:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",Georgia,serif;
---mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#151412;--surface:#1c1b18;
---surface-2:#24221e;--fg:#ece8df;--muted:#a39d90;--line:#35322c;--line-strong:#4d483f;--accent:#93aef0;--mark:#3a3216;
---ok:#5cc28f;--weak:#e3aa52;--failed:#f0857d;--missing:#a39d90;--na:#a6b4e0;--cite:#93aef0}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#151412;--surface:#1c1b18;--surface-2:#24221e;--fg:#ece8df;
---muted:#a39d90;--line:#35322c;--line-strong:#4d483f;--accent:#93aef0;--mark:#3a3216;--ok:#5cc28f;--weak:#e3aa52;
---failed:#f0857d;--missing:#a39d90;--na:#a6b4e0;--cite:#93aef0}
-*{box-sizing:border-box}html{scroll-padding-top:64px}body{margin:0;background:var(--bg);color:var(--fg);
-font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
-main{padding:0 clamp(16px,2.5vw,40px) 72px;counter-reset:sec}
+:root{color-scheme:light;--bg:#f5f7f9;--surface:#fff;--surface-2:#f6f8fa;--surface-3:#eaeef2;--fg:#1f2328;--muted:#59636e;
+--line:#d8dee4;--line-strong:#afb8c1;--accent:#0969da;--accent-soft:#ddf4ff;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;
+--failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;--shadow:0 1px 2px rgba(31,35,40,.06),0 1px 1px rgba(31,35,40,.03);
+--radius:10px;--top:56px;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){""" + DARK + """}}
+:root[data-theme="dark"]{""" + DARK + """}
+*{box-sizing:border-box}html{scroll-padding-top:calc(var(--top) + 16px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 h1,h2,h3,h4{line-height:1.35}
-h2{font:600 1.25rem/1.35 var(--serif);margin:56px 0 16px;padding-top:12px;border-top:2px solid var(--fg);
-display:flex;align-items:baseline;gap:12px}
-h2.num:before{counter-increment:sec;content:counter(sec,decimal-leading-zero);font:500 .8rem var(--mono);color:var(--muted);
-letter-spacing:.04em}
-h3{margin:0;font:600 1rem var(--mono)}h4{margin:20px 0 8px;font-size:.8rem;font-weight:600;color:var(--muted);
-letter-spacing:.06em}
-a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px}
+h2{font:650 1.15rem/1.3 var(--sans);margin:40px 0 12px;display:flex;align-items:center;gap:8px;letter-spacing:-.005em}
+h3{margin:0;font:600 .95rem var(--mono)}h4{margin:20px 0 8px;font-size:.78rem;font-weight:600;color:var(--muted);
+text-transform:uppercase;letter-spacing:.06em}
+a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px;text-decoration:none}a:hover{text-decoration:underline}
 code{font:.84em/1.5 var(--mono)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.count{font:500 .78rem var(--mono);color:var(--muted)}.count:before{content:"("}.count:after{content:")"}
+.count{font:600 .72rem/1.6 var(--mono);color:var(--muted);background:var(--surface-3);border-radius:999px;padding:0 8px}
 .note{color:var(--muted);font-size:.85rem}.meta{color:var(--muted);font-size:.85rem;margin:0}.meta code{color:var(--fg)}
-.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
-.top-in{padding:8px clamp(16px,2.5vw,40px);display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.9rem;min-width:0}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
-.brand span:last-child{font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-nav{display:flex;gap:16px;overflow-x:auto;font-size:.82rem;flex:1 1 auto;scrollbar-width:none}
-nav a{padding:4px 0;text-decoration:none;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent}
-nav a:hover,nav a[aria-current]{color:var(--fg);border-bottom-color:var(--fg)}
-.tools{display:flex;gap:6px;flex-wrap:wrap}
-.btn{font:inherit;font-size:.78rem;line-height:1.4;border:1px solid var(--line-strong);background:transparent;color:var(--fg);
-border-radius:2px;padding:3px 9px;cursor:pointer;white-space:nowrap}.btn:hover{background:var(--surface-2)}
+.top{position:sticky;top:0;z-index:20;height:var(--top);background:color-mix(in srgb,var(--surface) 86%,transparent);
+-webkit-backdrop-filter:saturate(1.6) blur(12px);backdrop-filter:saturate(1.6) blur(12px);border-bottom:1px solid var(--line)}
+.top-in{height:100%;padding:0 16px 0 20px;display:flex;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1;color:var(--fg)}.brand:hover{text-decoration:none}
+.logo{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:14px;
+color:#fff;background:var(--tone)}
+.brand-t{display:flex;align-items:baseline;gap:10px;min-width:0}.brand-t b{font-weight:650;white-space:nowrap}
+.brand-t span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;gap:6px;flex-wrap:nowrap}
+.btn{font:inherit;font-size:.8rem;font-weight:500;line-height:1.4;border:1px solid var(--line);background:var(--surface);
+color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap;box-shadow:var(--shadow)}
+.btn:hover{background:var(--surface-3);border-color:var(--line-strong)}
 .btn[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.shell{display:grid;grid-template-columns:252px minmax(0,1fr)}
+.side{position:sticky;top:var(--top);height:calc(100vh - var(--top));overflow-y:auto;padding:16px 10px 40px;
+border-right:1px solid var(--line);background:var(--surface);scrollbar-width:thin}
+.side nav{display:flex;flex-direction:column;gap:1px}
+.side-label{margin:16px 10px 6px;font-size:.7rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.side-label:first-child{margin-top:0}
+nav a{display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:6px;color:var(--fg);font-size:.86rem;
+white-space:nowrap}
+nav a:hover{background:var(--surface-3);text-decoration:none}
+nav a[aria-current]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+nav a .count{margin-left:auto}nav a.cl{font:.8rem var(--mono)}nav a.cl span:last-child{overflow:hidden;text-overflow:ellipsis}
+.vdot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--tone,var(--line-strong))}
+main{padding:24px clamp(16px,3vw,40px) 80px;min-width:0;max-width:1440px;width:100%}
 html:not(.js) .js-only{display:none!important}@media screen{.is-filtered{display:none!important}}
 .good{--tone:var(--ok)}.warn{--tone:var(--weak)}.bad{--tone:var(--failed)}
-.hero{border-top:4px solid var(--tone);padding:28px 0 8px;margin:28px 0 0}
-.hero-main{display:flex;gap:18px;align-items:flex-start}
-.hero-icon{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:24px;font-weight:700;
-color:var(--surface);background:var(--tone)}
-.eyebrow{margin:0;font-size:.75rem;letter-spacing:.12em;color:var(--muted);font-weight:600}
-.hero h1{font:600 1.9rem/1.3 var(--serif);margin:2px 0 8px;color:var(--tone)}.lead{margin:0;font-size:1rem;max-width:48em}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 18px;border-top:1px solid var(--line);
-border-bottom:1px solid var(--line)}
-.kpi{margin:0;padding:12px 16px;border-left:1px solid var(--line)}.kpi:first-child{border-left:0;padding-left:0}
-.kpi dt{font-size:.75rem;color:var(--muted)}
-.kpi dd{margin:2px 0 0;font:600 1.5rem/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.card,.hero,.attention,.lists>section,.crit,.pair,.wrap{background:var(--surface);border:1px solid var(--line);
+border-radius:var(--radius);box-shadow:var(--shadow)}
+.hero{position:relative;overflow:hidden;padding:24px 24px 20px;margin:0}
+.hero:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--tone)}
+.hero-main{display:flex;gap:16px;align-items:flex-start}
+.hero-icon{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;font-weight:700;
+color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
+.eyebrow{margin:0;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.hero h1{font:700 1.6rem/1.25 var(--sans);margin:2px 0 6px;letter-spacing:-.01em}.lead{margin:0;font-size:.95rem;max-width:56em;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0 16px}
+.kpi{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+.kpi dt{font-size:.75rem;color:var(--muted);font-weight:500}
+.kpi dd{margin:4px 0 0;font:650 1.45rem/1.2 var(--sans);font-variant-numeric:tabular-nums}
 .kpi dd small{font-size:.8rem;font-weight:400;color:var(--muted)}.kpi.hot dd{color:var(--failed)}.kpi.cool dd{color:var(--weak)}
-.meter{display:block;height:3px;margin-top:8px;background:var(--surface-2);overflow:hidden}
-.meter span{display:block;height:100%;background:var(--ok)}.kpi.cool .meter span{background:var(--weak)}
-.kpi.hot .meter span{background:var(--failed)}
-.kpi:last-child dd{font:600 1.05rem/1.9 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-.bar{display:flex;gap:2px;height:12px;overflow:hidden;background:var(--surface-2);margin:0 0 10px}
+.meter{display:block;height:4px;margin-top:10px;background:var(--surface-3);border-radius:2px;overflow:hidden}
+.meter span{display:block;height:100%;background:var(--ok);border-radius:2px}.kpi.cool .meter span{background:var(--weak)}
+.kpi.hot .meter span{background:var(--failed)}.kpi:last-child dd{font-size:1.05rem;line-height:1.9}
+.bar{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;background:var(--surface-3);margin:0 0 10px}
 .bar span{display:block;height:100%;min-width:4px}.bar .Verified{background:var(--ok)}.bar .Partial,.bar .Unverified{background:var(--weak)}
 .bar .Unverified{opacity:.55}.bar .Failed{background:var(--failed)}.bar .NotApplicable{background:var(--na)}
-.tally{display:flex;gap:6px;flex-wrap:wrap;margin:0}.tally a{text-decoration:none;font-size:.8rem;font-weight:600;
-border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:2px;padding:1px 10px}
-.tally a:hover,.tally a[aria-pressed=true]{border-color:currentColor}
-.tally a[aria-pressed=true]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.tally{display:flex;gap:6px;flex-wrap:wrap;margin:0}.tally a{font-size:.78rem;font-weight:600;border-radius:999px;padding:1px 10px;
+background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.tally a:hover{text-decoration:none;border-color:currentColor}
+.tally a[aria-pressed=true]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
+.hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.attention{padding:4px 0;overflow:hidden}.attention h2{margin:12px 16px 8px}.attention>.note{margin:0 16px 8px}
 .attention ol{list-style:none;margin:0;padding:0}.attention li{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:baseline;
-padding:10px 0 10px 14px;border-bottom:1px solid var(--line);border-left:3px solid transparent}
+padding:10px 16px 10px 14px;border-top:1px solid var(--line);border-left:3px solid transparent}
 .attention li:has(.chip.Failed){border-left-color:var(--failed)}.attention li:has(.chip.Partial),
 .attention li:has(.chip.Unverified){border-left-color:var(--weak)}.attention li:has(.vio){border-left-color:var(--weak)}
-.attention li>a{font-family:var(--mono);font-size:.9rem}
+.attention li>a{font-family:var(--mono);font-size:.88rem}
 .attention li .what{flex:1 1 320px;min-width:0}.attention li .note{display:block}
 .vio{font:600 .72rem var(--mono);color:var(--weak);letter-spacing:.04em}
-.lists{display:grid;grid-template-columns:repeat(3,1fr)}.lists>section{padding:0 20px;border-left:1px solid var(--line)}
-.lists>section:first-child{padding-left:0;border-left:0}
-.lists h3{font:600 .95rem/1.4 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0 0 8px}
-.lists ul{margin:0;padding-left:18px}.lists li{margin:2px 0}
-.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.seg{display:flex;flex-wrap:wrap;gap:4px}
+#attention{margin-top:16px}
+.lists{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.lists>section{padding:14px 16px}
+.lists h3{font:600 .9rem/1.4 var(--sans);margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.lists ul{margin:0;padding-left:18px}.lists li{margin:3px 0}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.seg{display:inline-flex;gap:2px;padding:2px;
+background:var(--surface-3);border-radius:8px}.seg .btn{border:0;box-shadow:none;background:transparent;color:var(--muted)}
+.seg .btn[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(31,35,40,.15)}
 .toolbar input[type=search],.toolbar select{font:inherit;font-size:.85rem;color:var(--fg);background:var(--surface);
-border:1px solid var(--line-strong);border-radius:2px;padding:4px 10px;min-width:0}.toolbar input[type=search]{flex:1 1 220px}
+border:1px solid var(--line);border-radius:6px;padding:5px 10px;min-width:0}.toolbar input[type=search]{flex:1 1 240px}
 .toolbar label{font-size:.85rem;display:flex;gap:4px;align-items:center;cursor:pointer}
-.empty{padding:16px 0;color:var(--muted);border-bottom:1px solid var(--line)}
-.wrap{overflow-x:auto;border-top:1px solid var(--fg);border-bottom:1px solid var(--line)}
-table{border-collapse:collapse;width:100%;font-size:.86rem}.wrap>table{min-width:600px}.wrap td.note{min-width:240px}
-th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
-th:first-child,td:first-child{padding-left:0}tbody tr:last-child>td{border-bottom:0}
-thead th{color:var(--muted);font-size:.74rem;font-weight:600;white-space:nowrap;letter-spacing:.04em}
-tbody tr:hover>td{background:var(--surface-2)}
-td.lv{text-align:center;border-left:2px solid var(--bg)}td.lv-ok{background:color-mix(in srgb,var(--ok) 12%,transparent)}
-td.lv-weak{background:color-mix(in srgb,var(--weak) 14%,transparent)}
-td.lv-failed{background:color-mix(in srgb,var(--failed) 14%,transparent)}
+.empty{padding:16px 0;color:var(--muted)}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.85rem}.wrap>table{min-width:600px}.wrap td.note{min-width:240px}
+th,td{border-bottom:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}tbody tr:last-child>td{border-bottom:0}
+thead th{color:var(--muted);font-size:.72rem;font-weight:600;white-space:nowrap;letter-spacing:.04em;background:var(--surface-2)}
+tbody tr:hover>td{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+td.lv{text-align:center}td.lv-ok{background:color-mix(in srgb,var(--ok) 9%,transparent)}
+td.lv-weak{background:color-mix(in srgb,var(--weak) 11%,transparent)}
+td.lv-failed{background:color-mix(in srgb,var(--failed) 11%,transparent)}
 td.lv-missing{background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--missing) 12%,transparent) 5px 6px)}
 td.lv-none{color:var(--line-strong)}
 .js table.sortable th{cursor:pointer;user-select:none}.js table.sortable th:after{content:" ↕";opacity:.3}
 th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
 td:first-child>a{font-family:var(--mono);font-size:.84rem}
-td .sub{display:block;color:var(--muted);font-size:.8rem;min-width:150px;max-width:280px;white-space:normal}
-.chip{display:inline-block;font:600 .72rem/1.6 var(--mono);border-radius:2px;padding:0 6px;
-border:1px solid color-mix(in srgb,currentColor 45%,transparent);white-space:nowrap}
+td .sub{display:block;color:var(--muted);font-size:.8rem;min-width:150px;max-width:300px;white-space:normal}
+.chip{display:inline-block;font:600 .7rem/1.7 var(--mono);border-radius:999px;padding:0 8px;white-space:nowrap;
+background:color-mix(in srgb,currentColor 11%,transparent);border:1px solid color-mix(in srgb,currentColor 28%,transparent)}
 .ok,.Verified{color:var(--ok)}.weak,.Partial,.Unverified{color:var(--weak)}.failed,.Failed{color:var(--failed)}
 .missing{color:var(--missing)}.NotApplicable{color:var(--na)}
 .passed{color:var(--ok)}.skipped,.flaky{color:var(--weak)}.error{color:var(--failed)}
-.crit{border-left:3px solid var(--tone,var(--line));padding:4px 0 8px 18px;margin:28px 0}
+.crit{padding:16px 20px 18px;margin:0 0 16px;box-shadow:inset 4px 0 var(--tone,var(--line)),var(--shadow)}
 .v-Verified{--tone:var(--ok)}.v-Partial,.v-Unverified{--tone:var(--weak)}.v-Failed{--tone:var(--failed)}
 .v-NotApplicable{--tone:var(--na)}
-.crit-head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
-.statement{font-size:1.05rem;margin:4px 0}
-.alert{border-left:2px solid var(--failed);padding-left:8px}
-.levels{margin:10px 0;padding:0;list-style:none;display:grid;gap:2px}.levels li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
-.levels strong{min-width:56px;font:600 .8rem var(--mono)}
-.compare{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding:12px 0 4px}
-.cmp-head{grid-column:1/-1;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
-.cmp-head strong{font:600 .85rem var(--mono)}.cmp-col{min-width:0}
-.cmp-col>.state{display:inline-block;margin-bottom:8px}.cmp-col.before{padding-right:24px}.cmp-col.after{border-left:1px solid var(--line);padding-left:24px}
-.cmp-none{border:1px dashed var(--line-strong);border-radius:2px;color:var(--muted);font-size:.85rem;padding:24px 12px;
-text-align:center}
+.crit-head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}.crit-head h3{display:flex;gap:10px;align-items:center}
+.statement{font-size:1rem;margin:6px 0 4px;font-weight:500}
+.alert{border-left:3px solid var(--failed);padding:4px 10px;background:color-mix(in srgb,var(--failed) 6%,transparent);border-radius:0 6px 6px 0}
+.levels{margin:12px 0;padding:0;list-style:none;display:grid;gap:4px}.levels li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.levels strong{min-width:56px;font:600 .78rem var(--mono);color:var(--muted)}
+.crit .wrap{box-shadow:none}
+.compare{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;margin:12px 0 0;overflow:hidden}
+.cmp-head{grid-column:1/-1;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:8px 14px;background:var(--surface-2);
+border-bottom:1px solid var(--line)}
+.cmp-head strong{font:600 .82rem var(--mono)}.cmp-col{min-width:0;padding:12px 14px}
+.cmp-col>.state{display:inline-block;margin-bottom:8px}.cmp-col.after{border-left:1px solid var(--line)}
+.cmp-none{border:1px dashed var(--line-strong);border-radius:6px;color:var(--muted);font-size:.85rem;padding:24px 12px;
+text-align:center;margin:0}
 .obs{display:grid;gap:10px;padding:0 0 14px}.obs+.obs{border-top:1px dashed var(--line);padding-top:14px}
 .obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
 .obs dt{color:var(--muted);font-size:.8rem}.obs dd{margin:0}
-.state{font:600 .72rem/1.6 var(--mono);border-radius:2px;padding:0 6px;border:1px solid currentColor}
+.state{font:600 .68rem/1.7 var(--mono);border-radius:999px;padding:0 8px;text-transform:uppercase;letter-spacing:.04em;
+background:color-mix(in srgb,currentColor 11%,transparent)}
 .state.before{color:var(--muted)}.state.after{color:var(--cite)}
-.obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px}
-.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:16px}
-.pair{border:1px solid var(--line);border-top:3px solid var(--tone,var(--line));background:var(--surface);padding:10px 12px 12px;
-min-width:0}.pair-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;font-size:.85rem}
-.pair-head a{font-family:var(--mono)}.pair-head .lvl{font:600 .78rem var(--mono);color:var(--muted)}
-.pair-head .stmt{flex:1 1 100%;color:var(--muted);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pair-body{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pair-body>div{min-width:0}
-.pair-body .state{display:inline-block;margin-bottom:4px}
+.obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px;
+border-radius:4px}
+.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:16px}
+.pair{min-width:0;overflow:hidden}.pair.wide{grid-column:1/-1}
+.pair-head{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;padding:9px 14px;font-size:.85rem;background:var(--surface-2);
+border-bottom:1px solid var(--line);box-shadow:inset 4px 0 var(--tone,var(--line))}
+.pair-head a{font:600 .85rem var(--mono)}.pair-head .lvl{font:600 .75rem var(--mono);color:var(--muted);background:var(--surface-3);
+border-radius:4px;padding:0 6px}
+.pair-head .stmt{flex:1 1 200px;min-width:0;color:var(--muted);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair-body{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px}.pair-body>div{min-width:0}
+.pair-body .state{display:inline-block;margin-bottom:6px}
 .pair-body img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;object-position:top;background:var(--surface-2);
-border:1px solid var(--line);border-radius:2px}.pair-body .cmp-none{aspect-ratio:4/3;display:grid;place-items:center;padding:8px}
-.pair-body .mark{font-size:.75rem;margin-top:2px;overflow-wrap:anywhere}
-.diff{margin-top:8px;font-size:.8rem}.diff summary{cursor:pointer;color:var(--muted)}
-.diff img{display:block;width:100%;margin-top:6px;border:1px solid var(--line);border-radius:2px;background:var(--surface-2)}
-.diff-note{margin:8px 0 0;font-size:.8rem;color:var(--muted)}.diff-note.weak{color:var(--weak)}
-pre.txt{margin:0;max-height:360px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:2px;
+border:1px solid var(--line);border-radius:6px}.pair-body .cmp-none{aspect-ratio:4/3;display:grid;place-items:center;padding:8px}
+.pair-body .mark{font-size:.78rem;margin:6px 0 0;overflow-wrap:anywhere}
+.diff-note{margin:0;font-size:.8rem;color:var(--muted)}.diff-note.weak{color:var(--weak)}
+.idiff{position:relative}.idiff>input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+.idiff-bar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 14px 0}
+.tabs{display:inline-flex;gap:2px;padding:2px;background:var(--surface-3);border-radius:8px}
+.tabs label{padding:3px 12px;border-radius:6px;font-size:.78rem;font-weight:500;color:var(--muted);cursor:pointer;user-select:none;
+white-space:nowrap}.tabs label:hover{color:var(--fg)}
+.m-2up:checked~.idiff-bar .l-2up,.m-swipe:checked~.idiff-bar .l-swipe,.m-onion:checked~.idiff-bar .l-onion,
+.m-diff:checked~.idiff-bar .l-diff{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(31,35,40,.15)}
+.m-2up:focus-visible~.idiff-bar .l-2up,.m-swipe:focus-visible~.idiff-bar .l-swipe,.m-onion:focus-visible~.idiff-bar .l-onion,
+.m-diff:focus-visible~.idiff-bar .l-diff{outline:2px solid var(--accent);outline-offset:1px}
+.idiff>.view{display:none}.m-2up:checked~.v-2up{display:grid}
+.m-swipe:checked~.v-swipe,.m-onion:checked~.v-onion,.m-diff:checked~.v-diff{display:block}
+.idiff .pair-body img{aspect-ratio:auto;height:auto;max-height:62vh;object-position:center}
+.checker,.idiff .pair-body img{background-color:var(--surface);background-image:conic-gradient(var(--surface-3) 25%,transparent 0 50%,
+var(--surface-3) 0 75%,transparent 0);background-size:16px 16px}
+.v-2up .before img{border-color:color-mix(in srgb,var(--muted) 55%,transparent)}.v-2up .after img{border-color:var(--cite)}
+.dims{margin:4px 0 0;font:.72rem var(--mono);color:var(--muted)}
+.mix{padding:14px}
+.stage{position:relative;margin:0 auto;border:1px solid var(--line);border-radius:6px;overflow:hidden;max-width:100%}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
+.v-swipe .top-img{clip-path:inset(0 0 0 var(--pos,50%))}.v-onion .top-img{opacity:var(--op,.5)}
+.handle{position:absolute;top:0;bottom:0;left:var(--pos,50%);width:2px;margin-left:-1px;background:var(--accent);pointer-events:none}
+.handle:after{content:"⇔";position:absolute;top:50%;left:50%;width:26px;height:26px;transform:translate(-50%,-50%);border-radius:50%;
+background:var(--surface);border:2px solid var(--accent);color:var(--accent);font-size:13px;display:grid;place-items:center}
+.stage .state{position:absolute;top:8px;z-index:1;background:var(--surface);box-shadow:var(--shadow)}
+.stage .state.before{left:8px}.stage .state.after{right:8px}
+.stage input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;z-index:2}
+.slider{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px auto 0;font-size:.78rem;color:var(--muted)}
+.slider input{width:min(320px,60%);accent-color:var(--accent)}
+.v-diff img{display:block;max-width:100%;max-height:62vh;margin:0 auto;border:1px solid var(--line);border-radius:6px}
+.legend{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 0;font-size:.78rem;color:var(--muted)}
+.legend i{width:10px;height:10px;border-radius:2px;background:#e6007e;display:inline-block}
+pre.txt{margin:0;max-height:360px;overflow:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;
 padding:8px 0;font:.78rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 pre.txt span{display:block;padding:0 10px}pre.txt .del{background:color-mix(in srgb,var(--failed) 14%,transparent)}
 pre.txt .add{background:color-mix(in srgb,var(--ok) 16%,transparent)}.pair-body pre.txt{max-height:150px;font-size:.72rem}
 .perf td,.perf th{white-space:nowrap}.perf td.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
 .dots{display:block;width:220px;height:34px}.dots .b{fill:var(--muted)}.dots .h{fill:var(--cite)}
 .dots line{stroke-width:2}.dots .bm{stroke:var(--muted)}.dots .hm{stroke:var(--cite)}.dots text{font:9px var(--mono);fill:var(--muted)}
-.pair-body .num{font:600 1.15rem/1.3 var(--mono);font-variant-numeric:tabular-nums}
+.pair-body .num{font:650 1.3rem/1.3 var(--sans);font-variant-numeric:tabular-nums;margin:4px 0 0}
 .pair-body .num small{font-size:.75rem;font-weight:400;color:var(--muted)}
-.cases{display:flex;gap:1px;width:120px;max-width:100%;height:5px;margin-top:5px;background:var(--surface-2)}
+.cases{display:flex;gap:1px;width:120px;max-width:100%;height:5px;margin-top:5px;background:var(--surface-3);border-radius:3px;overflow:hidden}
 .cases span{display:block;height:100%}.cases .passed{background:var(--ok)}.cases .failed{background:var(--failed)}
 .cases .skipped{background:var(--weak)}
-@media (max-width:720px){.compare{grid-template-columns:1fr}.cmp-col.before{padding-right:0}.cmp-col.after{border-left:0;padding-left:0;
-border-top:1px solid var(--line);padding-top:12px}.hero h1{font-size:1.5rem}.hero-icon{width:38px;height:38px;font-size:19px}
-.brand span:last-child{display:none}.kpis{grid-template-columns:1fr 1fr}.kpi{border-left:0;padding-left:0;border-top:1px solid var(--line)}
-.kpi:nth-child(-n+2){border-top:0}.lists{grid-template-columns:1fr}.lists>section{padding:12px 0;border-left:0;
-border-top:1px solid var(--line)}.lists>section:first-child{border-top:0}}
-figure{margin:0}figure img,figure video{display:block;width:100%;border:1px solid var(--line);border-radius:2px;
+figure{margin:0}figure img,figure video{display:block;width:100%;border:1px solid var(--line);border-radius:6px;
 background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
 .strip{display:flex;gap:10px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
-.thumb{width:104px;border-radius:2px;border:1px solid var(--line)}
-.player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:2px}
+.thumb{width:104px;border-radius:4px;border:1px solid var(--line)}
+.player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
 td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:0;border-bottom:1px solid var(--line);padding:6px 0}
 summary{cursor:pointer;font-weight:600;font-size:.85rem}details[open]>summary{margin-bottom:8px}
-.runs tr:not(.detail)>td{border-bottom:0}.runs tr.detail>td{padding:0 10px 8px 0}.runs tbody tr:hover>td{background:none}
-.runs details{border:0;padding:0}.runs details[open]{background:var(--surface-2);padding:8px 12px}
+.runs tr:not(.detail)>td{border-bottom:0}.runs tr.detail>td{padding:0 12px 8px;border-bottom:1px solid var(--line)}
+.runs tbody tr:hover>td{background:none}.runs details{border:0;padding:0}
+.runs details[open]{background:var(--surface-2);padding:8px 12px;border-radius:6px}
 .runs summary{font-weight:500;font-size:.8rem;color:var(--muted)}
-.copy{font:inherit;font-size:.7rem;border:1px solid var(--line-strong);background:transparent;color:var(--muted);
-border-radius:2px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:var(--ok);border-color:var(--ok)}
-.to-top{position:fixed;right:16px;bottom:16px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s;background:var(--bg)}
+.copy{font:inherit;font-size:.7rem;border:1px solid var(--line);background:var(--surface);color:var(--muted);
+border-radius:4px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:var(--ok);border-color:var(--ok)}
+.to-top{position:fixed;right:20px;bottom:20px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s}
 .to-top.show{opacity:1;pointer-events:auto}
-.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.9);
+.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
-.lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff}
+.lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
 .lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
 footer{margin-top:48px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:.75rem}
+@media (max-width:1000px){.shell{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);
+padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.cl{display:none}}
+@media (max-width:720px){.compare{grid-template-columns:1fr}.cmp-col.after{border-left:0;border-top:1px solid var(--line)}
+.hero{padding:18px 16px}.hero h1{font-size:1.3rem}.hero-icon{width:36px;height:36px;font-size:18px}
+.brand-t span{display:none}.tools .btn:not([data-act=theme]){display:none}.kpis{grid-template-columns:1fr 1fr}
+.lists{grid-template-columns:1fr}.pair-body{grid-template-columns:1fr}.idiff .v-2up{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
-@media print{.top,.toolbar,.to-top,.lb,.copy,video{display:none!important}.crit,.obs,.pair,tr,.hero{break-inside:avoid}
+@media print{.top,.side,.toolbar,.to-top,.lb,.copy,video,.idiff-bar .tabs{display:none!important}.shell{display:block}
+.crit,.obs,.pair,tr,.hero{break-inside:avoid}.idiff>.v-2up{display:grid!important}.idiff>.view:not(.v-2up){display:none!important}
 details{display:block}details>*{display:block}body{background:#fff;color:#000}}
 """
 
@@ -350,7 +415,8 @@ var vf="all",rows=all("tr[data-cid]"),q=d.querySelector("[data-search=criteria]"
 function filterCriteria(){var text=(q?q.value:"").trim().toLowerCase(),shown=0;
 rows.forEach(function(r){var v=r.getAttribute("data-verdict"),ok=(vf==="all"||(vf==="issues"?(v!=="Verified"&&v!=="NotApplicable"):v===vf))
 &&(!text||r.getAttribute("data-text").indexOf(text)>=0),card=d.getElementById(r.getAttribute("data-cid"));
-r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);if(ok)shown++;});
+r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);
+var nl=byId&&byId[r.getAttribute("data-cid")];if(nl)nl.classList.toggle("is-filtered",!ok);if(ok)shown++;});
 var em=d.querySelector("[data-empty=criteria]");if(em)em.hidden=shown>0||!rows.length;
 all("[data-vf]").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-vf")===vf));});}
 if(q)q.addEventListener("input",filterCriteria);
@@ -366,6 +432,8 @@ function go(){var dir=th.getAttribute("aria-sort")==="ascending"?-1:1,body=tb.tB
 ths.forEach(function(x){x.removeAttribute("aria-sort");});th.setAttribute("aria-sort",dir>0?"ascending":"descending");
 rs.sort(function(a,b){var x=key(a.cells[i]),y=key(b.cells[i]);return (x<y?-1:x>y?1:0)*dir;});rs.forEach(function(r){body.appendChild(r);});}
 th.addEventListener("click",go);th.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}});});});
+d.addEventListener("input",function(e){var t=e.target,m=t.getAttribute&&t.getAttribute("data-mix"),v=t.closest&&t.closest(".view");
+if(!m||!v)return;if(m==="swipe")v.style.setProperty("--pos",t.value+"%");else v.style.setProperty("--op",String(t.value/100));});
 var lbs=all(".lb");function show(id){location.replace("#"+id);}
 d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
 var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();show(lb.getAttribute("href").slice(1));return;}
@@ -383,9 +451,11 @@ var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.l
 var tag=(d.activeElement&&d.activeElement.tagName)||"";if(e.key==="/"&&q&&!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();q.focus();}});
 var topBtn=d.querySelector("[data-act=top]");if(topBtn)window.addEventListener("scroll",function(){topBtn.classList.toggle("show",window.scrollY>600);},{passive:true});
 var links=all("nav a"),byId={};links.forEach(function(l){byId[l.getAttribute("href").slice(1)]=l;});
-if("IntersectionObserver" in window){var io=new IntersectionObserver(function(es){es.forEach(function(en){if(!en.isIntersecting)return;
-links.forEach(function(l){l.removeAttribute("aria-current");});if(byId[en.target.id])byId[en.target.id].setAttribute("aria-current","true");});},
-{rootMargin:"-20% 0px -70% 0px"});Object.keys(byId).forEach(function(id){var el=d.getElementById(id);if(el)io.observe(el);});}
+function spy(){var line=window.innerHeight*.3,best={};links.forEach(function(l){var el=d.getElementById(l.getAttribute("href").slice(1));
+if(!el||!el.offsetParent)return;var r=el.getBoundingClientRect(),g=l.classList.contains("cl")?"c":"s";if(r.top>line||(g==="c"&&r.bottom<line))return;
+if(!best[g]||r.top>best[g].top)best[g]={top:r.top,link:l};});links.forEach(function(l){l.removeAttribute("aria-current");});
+Object.keys(best).forEach(function(g){best[g].link.setAttribute("aria-current","true");});}
+var spying=false;window.addEventListener("scroll",function(){if(!spying){spying=true;requestAnimationFrame(function(){spying=false;spy();});}},{passive:true});spy();
 filterCriteria();filterEvidence();
 })();
 """
@@ -685,41 +755,84 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None):
             + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
 
 
-def diff_view(out, pair_id, before, after, t):
-    """Where the after picture differs from the before one, folded under the pair so the pictures
-    themselves stay the default view: the changed share and box, and a composite (imagediff.py) that
-    opens in the viewer. Derived from the two hashed files at render time, never recorded."""
+def pixel_diff(out, pair_id, before, after, t, fit):
+    """Where the after picture differs from the before one: a note with the changed share and box,
+    and the Difference view, a composite (imagediff.py) sized by `fit` that opens in its viewer.
+    Derived from the two hashed files at render time, never recorded. No view when nothing to draw."""
     import imagediff
     from vrecord import safe_artifact_path
     old, new = safe_artifact_path(out, before["path"]), safe_artifact_path(out, after["path"])
     result = imagediff.compare(old, new)
     status = result["status"]
     if status == "identical":
-        return f'<p class="diff-note weak">{esc(t["diff_same"])}</p>'
+        return f'<p class="diff-note weak">{esc(t["diff_same"])}</p>', "", ""
     if status == "resized":
         sizes = {k: "×".join(map(str, result[f"{k}_size"])) for k in ("before", "after")}
-        return f'<p class="diff-note">{esc(t["diff_resized"].format(**sizes))}</p>'
+        return f'<p class="diff-note">{esc(t["diff_resized"].format(**sizes))}</p>', "", ""
     if status == "unsupported":
-        return f'<p class="diff-note">{esc(t["diff_unsupported"].format(reason=result["reason"]))}</p>'
+        return f'<p class="diff-note">{esc(t["diff_unsupported"].format(reason=result["reason"]))}</p>', "", ""
     x, y, w, h = result["box"]
     share = result["changed"] / result["total"]
     summary = t["diff_changed"].format(share=f"{share:.2%}", x=x, y=y, w=w, h=h)
+    note = f'<p class="diff-note">{esc(summary)}</p>'
     image = imagediff.composite(old, new, result)
     if image is None:
-        return (f'<details class="diff"><summary>{esc(t["diff"])} · {esc(summary)}</summary>'
-                f'<p class="note">{esc(t["diff_large"])}</p></details>')
+        return note, f'<div class="mix"><p class="cmp-none">{esc(t["diff_large"])}</p></div>', ""
     src = "data:image/png;base64," + base64.b64encode(image).decode()
     lb = f"lb-diff-{pair_id}"
     caption = f'{esc(before["id"])} → {esc(after["id"])} · {esc(summary)}'
-    return (f'<details class="diff"><summary>{esc(t["diff"])} · {esc(summary)}</summary>'
-            f'<a href="#{esc(lb)}"><img loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}"></a></details>'
-            f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
-            f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
+    view = (f'<div class="mix"><a href="#{esc(lb)}"><img class="checker" loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}" style="{fit}"></a>'
+            f'<p class="legend"><i aria-hidden="true"></i>{esc(t["diff_legend"])}</p></div>')
+    viewer = (f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
+              f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
+    return note, view, viewer
+
+
+def picture_size(art):
+    return f'{art["width"]}×{art["height"]} px · ' if art.get("width") and art.get("height") else ""
+
+
+def image_compare(out, pair_id, cells, pictures, t):
+    """A before and an after picture compared the way a code host shows a changed image: 2-up (the
+    pictures side by side, the default), Swipe (the after picture revealed over the before one up to a
+    handle), Onion skin (the after picture faded over the before one) and, when pixels changed,
+    Difference. The modes are radio buttons, so they switch without script; the script only moves
+    the swipe handle and the opacity, which otherwise stay at half."""
+    before, after = pictures["before"], pictures["after"]
+    # The stage takes the larger picture's shape; each picture is fitted into it, so different sizes overlay too.
+    sizes = [(a.get("width"), a.get("height")) for a in (before, after)]
+    w, h = max(sizes, key=lambda s: (s[0] or 0) * (s[1] or 0))
+    w, h = (w, h) if w and h else (4, 3)
+    stage = f'aspect-ratio:{w}/{h};width:min(100%,calc(62vh*{w / h:.4f}))'
+    note, diff, viewer = pixel_diff(out, pair_id, before, after, t, stage)
+    modes = [("2up", t["mode_2up"]), ("swipe", t["mode_swipe"]), ("onion", t["mode_onion"])] + (
+        [("diff", t["diff"])] if diff else [])
+    name = f"m-{pair_id}"
+    radios = "".join(f'<input type="radio" class="m-{m}" name="{esc(name)}" id="{esc(name)}-{m}"'
+                     f'{" checked" if m == "2up" else ""}>' for m, _ in modes)
+    tabs = (f'<div class="idiff-bar"><div class="tabs" role="group" aria-label="{esc(t["modes"])}">'
+            + "".join(f'<label class="l-{m}" for="{esc(name)}-{m}">{esc(label)}</label>' for m, label in modes)
+            + f"</div>{note}</div>")
+
+    def layers(extra):
+        return (f'<div class="stage checker" style="{stage}"><img src="{href(before)}" alt="{esc(before["id"])}">'
+                f'<img class="top-img" src="{href(after)}" alt="{esc(after["id"])}">'
+                f'<span class="state before">{esc(t["before"])}</span><span class="state after">{esc(t["after"])}</span>'
+                f"{extra}</div>")
+    swipe = layers(f'<span class="handle" aria-hidden="true"></span><input class="js-only" type="range" min="0" max="100" '
+                   f'value="50" data-mix="swipe" aria-label="{esc(t["swipe_pos"])}">')
+    onion = (layers("") + f'<p class="slider js-only"><span>{esc(t["before"])}</span><input type="range" min="0" max="100" '
+             f'value="50" data-mix="onion" aria-label="{esc(t["onion_op"])}"><span>{esc(t["after"])}</span></p>')
+    return (f'<div class="idiff">{radios}{tabs}'
+            f'<div class="view v-2up pair-body">{"".join(cells)}</div>'
+            f'<div class="view v-swipe"><div class="mix">{swipe}</div></div>'
+            f'<div class="view v-onion"><div class="mix">{onion}</div></div>'
+            + (f'<div class="view v-diff">{diff}</div>' if diff else "") + f"</div>{viewer}")
 
 
 def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
-    once, each image pair with its diff folded under it."""
+    once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference."""
     pairs = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
@@ -760,18 +873,20 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
                     failing = sum(not o["matches"] for o in shown if o is not obs)
                     more = (f' +{hidden}' + (f' · <span class="failed">✕ {failing}</span>' if failing else "")
                             if hidden else "")
+                    if art and art["kind"] in IMAGE_KINDS:
+                        body += f'<p class="dims">{esc(picture_size(art))}{esc(human_bytes(art["bytes"]))}</p>'
                     body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{more}</span></p>'
-                cells.append(f'<div><span class="state {state}">{esc(t[state])}</span>{body}</div>')
+                cells.append(f'<div class="{state}"><span class="state {state}">{esc(t[state])}</span>{body}</div>')
             status = result["levels"].get(level, ("missing", ""))[0]
-            pairs.append(f'<div class="pair v-{esc(result["effective"])}"><div class="pair-head">'
+            wide = out and len(pictures) == 2
+            pairs.append(f'<div class="pair{" wide" if wide else ""} v-{esc(result["effective"])}"><div class="pair-head">'
                          f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">{esc(level)}</span>{chip(status)}'
                          f'<span class="stmt" title="{esc(c.get("statement", ""))}">{esc(c.get("statement", ""))}</span></div>'
-                         f'<div class="pair-body">{"".join(cells)}</div>'
-                         + (diff_view(out, f'{c["id"]}-{level}', pictures["before"], pictures["after"], t)
-                            if out and len(pictures) == 2 else "") + "</div>")
+                         + (image_compare(out, f'{c["id"]}-{level}', cells, pictures, t) if wide else
+                            f'<div class="pair-body">{"".join(cells)}</div>') + "</div>")
     if not pairs:
         return ""
-    return (f'<h2 class="num" id="compare">{esc(t["compare"])} <span class="count">{len(pairs)}</span></h2>'
+    return (f'<h2 id="compare">{esc(t["compare"])} <span class="count">{len(pairs)}</span></h2>'
             f'<div class="pairs">{"".join(pairs)}</div>')
 
 
@@ -811,7 +926,7 @@ def filmstrip(video, arts, broken, cited, t):
 
 def evidence_index(record, arts, broken, cited_arts, t):
     kinds = sorted({a["kind"] for a in record["artifacts"]})
-    parts = [f'<h2 class="num" id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
+    parts = [f'<h2 id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
              f'<div class="toolbar js-only"><select data-ef="kind" aria-label="{esc(t["kind"])}">'
              f'<option value="">{esc(t["kind_all"])}</option>'
              + "".join(f'<option value="{esc(k)}">{esc(k)}</option>' for k in kinds) + "</select>"
@@ -862,7 +977,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
 
 
 def runs_section(record, arts, broken, invalid, cited_tests, t):
-    parts = [f'<h2 class="num" id="runs">{esc(t["runs"])} <span class="count">{len(record["runs"])}</span></h2>'
+    parts = [f'<h2 id="runs">{esc(t["runs"])} <span class="count">{len(record["runs"])}</span></h2>'
              f'<div class="wrap"><table class="runs"><thead><tr><th>ID</th>'
              f'<th>{esc(t["level"])}</th><th>{esc(t["label"])}</th><th>{esc(t["commit"])}</th><th>{esc(t["exit"])}</th>'
              f'<th>{esc(t["tests"])}</th><th>{esc(t["duration"])}</th><th>{esc(t["log"])}</th>'
@@ -1042,7 +1157,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
             (t["kpi_runs"], f'{counting}<small> / {len(record["runs"])}</small>' + meter(counting, len(record["runs"])),
              "cool" if invalid else ""),
             (t["gate"], esc(t["gate_n"].format(n=len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
-    parts = [f'<section class="hero {tone}" aria-labelledby="verdict"><div class="hero-main">'
+    parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
              f'<p class="lead">{esc(lead)}</p></div></div>',
@@ -1057,7 +1172,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     parts.append(f'<p class="tally" role="group" aria-label="{esc(t["verdicts_label"])}">' + "".join(
         f'<a href="#criteria" class="{esc(v)}" data-vf="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</a>'
         for v, n in tally.items() if n) + "</p>")
-    parts.append(f'<p class="meta" style="margin-top:14px">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
+    parts.append(f'<p class="meta">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
                  f'{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
                  + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
                  + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
@@ -1070,7 +1185,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
                  f'<span class="what">{esc(c.get("statement", ""))}'
                  f'<span class="note">{esc(verdict_reason(c, evaluation[c["id"]]))}</span></span></li>' for c in pending]
         items += [f'<li><span class="vio">VIOLATION</span><span class="what">{esc(v)}</span></li>' for v in gate]
-        parts.append(f'<section class="attention {tone}"><h2 class="num">{esc(t["attention"])} '
+        parts.append(f'<section class="attention {tone}" id="attention"><h2>{esc(t["attention"])} '
                      f'<span class="count">{len(pending) + len(gate)}</span></h2>'
                      + (f'<p class="note">{esc(t["gate_note"])}</p>' if gate else "")
                      + "<ol>" + "".join(items) + "</ol></section>")
@@ -1080,7 +1195,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
 def action_lists(record, t):
     """Decisions, limitations and next steps: what a reader acts on, so they follow the conclusion
     instead of trailing the evidence they are drawn from."""
-    parts = [f'<section class="actions"><h2 class="num">{esc(t["actions"])}</h2><div class="lists">']
+    parts = [f'<section class="actions"><h2>{esc(t["actions"])}</h2><div class="lists">']
     for section in ("decisions", "limitations", "next_steps"):
         items = record.get(section, [])
         parts.append(f'<section id="{section}"><h3>{esc(t[section])} <span class="count">{len(items)}</span></h3>'
@@ -1090,7 +1205,7 @@ def action_lists(record, t):
 
 
 def criteria_matrix(record, evaluation, tally, t):
-    parts = [f'<h2 class="num" id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
+    parts = [f'<h2 id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
              f'<div class="toolbar js-only"><div class="seg" role="group" aria-label="{esc(t["verdicts_label"])}">'
              f'<button type="button" class="btn" data-vf="all" aria-pressed="true">{esc(t["all"])}</button>'
              f'<button type="button" class="btn" data-vf="issues" aria-pressed="false">{esc(t["issues"])}</button></div>'
@@ -1129,12 +1244,24 @@ def render_locked(out, lang):
     cited_arts, cited_tests = citations(record)
     tally = verdict_tally(evaluation)
     tone, top = hero(record, evaluation, tally, broken, invalid, gate, t)
-    sections = [("decisions", t["decisions"]), ("limitations", t["limitations"]), ("next_steps", t["next_steps"]),
-                ("criteria", t["criteria"]), ("compare", t["compare"]), ("evidence", t["index"]), ("runs", t["runs"])]
     texts = read_texts(out, record, broken)
     overview = comparison(record, evaluation, arts, broken, t, texts, out)
-    if not overview:
-        sections.remove(("compare", t["compare"]))
+    pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
+    sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
+                *((k, t[k], len(record.get(k, []))) for k in ("decisions", "limitations", "next_steps")),
+                ("criteria", t["criteria"], len(record["criteria"])), ("compare", t["compare"], overview.count('<div class="pair ')),
+                ("details", t["details"], len(record["criteria"])), ("evidence", t["index"], len(record["artifacts"])),
+                ("runs", t["runs"], len(record["runs"]))]
+    sections = [s for s in sections if s[0] not in ("attention", "compare", "details") or s[2]]
+    # The sidebar: every section with its count, then every criterion by verdict, followed as the page scrolls.
+    side = (f'<aside class="side"><nav aria-label="{esc(t["sections"])}"><p class="side-label">{esc(t["sections"])}</p>'
+            + "".join(f'<a href="#{sid}"><span>{esc(label)}</span>'
+                      + ("" if n is None else f'<span class="count">{n}</span>') + "</a>" for sid, label, n in sections)
+            + (f'<p class="side-label">{esc(t["criteria"])}</p>' if record["criteria"] else "")
+            + "".join(f'<a class="cl" href="#{esc(c["id"])}" title="{esc(c.get("statement", ""))}">'
+                      f'<span class="vdot v-{esc(evaluation[c["id"]]["effective"])}" aria-hidden="true"></span>'
+                      f'<span>{esc(c["id"])}</span></a>' for c in record["criteria"])
+            + "</nav></aside>")
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -1143,20 +1270,23 @@ def render_locked(out, lang):
              'base-uri \'none\'; form-action \'none\'">',
              f'<meta name="verify-scan-source" content="sha256:{digest}">',
              f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
-             f'<header class="top {tone}"><div class="top-in"><div class="brand"><span class="dot" aria-hidden="true"></span>'
-             f'<span>{esc(t["title"])}</span><span>{esc(meta.get("feature", ""))}</span></div>'
-             '<nav>' + "".join(f'<a href="#{sid}">{esc(label)}</a>' for sid, label in sections) + "</nav>"
+             f'<header class="top {tone}"><div class="top-in"><a class="brand" href="#overview">'
+             f'<span class="logo" aria-hidden="true">{ICON[tone]}</span><span class="brand-t"><b>{esc(t["title"])}</b>'
+             f'<span>{esc(meta.get("feature", ""))}</span></span></a>'
              f'<div class="tools js-only"><button type="button" class="btn" data-act="expand">{esc(t["expand"])}</button>'
              f'<button type="button" class="btn" data-act="collapse">{esc(t["collapse"])}</button>'
              f'<button type="button" class="btn" data-act="theme" data-label-auto="{esc(t["theme_auto"])}" '
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
-             f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header><main>',
+             f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
+             f'<div class="shell">{side}<main>',
              top, action_lists(record, t), criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
+    if record["criteria"]:
+        parts.append(f'<h2 id="details">{esc(t["details"])} <span class="count">{len(record["criteria"])}</span></h2>')
     parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts) for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
-    parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main>'
+    parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'
                  f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>')
     images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
     parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))

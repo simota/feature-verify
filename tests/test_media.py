@@ -330,18 +330,28 @@ class Dashboard(unittest.TestCase):
         self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
         self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
 
-    def test_each_image_pair_folds_its_diff_under_the_pictures(self):
+    def test_each_image_pair_switches_between_2up_swipe_onion_skin_and_difference(self):
         self.full_run()
         self.merge_criterion()
         page, _ = self.page()
         overview = page[page.index('id="compare"'):page.index('<section class="crit')]
-        # The pictures stay the default view; the diff is folded under each pair and opens in the viewer.
-        self.assertIn('href="#lb-ART-012"', overview)
-        self.assertIn('href="#lb-ART-006"', overview)
-        self.assertIn('<details class="diff"><summary>Diff · 100.00% of pixels changed · box x=0 y=0 1×1</summary>'
-                      '<a href="#lb-diff-AC-001-visual"><img loading="lazy" src="data:image/png;base64,', overview)
+        # 2-up, the pictures side by side, is the default; the modes switch as radio buttons, without script.
+        self.assertIn('<input type="radio" class="m-2up" name="m-AC-001-visual" id="m-AC-001-visual-2up" checked>', overview)
+        for mode, label in (("swipe", "Swipe"), ("onion", "Onion skin"), ("diff", "Difference")):
+            self.assertIn(f'<label class="l-{mode}" for="m-AC-001-visual-{mode}">{label}</label>', overview)
+        self.assertIn('<p class="diff-note">100.00% of pixels changed · box x=0 y=0 1×1</p>', overview)
+        self.assertIn('<div class="view v-2up pair-body"><div class="before"><span class="state before">Before</span>'
+                      '<a href="#lb-ART-012">', overview)
+        self.assertIn('<p class="dims">1×1 px · 70 B</p>', overview)
+        # Swipe and onion skin lay the after picture over the before one; the sliders are the script's.
+        self.assertIn('<img src="evidence/screenshot/ART-012-cart.png" alt="ART-012">'
+                      '<img class="top-img" src="evidence/screenshot/ART-006-cart.png" alt="ART-006">', overview)
+        self.assertIn('data-mix="swipe"', overview)
+        self.assertIn('data-mix="onion"', overview)
+        self.assertIn('<a href="#lb-diff-AC-001-visual"><img class="checker" loading="lazy" src="data:image/png;base64,', overview)
         self.assertIn('id="lb-diff-AC-001-video"', overview)
         self.assertIn("ART-012 → ART-006", overview)
+        self.assertIn('href="#compare"><span>Before and after</span><span class="count">2</span></a>', page)
 
     def test_the_same_picture_before_and_after_shows_no_change(self):
         with mock.patch.object(fixtures, "PNG_BEFORE", fixtures.PNG):
@@ -349,7 +359,8 @@ class Dashboard(unittest.TestCase):
         self.merge_criterion()
         page, text = self.page()
         self.assertIn('<p class="diff-note weak">Before and after have the same pixels: no change is shown</p>', page)
-        self.assertNotIn('<details class="diff">', page)
+        self.assertNotIn('class="m-diff"', page)                 # no Difference mode without a difference
+        self.assertIn('class="m-swipe"', page)
         self.assertIn("visual: the before and after visual pictures are the same (ART-012 = ART-006)", text)
         self.assertIn("video: the before and after video pictures are the same (ART-016 = ART-014)", text)
 
