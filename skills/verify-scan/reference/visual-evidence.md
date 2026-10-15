@@ -33,7 +33,8 @@ cites a reviewed observation of each; without the before one it is `weak`
   the item list`). A before picture that already shows the feature does not
   match, and the level fails
 - The observation cites it with `"state": "before"`; the dashboard shows each
-  level's before picture directly above its after picture
+  level's before pictures beside its after pictures, and a before-and-after
+  overview of every criterion after the criteria table
 - A head picture, an earlier session's picture or a mock is never a before
   picture: the record ties each one to the base commit
 
