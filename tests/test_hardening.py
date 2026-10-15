@@ -693,6 +693,14 @@ class EvidenceGate(unittest.TestCase):
                  "<testcase classname='cart' name='total'/></testsuite>")
         self.criterion(self.add_run(xml=twice, dirty=True))
         self.assertEqual(self.result()["checks"][0][0], "failed")
+        # A cited run that cannot count does not name the test by its own case either: the clean
+        # runs do, and here they name checkout::total, which failed.
+        for run in self.data["runs"]:
+            run["dirty"] = True
+        self.criterion(self.add_run(dirty=True))["checks"][0]["test"] = "total"
+        self.add_run(failed=True, xml="<testsuite><testcase classname='checkout' name='total'>"
+                                       "<failure/></testcase></testsuite>")
+        self.assertEqual(self.result()["checks"][0][0], "failed")
         # Shards whose unique match is another test each: no one test failed by that name.
         self.criterion(unreadable)["checks"][0]["test"] = "total"
         for run in self.data["runs"][:-1]:
@@ -1898,7 +1906,16 @@ class CaptureAndMerge(unittest.TestCase):
         (tree / "out/tests/test_hidden.py").write_text("# altered\n")
         meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
         self.assertIn("out/tests/test_hidden.py differs", run_capture.base_changes_problem(tree, meta, []) or "")
+        # A copy found before the run is never excused as the overlay, even as a link to it.
+        overlay = tree / "verify.config.json"
+        overlay.write_text("{}")
         (tree / "out/tests/test_hidden.py").unlink()
+        (tree / "out/tests/test_hidden.py").symlink_to(overlay)
+        self.assertIn("out/tests/test_hidden.py is removed or not a regular file",
+                      run_capture.base_changes_problem(tree, meta, [overlay], required=["out/tests/test_hidden.py"])
+                      or "")
+        (tree / "out/tests/test_hidden.py").unlink()
+        overlay.unlink()
         # A command that rewrites a copied test while it runs leaves a run that cannot count.
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
                                     "--junit", "out/junit.xml", "--", sys.executable, "-c",

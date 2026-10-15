@@ -923,6 +923,17 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
+def failure_named_by_selector(test, clean):
+    """The clean head runs in which TEST, read as a selector, names one failing case: only when it
+    names one case in each run that holds it, the same test in all of them (sharded runs may each
+    hold another case of that name)."""
+    named = {r["id"]: find_case(r, test) for r in clean}
+    identities = {case_identity(c, run_root(r)) for r in clean for c in [named[r["id"]]] if c}
+    if len(identities) != 1 or any(sum(case_matches(test, c) for c in r["junit"]["cases"]) > 1 for r in clean):
+        return []
+    return [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
+
+
 def clean_head_runs(runs, level, meta):
     """Every run of LEVEL at the pinned head with an unchanged checkout: each one counts."""
     return [r for r in runs.values() if r.get("label") == "head" and r.get("level") == level
@@ -947,23 +958,20 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     else:
         problem = None
     case = find_case(run, check["test"])
+    clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
+    # Without the cited case, or with a cited run that cannot count (which then says nothing about
+    # the selector either), the clean head runs alone name the test: a selector that picks one case
+    # out across them names it, and that case's failure counts. (With a case, after the
+    # counterexample below is known.)
     if case is None:
-        # Without the cited case, a selector that picks one case out in another clean head run still
-        # names the test, and that case's failure counts. One that matches several cases in the
-        # cited run may mean another test of that name there: such a failure is named, never
-        # counted, and a precise citation decides.
-        clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
-        # (A cited run that cannot count says nothing about the selector: the clean runs decide.)
+        counted = failure_named_by_selector(check["test"], clean)
         ambiguous_here = not problem and sum(case_matches(check["test"], c)
                                              for c in (run.get("junit") or {}).get("cases", [])) > 1
-        if not ambiguous_here:
-            # One test across the runs: sharded runs may each hold another case of that name.
-            named = {r["id"]: find_case(r, check["test"]) for r in clean}
-            identities = {case_identity(c, run_root(r)) for r in clean for c in [named[r["id"]]] if c}
-            ambiguous = any(sum(case_matches(check["test"], c) for c in r["junit"]["cases"]) > 1 for r in clean)
-            counted = [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
-            if counted and len(identities) == 1 and not ambiguous:
-                return "failed", f"{check['test']} failed in {', '.join(counted)}"
+        if counted and not ambiguous_here:
+            return "failed", f"{check['test']} failed in {', '.join(counted)}"
+    if case is None:
+        # One that matches several cases in the cited run may mean another test of that name: such
+        # a failure is named, never counted, and a precise citation decides.
         failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
                                                  for c in r["junit"]["cases"])]
         if failing:
@@ -1025,6 +1033,10 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         if shown is not None:
             shown["falsified"] = bool(red)
 
+    if problem:
+        counted = failure_named_by_selector(check["test"], clean)
+        if counted:
+            return "failed", f"{check['test']} failed in {', '.join(counted)}"
     if not problem and case["status"] in HEAD_FAILING:
         return "failed", f"{check['test']} {case['status']} in {run['id']}"
     head_runs = clean_head_runs(runs, check["level"], meta)

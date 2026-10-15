@@ -250,10 +250,12 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None):
     hidden = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"], meta["head"],
                                    "--").split("\0")
               if name and name not in tracked and os.path.lexists(top / name)]
-    overlaid = {path.resolve() for path in overlay}
-    # REQUIRED: the copies found before the command ran, which must still be there, unchanged.
-    names = [name for name in dict.fromkeys([*changed, *added, *hidden, *required])
-             if (top / name).resolve() not in overlaid]
+    # The overlay is excused by its own name only (it is named without symlinks): never a copy
+    # found before the run (REQUIRED, which must still be there, unchanged), nor a link to it.
+    overlaid = {Path(os.path.abspath(path)) for path in overlay}
+    names = [name for name in dict.fromkeys([*changed, *added, *hidden])
+             if Path(os.path.abspath(top / name)) not in overlaid]
+    names = list(dict.fromkeys([*names, *required]))
     if found is not None:
         found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
