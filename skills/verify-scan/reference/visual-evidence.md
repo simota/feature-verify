@@ -3,6 +3,15 @@
 **Read when:** PLAN, to record each criterion's `expected` text; OBSERVE, for
 every criterion with the `visual` or `video` level.
 
+## Always included
+
+Every output carries at least one screenshot and one video, each reviewed in
+an observation (the video through a keyframe extracted from it). The gate
+reports `no reviewed visual evidence` / `no reviewed video evidence` otherwise.
+A browser tool's or the operating system's screen recording of the head build,
+registered with `artifact_capture.py --kind video`, is the fallback when no
+e2e run records one.
+
 ## Sources, in order of preference
 
 1. Media a head e2e run wrote, registered by `run_capture.py --collect` — the

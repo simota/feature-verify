@@ -38,6 +38,13 @@ Do not invent requirements the source does not imply; list suspected gaps as
 Pick the smallest set that would catch the feature being wrong. Every
 criterion needs `unit` or `e2e`; a picture alone never verifies behaviour.
 
+The output always includes media: across all criteria, at least one carries
+`visual` and one carries `video` (they may be the same criterion). Give them to
+the criteria whose result a user sees or that unfold as a sequence; for a
+feature with no UI, the screen where its result appears (a terminal running the
+command, a page showing the data) is what is captured. `contract_check.py`
+fails without a reviewed screenshot and a reviewed video keyframe.
+
 ## Fragment
 
 ```json

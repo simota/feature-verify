@@ -206,6 +206,7 @@ class Dashboard(unittest.TestCase):
     run_suite = fixtures.Pipeline.run_suite
     base_worktree = fixtures.Pipeline.base_worktree
     full_run = fixtures.Pipeline.full_run
+    capture_video = fixtures.Pipeline.capture_video
 
     def page(self):
         code, text = fixtures.quiet(render.main, str(self.out), "--lang", "en")

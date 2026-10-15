@@ -77,6 +77,26 @@ class EvidenceGate(unittest.TestCase):
     def result(self):
         return vrecord.evaluate(self.out, self.data)[0]["AC-001"]
 
+    def add_media(self, criterion):
+        """A reviewed manual screenshot and video keyframe, which every passing output carries."""
+        head = self.data["meta"]["head"]
+        media = self.out / "media.png"
+        media.write_bytes(fixtures.PNG)
+        shot = vrecord.register_artifact(self.out, self.data, media, "screenshot", commit=head, manual=True)
+        video = self.out / "media.webm"
+        video.write_bytes(fixtures.WEBM)
+        clip = vrecord.register_artifact(self.out, self.data, video, "video", commit=head, manual=True)
+        frame = vrecord.register_artifact(self.out, self.data, media, "keyframe", commit=head,
+                                          derived_from=clip["id"], at_s=1.0)
+        media.unlink()
+        video.unlink()
+        criterion["levels"] = criterion["levels"] + ["visual", "video"]
+        criterion["expected"] = {"visual": "total shown", "video": "total updates"}
+        criterion["observations"] = [
+            {"artifact": art["id"], "level": level, "expected": text, "observed": text, "matches": True}
+            for art, level, text in ((shot, "visual", "total shown"), (frame, "video", "total updates"))]
+        return criterion
+
     def assert_not_verified(self):
         self.assertNotEqual(self.result()["computed"], "Verified")
 
@@ -427,7 +447,7 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn('href="#RUN-001"', page)
 
     def test_a_verified_criterion_without_proof_must_be_named(self):
-        self.criterion(self.add_run())
+        self.add_media(self.criterion(self.add_run()))
         vrecord.save(self.out, self.data)
         code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
         self.assertEqual(code, 1, text)
