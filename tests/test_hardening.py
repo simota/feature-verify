@@ -715,6 +715,19 @@ class EvidenceGate(unittest.TestCase):
                          "<testcase classname='other' name='total'/></testsuite>")
         self.assertNotEqual(self.result()["checks"][0][0], "failed")
 
+    def test_a_project_named_only_as_a_suite_is_still_that_project(self):
+        # One e2e run held only chromium (its project written as the suite), another held both.
+        one = ("<testsuites><testsuite hostname='chromium'><testcase classname='cart.spec.ts' name='total'>"
+               "<failure/></testcase></testsuite></testsuites>")
+        both = ("<testsuites>" + "".join(f"<testsuite hostname='{p}'><testcase classname='cart.spec.ts' name='total'/>"
+                                          "</testsuite>" for p in ("chromium", "firefox")) + "</testsuites>")
+        cited = self.add_run(level="e2e", failed=True)                   # its results unreadable
+        del cited["junit"]
+        self.criterion(cited)["checks"][0]["test"] = "chromium::cart.spec.ts::total"
+        self.add_run(level="e2e", xml=both)
+        self.add_run(level="e2e", failed=True, xml=one)
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+
     def test_head_runs_from_different_directories_name_the_same_test(self):
         def xml(failed):
             return ("<testsuite><testcase classname='t' name='total' file='/r/pkg/test_cart.py'>"

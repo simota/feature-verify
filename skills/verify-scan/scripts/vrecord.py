@@ -928,7 +928,10 @@ def failure_named_by_selector(test, clean):
     names one case in each run that holds it, the same test in all of them (sharded runs may each
     hold another case of that name)."""
     named = {r["id"]: find_case(r, test) for r in clean}
-    identities = {case_identity(c, run_root(r)) for r in clean for c in [named[r["id"]]] if c}
+    # A suite the selector names (chromium::...) is that case's project, as for a cited case: a
+    # single-project run writes it only as the suite.
+    projects = frozenset(c["suite"] for c in named.values() if c and c.get("suite") and test.startswith(c["suite"] + "::"))
+    identities = {case_identity(c, run_root(r), projects) for r in clean for c in [named[r["id"]]] if c}
     if len(identities) != 1 or any(sum(case_matches(test, c) for c in r["junit"]["cases"]) > 1 for r in clean):
         return []
     return [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
