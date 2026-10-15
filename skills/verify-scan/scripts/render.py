@@ -89,7 +89,9 @@ TEXT = {
            "broken_only": "破損のみ", "no_match": "条件に一致する項目はありません", "expand": "すべて開く",
            "collapse": "すべて閉じる", "theme_auto": "テーマ: 自動", "theme_light": "テーマ: ライト",
            "theme_dark": "テーマ: ダーク", "print": "印刷", "top": "先頭へ", "copy": "コピー", "copied": "コピーしました",
-           "lb_hint": "← → で前後の画像 · Esc で閉じる", "actions": "判断・制約・次の手順", "verdicts_label": "判定で絞り込み"},
+           "lb_hint": "← → で前後の画像 · Esc で閉じる", "actions": "判断・制約・次の手順", "verdicts_label": "判定で絞り込み",
+           "state": "時点", "before": "変更前", "after": "変更後", "before_result": "変更前（base）",
+           "after_result": "変更後（head）"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -124,7 +126,9 @@ TEXT = {
            "collapse": "Collapse all", "theme_auto": "Theme: auto", "theme_light": "Theme: light",
            "theme_dark": "Theme: dark", "print": "Print", "top": "Top", "copy": "Copy", "copied": "Copied",
            "lb_hint": "← → for the previous or next image · Esc to close",
-           "actions": "Decisions, limitations and next steps", "verdicts_label": "Filter by verdict"},
+           "actions": "Decisions, limitations and next steps", "verdicts_label": "Filter by verdict",
+           "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
+           "after_result": "After (head)"},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -241,6 +245,8 @@ border:1px solid color-mix(in srgb,currentColor 45%,transparent);white-space:now
 .obs{display:grid;grid-template-columns:minmax(200px,460px) 1fr;gap:18px;border-top:1px solid var(--line);
 padding:14px 0}.obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
 .obs dt{color:var(--muted);font-size:.8rem}.obs dd{margin:0}
+.state{font:600 .72rem/1.6 var(--mono);border-radius:2px;padding:0 6px;border:1px solid currentColor}
+.state.before{color:var(--muted)}.state.after{color:var(--cite)}
 .obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px}
 .cases{display:flex;gap:1px;width:120px;max-width:100%;height:5px;margin-top:5px;background:var(--surface-2)}
 .cases span{display:block;height:100%}.cases .passed{background:var(--ok)}.cases .failed{background:var(--failed)}
@@ -436,21 +442,26 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
         parts.append(f'<p class="note">{esc(c["rationale"])}</p>')
     if c.get("checks"):
         parts.append(f'<h4>{esc(t["checks"])}</h4><div class="wrap"><table><thead><tr><th>{esc(t["test"])}</th>'
-                     f'<th>{esc(t["level"])}</th><th>{esc(t["run"])}</th><th>{esc(t["status"])}</th>'
-                     f'<th>{esc(t["reason"])}</th></tr></thead><tbody>')
-        for check, (status, note), shown in zip(c["checks"], result["checks"], result["falsified"]):
+                     f'<th>{esc(t["level"])}</th><th>{esc(t["run"])}</th><th>{esc(t["before_result"])}</th>'
+                     f'<th>{esc(t["after_result"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>')
+        for check, (status, note), shown, before in zip(c["checks"], result["checks"], result["falsified"],
+                                                        result["before"]):
             # A proof check is "falsified" once a usable counterexample shows it failing, even
             # while an unstable head run keeps it from ok.
             tag = t["proof"] if shown else t["proof_needed"]
             proof = f' <span class="note">· {esc(tag)}</span>' if check.get("proof") else ""
             parts.append(f'<tr><td><code>{esc(check["test"])}</code>{proof}</td><td>{esc(check["level"])}</td>'
-                         f'<td>{run_link(check["run"], run_ids)}</td><td>{chip(status)}</td>'
-                         f'<td class="note">{esc(note)}</td></tr>')
+                         f'<td>{run_link(check["run"], run_ids)}</td>'
+                         f'<td>{" ".join(f"{run_link(rid, run_ids)} {chip(st)}" for rid, st in before) or esc(t["none"])}</td>'
+                         f'<td>{chip(status)}</td><td class="note">{esc(note)}</td></tr>')
         parts.append("</tbody></table></div>")
     if c.get("observations"):
         parts.append(f'<h4>{esc(t["observations"])}</h4>')
     videos = []
-    for obs, (status, note) in zip(c.get("observations", []), result["observations"]):
+    # Each level's before picture sits directly above its after picture, so the change reads at a glance.
+    ordered = sorted(zip(c.get("observations", []), result["observations"]),
+                     key=lambda item: (LEVELS.index(item[0]["level"]), item[0].get("state", "after") != "before"))
+    for obs, (status, note) in ordered:
         art = arts.get(obs["artifact"])
         source = arts.get(art.get("derived_from", "")) if art else None
         source = source if source and source["kind"] == "video" and source["id"] not in broken else None
@@ -463,7 +474,9 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
         if source and source["id"] not in videos:
             videos.append(source["id"])
         verdict = t["matches"] if obs["matches"] else t["mismatch"]
-        parts.append(f'<div class="obs{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
+        state = obs.get("state", "after")
+        parts.append(f'<div class="obs {esc(state)}{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
+                     f'<dt>{esc(t["state"])}</dt><dd><span class="state {esc(state)}">{esc(t[state])}</span></dd>'
                      f'<dt>{esc(t["level"])}</dt><dd>{esc(obs["level"])} {chip(status)}</dd>'
                      f'<dt>{esc(t["expected"])}</dt><dd>{esc(obs["expected"])}</dd>'
                      f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'

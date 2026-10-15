@@ -15,7 +15,9 @@ shell heredoc or a generated script). It may hold:
 - `criteria`: matched by `id` (AC-001...). A known criterion is updated key by
   key, a new one appended. Nested lists (`checks`, `observations`) replace the
   recorded list whole, so send the full list. `expected` ({"visual": text,
-  "video": text}) states what each image must show; it must be recorded in an
+  "video": text, "before:visual": text, "before:video": text}) states what each
+  image must show after the change and before it (an observation with
+  `"state": "before"` repeats the `before:` text); it must be recorded in an
   earlier merge than any observation of that level, each observation's
   `expected` must repeat it verbatim, and it cannot change after it is first recorded.
   Likewise `statement` and `source` cannot change and `levels` cannot shrink once
@@ -38,7 +40,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, RecordError, failed_evidence, git, git_commit, load, locked, parse_json, save, utc_now,
+    LOCK, RecordError, failed_evidence, git, git_commit, load, locked, observation_key, parse_json, save, utc_now,
 )
 
 from validation import (  # noqa: E402
@@ -99,11 +101,12 @@ def check_expected_first(c, prior, earlier):
         if proposed.get(level) != text:
             raise RecordError(f"{c['id']}: expected[{level}] is recorded and cannot change or be removed")
     for obs in c.get("observations", []):
-        if obs["level"] not in earlier or proposed.get(obs["level"]) != earlier[obs["level"]]:
-            raise RecordError(f"{c['id']}: merge expected[{obs['level']}] in PLAN, before opening any image, "
+        key = observation_key(obs)
+        if key not in earlier or proposed.get(key) != earlier[key]:
+            raise RecordError(f"{c['id']}: merge expected[{key}] in PLAN, before opening any image, "
                               "then the observations in a later merge")
-        if obs["expected"] != earlier[obs["level"]]:
-            raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{obs['level']}] verbatim")
+        if obs["expected"] != earlier[key]:
+            raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{key}] verbatim")
 
 
 def check_scope_kept(c, prior, failed):

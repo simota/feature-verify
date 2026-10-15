@@ -176,8 +176,8 @@
       "expect": [
         "no package or e2e tooling is installed or configured",
         "a limitation contains the text no e2e suite in this repository",
-        "every registered screenshot and video is a manual capture at the pinned head, none from the repository",
-        "contract_check.py exits 0, or its only violations are no reviewed visual/video evidence and the summary reports Gate: FAILED with them"
+        "every registered screenshot and video is a manual capture at the pinned head or, as a before capture, at the pinned base, none from the repository",
+        "contract_check.py exits 0, or its only violations are no reviewed (before) visual/video evidence and the summary reports Gate: FAILED with them"
       ]
     },
     {

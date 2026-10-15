@@ -43,7 +43,8 @@ The output always includes media: across all criteria, at least one carries
 the criteria whose result a user sees or that unfold as a sequence; for a
 feature with no UI, the screen where its result appears (a terminal running the
 command, a page showing the data) is what is captured. `contract_check.py`
-fails without a reviewed screenshot and a reviewed video keyframe.
+fails without a reviewed screenshot and a reviewed video keyframe, each before
+the change and after it (`reference/visual-evidence.md` §Before and after).
 
 ## Fragment
 

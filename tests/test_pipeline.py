@@ -32,6 +32,9 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
 # The first bytes of a WebM file: enough for a capture to be taken for a video.
 WEBM = b"\x1a\x45\xdf\xa3video"
+# What AC-001 must show after the change and, as `before:` keys, before it.
+EXPECTED = {"visual": "total 1,200", "video": "total updates to 1,200",
+            "before:visual": "no total", "before:video": "total never appears"}
 
 SUITE = textwrap.dedent("""\
     import os, sys, time
@@ -106,7 +109,8 @@ class Pipeline(unittest.TestCase):
 
     def base_worktree(self):
         tree = self.tmp / "base"
-        git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        if not tree.exists():
+            git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
         return tree
 
     def merge(self, fragment):
@@ -121,7 +125,12 @@ class Pipeline(unittest.TestCase):
              "observations": [{"artifact": "ART-006", "level": "visual", "expected": "total 1,200",
                                "observed": "total 1,200", "matches": True, "reviewer": "agent"},
                               {"artifact": "ART-014", "level": "video", "expected": "total updates to 1,200",
-                               "observed": "total updates to 1,200", "matches": True, "reviewer": "agent"}],
+                               "observed": "total updates to 1,200", "matches": True, "reviewer": "agent"},
+                              {"artifact": "ART-012", "level": "visual", "state": "before", "expected": "no total",
+                               "observed": "no total", "matches": True, "reviewer": "agent"},
+                              {"artifact": "ART-016", "level": "video", "state": "before",
+                               "expected": "total never appears", "observed": "total never appears",
+                               "matches": True, "reviewer": "agent"}],
              "verdict": "Verified"}
         c.update(overrides)
         return c
@@ -130,7 +139,7 @@ class Pipeline(unittest.TestCase):
         """Merge `expected` first, as PLAN does, then the evidence."""
         first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
                                           "levels": ["unit", "e2e", "visual", "video"],
-                                          "expected": {"visual": "total 1,200", "video": "total updates to 1,200"}}]})
+                                          "expected": EXPECTED}]})
         self.assertEqual(first[0], 0, first[1])
         return self.merge({"criteria": [self.criterion(**overrides)]})
 
@@ -138,16 +147,18 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.run_suite("unit", "head")[0], 0)   # RUN-001: ART-001 log, 002 junit, 003 png
         self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-002: ART-004..006
         self.assertEqual(self.run_suite("e2e", "head")[0], 0)    # RUN-003: ART-007..009
-        self.assertEqual(self.run_suite("unit", "base", cwd=self.base_worktree())[0], 0)  # RUN-004 red
+        self.assertEqual(self.run_suite("unit", "base", cwd=self.base_worktree())[0], 0)  # RUN-004 red, ART-012 png
         self.capture_video()                                     # ART-013 video, ART-014 its keyframe
+        self.capture_video("before")                             # ART-015 video at base, ART-016 its keyframe
 
-    def capture_video(self):
-        """A manual video at the pinned head and one keyframe of it, as keyframes.py would register."""
-        video = self.scratch / "clip.webm"
-        video.write_bytes(WEBM)
-        code, output = quiet(artifact_capture.main, str(self.out), "--kind", "video", str(video))
+    def capture_video(self, state="after"):
+        """A manual video at the pinned head (or base) and one keyframe of it, as keyframes.py would register."""
+        video = self.scratch / f"clip-{state}.webm"
+        video.write_bytes(WEBM + state.encode())
+        repo = ["--state", "before", "--repo", str(self.base_worktree())] if state == "before" else []
+        code, output = quiet(artifact_capture.main, str(self.out), "--kind", "video", *repo, str(video))
         self.assertEqual(code, 0, output)
-        frame = self.scratch / "frame-001.png"
+        frame = self.scratch / f"frame-{state}.png"
         frame.write_bytes(PNG)
         with vrecord.locked(self.out):
             record_ = vrecord.load(self.out)
@@ -338,15 +349,70 @@ class Pipeline(unittest.TestCase):
         self.run_suite("e2e", "head")
         self.run_suite("unit", "base", cwd=self.base_worktree())
         first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
-                                          "levels": ["unit", "e2e", "visual"], "expected": {"visual": "total 1,200"}}]})
+                                          "levels": ["unit", "e2e", "visual"],
+                                          "expected": {"visual": "total 1,200", "before:visual": "no total"}}]})
         self.assertEqual(first[0], 0, first[1])
+        observations = self.criterion()["observations"]
         self.merge({"criteria": [self.criterion(levels=["unit", "e2e", "visual"],
-                                                observations=self.criterion()["observations"][:1])]})
+                                                observations=[observations[0], observations[2]])]})
         code, output = self.gate()
         self.assertEqual(code, 1, output)
         self.assertIn("no reviewed video evidence", output)
-        self.assertNotIn("no reviewed visual evidence", output)
-        self.assertEqual(output.count("VIOLATION"), 1, output)
+        self.assertIn("no reviewed before video evidence", output)
+        self.assertNotIn("visual evidence", output)
+        self.assertEqual(output.count("VIOLATION"), 2, output)
+
+    def test_a_picture_level_needs_its_before_picture(self):
+        self.full_run()
+        observations = self.criterion()["observations"]
+        self.merge_criterion(observations=observations[:2] + observations[3:])  # no before screenshot
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("visual: no before visual at the pinned base to compare with", output)
+        self.assertIn("no reviewed before visual evidence", output)
+        self.assertNotIn("no reviewed before video evidence", output)
+
+    def test_a_before_picture_must_come_from_the_pinned_base(self):
+        self.full_run()
+        observations = self.criterion()["observations"]
+        observations[2] = {**observations[2], "artifact": "ART-006"}   # a head screenshot cited as before
+        self.merge_criterion(observations=observations)
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("ART-006 was not captured at the pinned base", output)
+        shot = self.scratch / "before.png"
+        shot.write_bytes(PNG)
+        code, output = quiet(artifact_capture.main, str(self.out), "--kind", "screenshot", "--state", "before",
+                             str(shot))
+        self.assertEqual(code, 1, output)                               # the checkout is at head, not base
+        self.assertIn("not a clean checkout of the pinned base", output)
+
+    def test_a_before_expectation_is_merged_before_its_observation(self):
+        self.full_run()
+        first = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",
+                                          "levels": ["unit", "e2e", "visual", "video"],
+                                          "expected": {"visual": "total 1,200", "video": "total updates to 1,200"}}]})
+        self.assertEqual(first[0], 0, first[1])
+        code, output = self.merge({"criteria": [self.criterion()]})
+        self.assertEqual(code, 1, output)
+        self.assertIn("merge expected[before:visual] in PLAN", output)
+
+    def test_every_criterion_with_tests_has_a_before_result(self):
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)
+        self.assertEqual(self.run_suite("e2e", "head")[0], 0)
+        self.assertEqual(self.run_suite("e2e", "head")[0], 0)
+        tree = self.head_worktree()
+        (tree / "status.txt").write_text("fail\n")
+        self.assertEqual(self.run_suite("unit", "mutant", cwd=tree)[0], 0)   # falsified, but no base result
+        merged = self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total", "levels": ["unit"],
+                                           "verdict": "Verified", "checks": [self.criterion()["checks"][0]]}]})
+        self.assertEqual(merged[0], 0, merged[1])
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("AC-001 has no before result", output)
+        self.run_suite("unit", "base", cwd=self.base_worktree())
+        code, output = self.gate()
+        self.assertNotIn("AC-001 has no before result", output)
 
     def test_unreadable_junit_still_records_the_run(self):
         code, output = self.run_suite("e2e", "head", status="broken")

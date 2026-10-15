@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Register a screenshot, video or trace taken outside a recorded test run.
 
-    python3 artifact_capture.py OUT --kind screenshot|video|trace [--repo DIR] [--note TEXT]
-                                [--max-age SECONDS] FILE [FILE ...]
+    python3 artifact_capture.py OUT --kind screenshot|video|trace [--state before|after] [--repo DIR]
+                                [--note TEXT] [--max-age SECONDS] FILE [FILE ...]
 
 For evidence a browser tool produced during a manual walk-through (e.g. a
 DevTools or Playwright MCP screenshot of the running app). Each FILE is copied
 into OUT/evidence/<kind>/, hashed, and stamped with the commit and dirty state
 of DIR (default: `meta.repo`); DIR must be a clean checkout of the pinned
-head, though the FILEs themselves may sit untracked inside it. Each FILE must
+head, though the FILEs themselves may sit untracked inside it. With
+`--state before`, the capture shows the app without the change: DIR must be a
+clean checkout of the pinned base (a worktree at `meta.base`). Each FILE must
 have a suffix of its kind (.png .jpg .jpeg .webp, .webm .mp4 .mov, .zip) and
 start like one (an image header, a WebM/MP4/QuickTime container, a zip), and
 a FILE whose bytes are committed at head (a design mock, a fixture image, or a
@@ -28,7 +30,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, MEDIA_SUFFIXES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
+    MEDIA_KINDS, MEDIA_SUFFIXES, STATES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
     registering, save,
 )
 
@@ -110,6 +112,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("--kind", choices=MEDIA_KINDS, required=True)
+    parser.add_argument("--state", choices=STATES, default="after")
     parser.add_argument("--repo")
     parser.add_argument("--note")
     parser.add_argument("--max-age", type=float, default=3600)
@@ -131,10 +134,14 @@ def main(argv=None):
                 if not looks_like(path, args.kind):
                     raise RecordError(f"{path}: its content is not a {args.kind} of that format")
             # A browser tool may save the capture inside the checkout; the capture itself is not a change.
+            pin = "base" if args.state == "before" else "head"
+            if pin not in record["meta"]:
+                raise RecordError("no base is pinned; a before capture needs record.py init --base "
+                                  "<the commit before the feature> in a new output directory")
             commit, reason = git_commit(repo), dirty_reason(repo, paths)
-            if commit != record["meta"]["head"] or reason:
+            if commit != record["meta"][pin] or reason:
                 raise RecordError(f"{repo} is at {commit[:12]}{f' ({reason})' if reason else ''}, "
-                                  "not a clean checkout of the pinned head")
+                                  f"not a clean checkout of the pinned {pin}")
             # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
             # --full-tree: meta.repo may be a package inside a monorepo; mocks live anywhere in it.
             committed = {entry.split()[2] for entry in
