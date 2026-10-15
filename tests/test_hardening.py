@@ -1825,7 +1825,8 @@ class CaptureAndMerge(unittest.TestCase):
     def test_a_base_run_is_the_old_code_with_tests_copied_from_head(self):
         (self.repo / "tests").mkdir()
         (self.repo / "tests/test_cart.py").write_text("# the new test\n")
-        fixtures.git(self.repo, "add", "tests")
+        (self.repo / "package.json").write_text('{"type": "module"}\n')
+        fixtures.git(self.repo, "add", "tests", "package.json")
         fixtures.git(self.repo, "commit", "-q", "-m", "feature test")
         out = self.tmp / "base-rules"
         fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
@@ -1879,6 +1880,12 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
         (tree / "tests/test_cart.py").chmod(0o755)                                 # head has it 100644
         self.assertIn("executable bit", run_capture.base_changes_problem(tree, meta, []) or "")
+        (tree / "tests/test_cart.py").chmod(0o645)                 # git tracks the owner's bit only
+        self.assertIsNone(run_capture.base_changes_problem(tree, meta, []))
+        # A manifest or runner configuration stays base's: head's may break the run by itself.
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "package.json")
+        fixtures.git(tree, "reset", "-q")
+        self.assertIn("package.json sets up how tests run", run_capture.base_changes_problem(tree, meta, []) or "")
 
     def saved_head(self, out):
         return json.loads((out / vrecord.RECORD).read_text())["meta"]["head"]

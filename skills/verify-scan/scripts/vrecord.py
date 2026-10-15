@@ -833,6 +833,16 @@ TEST_NAME = re.compile(r"^(?:test_.*|tests\.py|.*_(?:test|tests|spec)\.[^.]+|.*\
                        r"|composer\.json|phpunit\.xml(?:\.dist)?)$")
 
 
+# What a test runs under rather than test code: manifests, runner configuration and the files that
+# decide what git sees. A mutant may not change them (TEST_NAME); a base run keeps base's own.
+SETUP_NAME = re.compile(r"^(?:pytest\.ini|tox\.ini|setup\.cfg|setup\.py|noxfile\.py|pyproject\.toml"
+                        r"|(?:playwright|jest|vitest|cypress|karma|wdio)\.(?:config|conf)\..*|\.mocharc.*"
+                        r"|cypress\.json|\.rspec|package\.json|deno\.jsonc?|bunfig\.toml"
+                        r"|(?:GNU)?[Mm]akefile|[Jj]ustfile|Rakefile|Taskfile\.ya?ml|Cargo\.toml|pom\.xml"
+                        r"|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|build\.sbt|.*\.csproj|mix\.exs"
+                        r"|composer\.json|phpunit\.xml(?:\.dist)?|\.git(?:ignore|attributes|modules))$")
+
+
 def is_test_path(path):
     if path == OPAQUE_SUBMODULE_CHANGE:
         return True
