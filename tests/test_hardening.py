@@ -1950,6 +1950,17 @@ class CaptureAndMerge(unittest.TestCase):
                                     sys.executable, "suite.py", "--config", "verify.config.json")
         self.assertEqual(code, 1, text)
         self.assertIn("verify.config.json is tracked", text)
+        (self.repo / "alias").symlink_to("real", target_is_directory=True)
+        (self.repo / "real").mkdir()
+        (self.repo / "real/verify.config.json").write_text("{}")
+        code, text = fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                    "--junit", "out/junit.xml", "--overlay", "alias/verify.config.json", "--",
+                                    sys.executable, "suite.py", "--config", "alias/verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("without symlinks", text)
+        (self.repo / "alias").unlink()
+        (self.repo / "real/verify.config.json").unlink()
+        (self.repo / "real").rmdir()
         # Committed at the pinned head and untracked in a base worktree: still head's file.
         tree = self.tmp / "base-overlay"
         fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")

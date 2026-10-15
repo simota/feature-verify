@@ -354,6 +354,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
     for path, given in zip(overlay, args.overlay):
+        # Spelled without symlinks, so the name checked against git is the file the command reads.
+        if Path(os.path.abspath(cwd / given)) != path:
+            raise RecordError(f"{given}: --overlay must name its file without symlinks")
         # An overlay is a new, untracked config: excusing a tracked one would excuse its edits.
         if path.exists() and git(cwd, "ls-files", "-z", "--", str(path)):
             raise RecordError(f"{given} is tracked; --overlay names an untracked runner config, and a "
