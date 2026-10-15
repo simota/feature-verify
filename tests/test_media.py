@@ -220,9 +220,13 @@ class Dashboard(unittest.TestCase):
         self.assertIn('<div class="obs after">', page)
         self.assertIn('<div class="obs before">', page)
         self.assertIn('<span class="state before">Before</span>', page)
+        self.assertIn('<div class="cmp-col before">', page)       # the before column beside the after one
+        self.assertIn('<div class="cmp-col after">', page)
+        self.assertIn('id="compare"', page)                       # the overview of every pair
+        self.assertIn('href="#compare"', page)
         self.assertIn("<th>Before (base)</th><th>After (head)</th>", page)
         self.assertIn('href="#RUN-004">RUN-004</a> <span class="chip failed">', page)  # the unit test before
-        # Each level's before picture comes directly ahead of its after picture.
+        # Each level's before picture comes ahead of (left of) its after picture.
         self.assertLess(page.index('href="#lb-ART-012"'), page.index('href="#lb-ART-006"'))
         self.assertIn('href="#lb-ART-006"', page)
         self.assertIn('id="lb-ART-006"', page)

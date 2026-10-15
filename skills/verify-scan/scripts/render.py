@@ -13,9 +13,12 @@ alone):
   dashboard stamp), then each criterion and violation that needs attention
 - a verdict bar and counts, then a criteria × levels matrix with the reason
   each level is not `ok`
+- a before-and-after overview: one pair per criterion and level, the before
+  picture beside the after one, each with whether it matches what was expected
 - per criterion: every cited check with its status and reason, and every
-  observation as a card — the image beside its expected and observed text,
-  whether it matches, who reviewed it, and why it does or does not count
+  observation as a card in its level's before or after column — the image
+  above its expected and observed text, whether it matches, who reviewed it,
+  and why it does or does not count
 - per cited video: the player, then a filmstrip of its keyframes in time
   order (cited frames highlighted); each timestamp links into the video
   (`video.webm#t=4.0`), and a contact sheet, when extracted, is shown whole
@@ -91,7 +94,7 @@ TEXT = {
            "theme_dark": "テーマ: ダーク", "print": "印刷", "top": "先頭へ", "copy": "コピー", "copied": "コピーしました",
            "lb_hint": "← → で前後の画像 · Esc で閉じる", "actions": "判断・制約・次の手順", "verdicts_label": "判定で絞り込み",
            "state": "時点", "before": "変更前", "after": "変更後", "before_result": "変更前（base）",
-           "after_result": "変更後（head）"},
+           "after_result": "変更後（head）", "compare": "変更前後の比較", "no_capture": "引用なし"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -128,7 +131,7 @@ TEXT = {
            "lb_hint": "← → for the previous or next image · Esc to close",
            "actions": "Decisions, limitations and next steps", "verdicts_label": "Filter by verdict",
            "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
-           "after_result": "After (head)"},
+           "after_result": "After (head)", "compare": "Before and after", "no_capture": "none cited"},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -242,16 +245,33 @@ border:1px solid color-mix(in srgb,currentColor 45%,transparent);white-space:now
 .alert{border-left:2px solid var(--failed);padding-left:8px}
 .levels{margin:10px 0;padding:0;list-style:none;display:grid;gap:2px}.levels li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
 .levels strong{min-width:56px;font:600 .8rem var(--mono)}
-.obs{display:grid;grid-template-columns:minmax(200px,460px) 1fr;gap:18px;border-top:1px solid var(--line);
-padding:14px 0}.obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
+.compare{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding:12px 0 4px}
+.cmp-head{grid-column:1/-1;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.cmp-head strong{font:600 .85rem var(--mono)}.cmp-col{min-width:0}
+.cmp-col>.state{display:inline-block;margin-bottom:8px}.cmp-col.before{padding-right:24px}.cmp-col.after{border-left:1px solid var(--line);padding-left:24px}
+.cmp-none{border:1px dashed var(--line-strong);border-radius:2px;color:var(--muted);font-size:.85rem;padding:24px 12px;
+text-align:center}
+.obs{display:grid;gap:10px;padding:0 0 14px}.obs+.obs{border-top:1px dashed var(--line);padding-top:14px}
+.obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
 .obs dt{color:var(--muted);font-size:.8rem}.obs dd{margin:0}
 .state{font:600 .72rem/1.6 var(--mono);border-radius:2px;padding:0 6px;border:1px solid currentColor}
 .state.before{color:var(--muted)}.state.after{color:var(--cite)}
 .obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px}
+.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:16px}
+.pair{border:1px solid var(--line);border-top:3px solid var(--tone,var(--line));background:var(--surface);padding:10px 12px 12px;
+min-width:0}.pair-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;font-size:.85rem}
+.pair-head a{font-family:var(--mono)}.pair-head .lvl{font:600 .78rem var(--mono);color:var(--muted)}
+.pair-head .stmt{flex:1 1 100%;color:var(--muted);font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair-body{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pair-body>div{min-width:0}
+.pair-body .state{display:inline-block;margin-bottom:4px}
+.pair-body img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;object-position:top;background:var(--surface-2);
+border:1px solid var(--line);border-radius:2px}.pair-body .cmp-none{aspect-ratio:4/3;display:grid;place-items:center;padding:8px}
+.pair-body .mark{font-size:.75rem;margin-top:2px;overflow-wrap:anywhere}
 .cases{display:flex;gap:1px;width:120px;max-width:100%;height:5px;margin-top:5px;background:var(--surface-2)}
 .cases span{display:block;height:100%}.cases .passed{background:var(--ok)}.cases .failed{background:var(--failed)}
 .cases .skipped{background:var(--weak)}
-@media (max-width:720px){.obs{grid-template-columns:1fr}.hero h1{font-size:1.5rem}.hero-icon{width:38px;height:38px;font-size:19px}
+@media (max-width:720px){.compare{grid-template-columns:1fr}.cmp-col.before{padding-right:0}.cmp-col.after{border-left:0;padding-left:0;
+border-top:1px solid var(--line);padding-top:12px}.hero h1{font-size:1.5rem}.hero-icon{width:38px;height:38px;font-size:19px}
 .brand span:last-child{display:none}.kpis{grid-template-columns:1fr 1fr}.kpi{border-left:0;padding-left:0;border-top:1px solid var(--line)}
 .kpi:nth-child(-n+2){border-top:0}.lists{grid-template-columns:1fr}.lists>section{padding:12px 0;border-left:0;
 border-top:1px solid var(--line)}.lists>section:first-child{border-top:0}}
@@ -278,7 +298,7 @@ flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
 footer{margin-top:48px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:.75rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
-@media print{.top,.toolbar,.to-top,.lb,.copy,video{display:none!important}.crit,.obs,tr,.hero{break-inside:avoid}
+@media print{.top,.toolbar,.to-top,.lb,.copy,video{display:none!important}.crit,.obs,.pair,tr,.hero{break-inside:avoid}
 details{display:block}details>*{display:block}body{background:#fff;color:#000}}
 """
 
@@ -458,36 +478,89 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
     if c.get("observations"):
         parts.append(f'<h4>{esc(t["observations"])}</h4>')
     videos = []
-    # Each level's before picture sits directly above its after picture, so the change reads at a glance.
-    ordered = sorted(zip(c.get("observations", []), result["observations"]),
-                     key=lambda item: (LEVELS.index(item[0]["level"]), item[0].get("state", "after") != "before"))
-    for obs, (status, note) in ordered:
-        art = arts.get(obs["artifact"])
-        source = arts.get(art.get("derived_from", "")) if art else None
-        source = source if source and source["kind"] == "video" and source["id"] not in broken else None
-        # Only images have a preview and a viewer; anything else cited is a plain link.
-        if art and art["id"] not in broken and art["kind"] in IMAGE_KINDS:
-            figure = media(art, t, source)
-        else:
-            usable = art if art and art["id"] not in broken else None
-            figure = f'<p class="note">{link(usable, obs["artifact"])}</p>'
-        if source and source["id"] not in videos:
-            videos.append(source["id"])
-        verdict = t["matches"] if obs["matches"] else t["mismatch"]
-        state = obs.get("state", "after")
-        parts.append(f'<div class="obs {esc(state)}{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
-                     f'<dt>{esc(t["state"])}</dt><dd><span class="state {esc(state)}">{esc(t[state])}</span></dd>'
-                     f'<dt>{esc(t["level"])}</dt><dd>{esc(obs["level"])} {chip(status)}</dd>'
-                     f'<dt>{esc(t["expected"])}</dt><dd>{esc(obs["expected"])}</dd>'
-                     f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'
-                     f'<dt>{esc(t["status"])}</dt><dd class="{"ok" if obs["matches"] else "failed"}">{esc(verdict)}</dd>'
-                     + (f'<dt>{esc(t["reviewer"])}</dt><dd>{esc(obs["reviewer"])}</dd>' if obs.get("reviewer") else "")
-                     + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
+    # Each level's before pictures sit beside its after pictures, so the change reads at a glance.
+    for level, pairs in by_level(c, result):
+        status, note = result["levels"].get(level, ("missing", ""))
+        parts.append(f'<div class="compare"><div class="cmp-head"><strong>{esc(level)}</strong> {chip(status)}'
+                     f'<span class="note">{esc(note)}</span></div>')
+        for state in STATES:
+            cards = [observation_card(obs, st, nt, arts, broken, videos, t)
+                     for obs, (st, nt) in pairs if obs.get("state", "after") == state]
+            parts.append(f'<div class="cmp-col {state}"><span class="state {state}">{esc(t[state])}</span>'
+                         + ("".join(cards) or f'<p class="cmp-none">{esc(t["no_capture"])}</p>') + "</div>")
+        parts.append("</div>")
     cited = {obs["artifact"] for obs in c.get("observations", [])}
     for video_id in videos:
         parts.append(filmstrip(arts[video_id], arts, broken, cited, t))
     parts.append("</section>")
     return "".join(parts)
+
+
+STATES = ("before", "after")
+
+
+def by_level(c, result):
+    """The criterion's observations with their results, grouped by level in LEVELS order."""
+    groups = {}
+    for obs, outcome in zip(c.get("observations", []), result["observations"]):
+        groups.setdefault(obs["level"], []).append((obs, outcome))
+    return sorted(groups.items(), key=lambda item: LEVELS.index(item[0]))
+
+
+def observation_card(obs, status, note, arts, broken, videos, t):
+    """One cited picture above what was expected and seen in it; its level and state are the column's."""
+    art = arts.get(obs["artifact"])
+    source = arts.get(art.get("derived_from", "")) if art else None
+    source = source if source and source["kind"] == "video" and source["id"] not in broken else None
+    # Only images have a preview and a viewer; anything else cited is a plain link.
+    if art and art["id"] not in broken and art["kind"] in IMAGE_KINDS:
+        figure = media(art, t, source)
+    else:
+        usable = art if art and art["id"] not in broken else None
+        figure = f'<p class="note">{link(usable, obs["artifact"])}</p>'
+    if source and source["id"] not in videos:
+        videos.append(source["id"])
+    verdict = t["matches"] if obs["matches"] else t["mismatch"]
+    state = obs.get("state", "after")
+    return (f'<div class="obs {esc(state)}{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
+            f'<dt>{esc(t["expected"])}</dt><dd>{esc(obs["expected"])}</dd>'
+            f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'
+            f'<dt>{esc(t["status"])}</dt><dd><span class="{"ok" if obs["matches"] else "failed"}">{esc(verdict)}</span> '
+            f'{chip(status)}</dd>'
+            + (f'<dt>{esc(t["reviewer"])}</dt><dd>{esc(obs["reviewer"])}</dd>' if obs.get("reviewer") else "")
+            + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
+
+
+def comparison(record, evaluation, arts, broken, t):
+    """Every criterion's before and after pictures, one pair per level, so the whole change is seen at once."""
+    pairs = []
+    for c in record["criteria"]:
+        result = evaluation[c["id"]]
+        for level, items in by_level(c, result):
+            cells = []
+            for state in STATES:
+                shown = [obs for obs, _ in items if obs.get("state", "after") == state]
+                obs = next((o for o in shown if arts.get(o["artifact"]) and o["artifact"] not in broken
+                            and arts[o["artifact"]]["kind"] in IMAGE_KINDS), shown[0] if shown else None)
+                if obs is None:
+                    body = f'<p class="cmp-none">{esc(t["no_capture"])}</p>'
+                else:
+                    art = arts.get(obs["artifact"]) if obs["artifact"] not in broken else None
+                    body = (f'<a href="#lb-{esc(art["id"])}"><img loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
+                            if art and art["kind"] in IMAGE_KINDS else f'<p class="cmp-none">{link(art, obs["artifact"])}</p>')
+                    mark = '<span class="ok">✓</span>' if obs["matches"] else '<span class="failed">✕</span>'
+                    more = f' +{len(shown) - 1}' if len(shown) > 1 else ""
+                    body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{esc(more)}</span></p>'
+                cells.append(f'<div><span class="state {state}">{esc(t[state])}</span>{body}</div>')
+            status = result["levels"].get(level, ("missing", ""))[0]
+            pairs.append(f'<div class="pair v-{esc(result["effective"])}"><div class="pair-head">'
+                         f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">{esc(level)}</span>{chip(status)}'
+                         f'<span class="stmt" title="{esc(c.get("statement", ""))}">{esc(c.get("statement", ""))}</span></div>'
+                         f'<div class="pair-body">{"".join(cells)}</div></div>')
+    if not pairs:
+        return ""
+    return (f'<h2 class="num" id="compare">{esc(t["compare"])} <span class="count">{len(pairs)}</span></h2>'
+            f'<div class="pairs">{"".join(pairs)}</div>')
 
 
 def filmstrip(video, arts, broken, cited, t):
@@ -842,7 +915,10 @@ def render_locked(out, lang):
     tally = verdict_tally(evaluation)
     tone, top = hero(record, evaluation, tally, broken, invalid, gate, t)
     sections = [("decisions", t["decisions"]), ("limitations", t["limitations"]), ("next_steps", t["next_steps"]),
-                ("criteria", t["criteria"]), ("evidence", t["index"]), ("runs", t["runs"])]
+                ("criteria", t["criteria"]), ("compare", t["compare"]), ("evidence", t["index"]), ("runs", t["runs"])]
+    overview = comparison(record, evaluation, arts, broken, t)
+    if not overview:
+        sections.remove(("compare", t["compare"]))
 
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -859,7 +935,7 @@ def render_locked(out, lang):
              f'<button type="button" class="btn" data-act="theme" data-label-auto="{esc(t["theme_auto"])}" '
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header><main>',
-             top, action_lists(record, t), criteria_matrix(record, evaluation, tally, t)]
+             top, action_lists(record, t), criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids) for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
