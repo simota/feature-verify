@@ -183,9 +183,12 @@ border-bottom:1px solid var(--line)}
 .kpi dt{font-size:.75rem;color:var(--muted)}
 .kpi dd{margin:2px 0 0;font:600 1.5rem/1.2 var(--mono);font-variant-numeric:tabular-nums}
 .kpi dd small{font-size:.8rem;font-weight:400;color:var(--muted)}.kpi.hot dd{color:var(--failed)}.kpi.cool dd{color:var(--weak)}
+.meter{display:block;height:3px;margin-top:8px;background:var(--surface-2);overflow:hidden}
+.meter span{display:block;height:100%;background:var(--ok)}.kpi.cool .meter span{background:var(--weak)}
+.kpi.hot .meter span{background:var(--failed)}
 .kpi:last-child dd{font:600 1.05rem/1.9 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
-.bar{display:flex;height:6px;overflow:hidden;background:var(--surface-2);margin:0 0 10px}
-.bar span{display:block;height:100%}.bar .Verified{background:var(--ok)}.bar .Partial,.bar .Unverified{background:var(--weak)}
+.bar{display:flex;gap:2px;height:12px;overflow:hidden;background:var(--surface-2);margin:0 0 10px}
+.bar span{display:block;height:100%;min-width:4px}.bar .Verified{background:var(--ok)}.bar .Partial,.bar .Unverified{background:var(--weak)}
 .bar .Unverified{opacity:.55}.bar .Failed{background:var(--failed)}.bar .NotApplicable{background:var(--na)}
 .tally{display:flex;gap:6px;flex-wrap:wrap;margin:0}.tally a{text-decoration:none;font-size:.8rem;font-weight:600;
 border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:2px;padding:1px 10px}
@@ -213,6 +216,11 @@ th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;verti
 th:first-child,td:first-child{padding-left:0}tbody tr:last-child>td{border-bottom:0}
 thead th{color:var(--muted);font-size:.74rem;font-weight:600;white-space:nowrap;letter-spacing:.04em}
 tbody tr:hover>td{background:var(--surface-2)}
+td.lv{text-align:center;border-left:2px solid var(--bg)}td.lv-ok{background:color-mix(in srgb,var(--ok) 12%,transparent)}
+td.lv-weak{background:color-mix(in srgb,var(--weak) 14%,transparent)}
+td.lv-failed{background:color-mix(in srgb,var(--failed) 14%,transparent)}
+td.lv-missing{background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--missing) 12%,transparent) 5px 6px)}
+td.lv-none{color:var(--line-strong)}
 .js table.sortable th{cursor:pointer;user-select:none}.js table.sortable th:after{content:" ↕";opacity:.3}
 th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
 td:first-child>a{font-family:var(--mono);font-size:.84rem}
@@ -230,9 +238,13 @@ border:1px solid color-mix(in srgb,currentColor 45%,transparent);white-space:now
 .alert{border-left:2px solid var(--failed);padding-left:8px}
 .levels{margin:10px 0;padding:0;list-style:none;display:grid;gap:2px}.levels li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
 .levels strong{min-width:56px;font:600 .8rem var(--mono)}
-.obs{display:grid;grid-template-columns:minmax(160px,300px) 1fr;gap:18px;border-top:1px solid var(--line);
+.obs{display:grid;grid-template-columns:minmax(200px,460px) 1fr;gap:18px;border-top:1px solid var(--line);
 padding:14px 0}.obs dl{margin:0;display:grid;align-content:start;grid-template-columns:max-content 1fr;gap:4px 16px}
 .obs dt{color:var(--muted);font-size:.8rem}.obs dd{margin:0}
+.obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px}
+.cases{display:flex;gap:1px;width:120px;max-width:100%;height:5px;margin-top:5px;background:var(--surface-2)}
+.cases span{display:block;height:100%}.cases .passed{background:var(--ok)}.cases .failed{background:var(--failed)}
+.cases .skipped{background:var(--weak)}
 @media (max-width:720px){.obs{grid-template-columns:1fr}.hero h1{font-size:1.5rem}.hero-icon{width:38px;height:38px;font-size:19px}
 .brand span:last-child{display:none}.kpis{grid-template-columns:1fr 1fr}.kpi{border-left:0;padding-left:0;border-top:1px solid var(--line)}
 .kpi:nth-child(-n+2){border-top:0}.lists{grid-template-columns:1fr}.lists>section{padding:12px 0;border-left:0;
@@ -241,7 +253,7 @@ figure{margin:0}figure img,figure video{display:block;width:100%;border:1px soli
 background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
 .strip{display:flex;gap:10px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
-.thumb{width:72px;border-radius:2px;border:1px solid var(--line)}
+.thumb{width:104px;border-radius:2px;border:1px solid var(--line)}
 .player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:2px}
 td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
@@ -451,7 +463,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=()):
         if source and source["id"] not in videos:
             videos.append(source["id"])
         verdict = t["matches"] if obs["matches"] else t["mismatch"]
-        parts.append(f'<div class="obs">{figure}<dl>'
+        parts.append(f'<div class="obs{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
                      f'<dt>{esc(t["level"])}</dt><dd>{esc(obs["level"])} {chip(status)}</dd>'
                      f'<dt>{esc(t["expected"])}</dt><dd>{esc(obs["expected"])}</dd>'
                      f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'
@@ -560,7 +572,7 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
     for run in record["runs"]:
         j = run.get("junit")
         results = (esc(t["junit"].format(passed=j["passed"], tests=j["tests"], failing=j["failures"] + j["errors"] + j.get("flaky", 0),
-                                         skipped=j["skipped"])) if j else esc(run.get("junit_problem", "—")))
+                                         skipped=j["skipped"])) + case_bar(j) if j else esc(run.get("junit_problem", "—")))
         log = arts.get(run.get("log"))
         log_cell = f'<a href="{href(log)}">{esc(log["id"])}</a>' if log and log["id"] not in broken else "—"
         def usable(art_id):
@@ -587,6 +599,17 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
         parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t)}</td></tr>')
     parts.append("</tbody></table></div>")
     return "".join(parts)
+
+
+def case_bar(junit):
+    """Passed, failing and skipped cases as one proportional bar; the text beside it has the counts."""
+    failing = junit["failures"] + junit["errors"] + junit.get("flaky", 0)
+    shares = [("passed", junit["passed"]), ("failed", failing), ("skipped", junit["skipped"])]
+    total = sum(n for _, n in shares)
+    if not total:
+        return ""
+    return ('<span class="cases" aria-hidden="true">' + "".join(
+        f'<span class="{k}" style="width:{100 * n / total:.2f}%"></span>' for k, n in shares if n) + "</span>")
 
 
 def run_details(run, arts, broken, cited_tests, t):
@@ -694,6 +717,12 @@ def conclusion(tally, broken, gate):
     return tone, lines
 
 
+def meter(part, whole):
+    """A thin share bar under a KPI figure; the figure above it carries the value for screen readers."""
+    share = 100 * part / whole if whole else 0
+    return f'<span class="meter" aria-hidden="true"><span style="width:{share:.2f}%"></span></span>'
+
+
 def hero(record, evaluation, tally, broken, invalid, gate, t):
     tone, lines = conclusion(tally, broken, gate)
     total = sum(tally.values())
@@ -705,10 +734,12 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     counting = len(record["runs"]) - len(invalid)
     meta = record["meta"]
     # Red means what it means everywhere else on the page, a failure or changed evidence; a gap is amber.
-    kpis = [(t["kpi_verified"], f'{tally["Verified"]}<small> / {applicable}</small>',
+    kpis = [(t["kpi_verified"], f'{tally["Verified"]}<small> / {applicable}</small>' + meter(tally["Verified"], applicable),
              "cool" if tally["Verified"] < applicable else ""),
-            (t["kpi_evidence"], f'{intact}<small> / {len(record["artifacts"])}</small>', "hot" if broken else ""),
-            (t["kpi_runs"], f'{counting}<small> / {len(record["runs"])}</small>', "cool" if invalid else ""),
+            (t["kpi_evidence"], f'{intact}<small> / {len(record["artifacts"])}</small>' + meter(intact, len(record["artifacts"])),
+             "hot" if broken else ""),
+            (t["kpi_runs"], f'{counting}<small> / {len(record["runs"])}</small>' + meter(counting, len(record["runs"])),
+             "cool" if invalid else ""),
             (t["gate"], esc(t["gate_n"].format(n=len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
     parts = [f'<section class="hero {tone}" aria-labelledby="verdict"><div class="hero-main">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
@@ -768,8 +799,9 @@ def criteria_matrix(record, evaluation, tally, t):
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         cells = "".join(
-            f'<td title="{esc(result["levels"][lvl][1])}">{chip(result["levels"][lvl][0])}</td>'
-            if lvl in result["levels"] else "<td>–</td>" for lvl in LEVELS)
+            f'<td class="lv lv-{esc(result["levels"][lvl][0])}" title="{esc(result["levels"][lvl][1])}">'
+            f'{chip(result["levels"][lvl][0])}</td>'
+            if lvl in result["levels"] else '<td class="lv lv-none">–</td>' for lvl in LEVELS)
         reason = verdict_reason(c, result)
         declared = c.get("verdict")
         differs = ("" if declared == result["computed"] else
