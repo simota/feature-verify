@@ -688,6 +688,13 @@ class EvidenceGate(unittest.TestCase):
         del unreadable["junit"]
         self.criterion(unreadable)
         self.assertEqual(self.result()["checks"][0], ("failed", "cart::total failed in RUN-002"))
+        # Shards whose unique match is another test each: no one test failed by that name.
+        self.criterion(unreadable)["checks"][0]["test"] = "total"
+        for run in self.data["runs"][:-1]:
+            run["dirty"] = True
+        self.add_run(xml="<testsuite><testcase classname='checkout' name='total'/></testsuite>")
+        self.add_run(failed=True)                                  # cart::total fails in this shard
+        self.assertNotEqual(self.result()["checks"][0][0], "failed")
 
     def test_head_runs_from_different_directories_name_the_same_test(self):
         def xml(failed):
@@ -1937,6 +1944,18 @@ class CaptureAndMerge(unittest.TestCase):
                                     sys.executable, "suite.py", "--config", "verify.config.json")
         self.assertEqual(code, 1, text)
         self.assertIn("verify.config.json is tracked", text)
+        # Committed at the pinned head and untracked in a base worktree: still head's file.
+        tree = self.tmp / "base-overlay"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        out = self.tmp / "overlay-at-head"
+        fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~1")
+        (tree / "verify.config.json").write_text('{"forced": "failure"}')
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--overlay", "verify.config.json",
+                                    "--", sys.executable, "suite.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is committed at the pinned head", text)
 
     def test_evidence_the_saved_record_cites_survives_a_late_signal(self):
         data = vrecord.load(self.out)

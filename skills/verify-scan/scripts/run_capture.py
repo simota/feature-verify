@@ -357,6 +357,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if path.exists() and git(cwd, "ls-files", "-z", "--", str(path)):
             raise RecordError(f"{given} is tracked; --overlay names an untracked runner config, and a "
                               "tracked one is used as committed")
+        # ...nor one the pinned head commits (untracked in a base worktree): that file is head's.
+        top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+        with contextlib.suppress(ValueError):
+            name = path.relative_to(top).as_posix()
+            if git(cwd, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
+                raise RecordError(f"{given} is committed at the pinned head; --overlay names a new, "
+                                  "untracked runner config")
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
         if not OVERLAY_NAME.fullmatch(path.name) or OVERLAY_TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
