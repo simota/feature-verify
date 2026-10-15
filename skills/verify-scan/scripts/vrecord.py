@@ -1293,6 +1293,33 @@ def _observation_status(obs, record, arts, broken, runs, invalid):
                   f"{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}")
 
 
+def same_pixels(out, first, second):
+    """Whether two image artifacts show the same picture: the same bytes, or PNGs with the same size and
+    pixels (imagediff.py). Anything it cannot decode counts as different."""
+    if first["sha256"] == second["sha256"]:
+        return True
+    import imagediff
+    return imagediff.compare(safe_artifact_path(out, first["path"]),
+                             safe_artifact_path(out, second["path"]))["status"] == "identical"
+
+
+def unchanged_pictures(out, level, criterion, arts):
+    """Why a level's before and after pictures show no change, or None: each after picture cited at the
+    level has the same pixels as a before one. A pair that differs nowhere cannot show the behaviour
+    the criterion adds, whatever the two observations say about it."""
+    cited = {state: [arts[o["artifact"]] for o in criterion.get("observations", [])
+                     if o["level"] == level and o.get("state", "after") == state and o["artifact"] in arts]
+             for state in ("before", "after")}
+    pairs = []
+    for after in cited["after"]:
+        twin = next((b for b in cited["before"] if same_pixels(out, b, after)), None)
+        if twin is None:
+            return None
+        pairs.append(f"{twin['id']} = {after['id']}")
+    return (f"the before and after {level} pictures are the same ({', '.join(pairs)}); "
+            "they do not show a change" if pairs else None)
+
+
 def failed_evidence(out, record):
     """Each criterion's cited checks and observations whose evidence shows a failure."""
     evaluation = evaluate(out, record)[0]
@@ -1357,6 +1384,8 @@ def evaluate_all(out, record):
             elif states and "before" not in states:
                 # A picture of the change alone does not show what changed.
                 levels[level] = ("weak", f"no before {level} at the pinned base to compare with")
+            elif level in MEDIA_LEVELS and (same := unchanged_pictures(out, level, c, arts)):
+                levels[level] = ("weak", same)
             else:
                 levels[level] = next(i for i, state in zip(items, states or ["after"]) if state == "after")
         # A declared NotApplicable stands for missing evidence, never for evidence of a failure.

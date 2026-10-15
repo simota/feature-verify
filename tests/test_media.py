@@ -9,9 +9,11 @@ import subprocess
 import tempfile
 import unittest
 from unittest import mock
+import zlib
 
 import test_pipeline as fixtures
 
+import imagediff
 import keyframes
 import render
 import vrecord
@@ -69,6 +71,90 @@ class ImageSize(unittest.TestCase):
         self.assertNotIn("width", vrecord.register_artifact(out, record, log, "log"))
         with self.assertRaises(vrecord.RecordError):
             vrecord.register_artifact(out, record, source, "screenshot", width=9)
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    return a if pa <= pb and pa <= pc else b if pb <= pc else c
+
+
+def png(rows, color=6, filters=(0,), palette=b"", alphas=b""):
+    """A PNG of `rows` (bytes in the colour type's layout), each row filtered with the next of
+    `filters` in turn, so a decoder is checked against every filter an encoder may choose."""
+    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+    width, prev, raw = len(rows[0]) // bpp, bytes(len(rows[0])), b""
+    for i, row in enumerate(rows):
+        kind = filters[i % len(filters)]
+        left = [row[j - bpp] if j >= bpp else 0 for j in range(len(row))]
+        corner = [prev[j - bpp] if j >= bpp else 0 for j in range(len(row))]
+        guess = {0: [0] * len(row), 1: left, 2: list(prev),
+                 3: [(a + b) >> 1 for a, b in zip(left, prev)],
+                 4: [paeth(a, b, c) for a, b, c in zip(left, prev, corner)]}[kind]
+        raw += bytes([kind]) + bytes((v - g) & 255 for v, g in zip(row, guess))
+        prev = row
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (imagediff.SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, color, 0, 0, 0))
+            + (chunk(b"PLTE", palette) if palette else b"") + (chunk(b"tRNS", alphas) if alphas else b"")
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+class ImageDiff(unittest.TestCase):
+    # A 3×3 picture in RGBA with varied values, so every filter predicts something non-trivial.
+    RGBA = [b"".join(bytes((x * 70 + y * 20, y * 90, (x + y) * 40, 255)) for x in range(3)) for y in range(3)]
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def write(self, name, data):
+        path = self.tmp / name
+        path.write_bytes(data)
+        return path
+
+    def test_every_filter_and_colour_type_decodes_to_the_same_pixels(self):
+        reference = self.write("ref.png", png(self.RGBA))
+        rgb = [bytes(b for i, b in enumerate(row) if i % 4 != 3) for row in self.RGBA]
+        palette = b"".join(row[i:i + 3] for row in self.RGBA for i in range(0, 12, 4))
+        indexed = [bytes(range(y * 3, y * 3 + 3)) for y in range(3)]
+        variants = {f"filter-{k}.png": png(self.RGBA, filters=(k,)) for k in range(5)}
+        variants["mixed.png"] = png(self.RGBA, filters=(4, 1, 3))
+        variants["rgb.png"] = png(rgb, color=2, filters=(2, 4))
+        variants["palette.png"] = png(indexed, color=3, palette=palette, filters=(1,))
+        for name, data in variants.items():
+            with self.subTest(name):
+                self.assertEqual(imagediff.compare(reference, self.write(name, data))["status"], "identical")
+        grey = png([bytes((10, 20)), bytes((30, 40))], color=0, filters=(3,))
+        self.assertEqual(imagediff.decode(self.write("grey.png", grey))[2][1], bytes((30, 30, 30, 255, 40, 40, 40, 255)))
+
+    def test_a_change_is_counted_boxed_and_drawn(self):
+        changed = [bytearray(row) for row in self.RGBA]
+        changed[1][4:8] = b"\x00\x00\x00\xff"     # (1, 1)
+        changed[2][8:12] = b"\x00\x00\x00\xff"    # (2, 2)
+        before = self.write("before.png", png(self.RGBA))
+        after = self.write("after.png", png([bytes(r) for r in changed], filters=(4,)))
+        result = imagediff.compare(before, after)
+        self.assertEqual(result, {"status": "changed", "changed": 2, "total": 9, "box": (1, 1, 2, 2)})
+        width, height, rows = imagediff.decode(self.write("diff.png", imagediff.composite(before, after, result)))
+        self.assertEqual((width, height), (3, 3))
+        self.assertEqual(rows[1][4:7], bytes(imagediff.MARK))      # a changed pixel
+        self.assertEqual(rows[2][4:7], bytes(imagediff.MARK))      # the box's edge
+        self.assertEqual(rows[0][0:3], bytes(imagediff.FADE[v] for v in self.RGBA[0][0:3]))  # outside: faded
+
+    def test_other_sizes_and_formats_are_not_compared(self):
+        small = self.write("small.png", png(self.RGBA[:2]))
+        self.assertEqual(imagediff.compare(small, self.write("big.png", png(self.RGBA))),
+                         {"status": "resized", "before_size": (3, 2), "after_size": (3, 3)})
+        result = imagediff.compare(small, self.write("photo.jpg", jpeg(3, 2)))
+        self.assertEqual(result["status"], "unsupported")
+        whole = png(self.RGBA)
+        for cut in (20, len(whole) - 30):
+            with self.subTest(cut=cut):
+                self.assertEqual(imagediff.compare(small, self.write(f"cut-{cut}.png", whole[:cut]))["status"],
+                                 "unsupported")
+        self.assertIsNone(imagediff.composite(small, small))
 
 
 class Keyframes(unittest.TestCase):
@@ -243,6 +329,29 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(render.SCRIPT_HASH, base64.b64encode(hashlib.sha256(render.SCRIPT.encode()).digest()).decode())
         self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
         self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
+
+    def test_each_image_pair_folds_its_diff_under_the_pictures(self):
+        self.full_run()
+        self.merge_criterion()
+        page, _ = self.page()
+        overview = page[page.index('id="compare"'):page.index('<section class="crit')]
+        # The pictures stay the default view; the diff is folded under each pair and opens in the viewer.
+        self.assertIn('href="#lb-ART-012"', overview)
+        self.assertIn('href="#lb-ART-006"', overview)
+        self.assertIn('<details class="diff"><summary>Diff · 100.00% of pixels changed · box x=0 y=0 1×1</summary>'
+                      '<a href="#lb-diff-AC-001-visual"><img loading="lazy" src="data:image/png;base64,', overview)
+        self.assertIn('id="lb-diff-AC-001-video"', overview)
+        self.assertIn("ART-012 → ART-006", overview)
+
+    def test_the_same_picture_before_and_after_shows_no_change(self):
+        with mock.patch.object(fixtures, "PNG_BEFORE", fixtures.PNG):
+            self.full_run()
+        self.merge_criterion()
+        page, text = self.page()
+        self.assertIn('<p class="diff-note weak">Before and after have the same pixels: no change is shown</p>', page)
+        self.assertNotIn('<details class="diff">', page)
+        self.assertIn("visual: the before and after visual pictures are the same (ART-012 = ART-006)", text)
+        self.assertIn("video: the before and after video pictures are the same (ART-016 = ART-014)", text)
 
     def test_a_required_level_with_nothing_cited_shows_as_an_empty_pair(self):
         self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",

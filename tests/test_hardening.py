@@ -83,7 +83,7 @@ class EvidenceGate(unittest.TestCase):
         observations, expected = [], {}
         for state, commit in (("after", self.data["meta"]["head"]), ("before", self.data["meta"]["base"])):
             media = self.out / f"media-{state}.png"
-            media.write_bytes(fixtures.PNG)
+            media.write_bytes(fixtures.PNG_BEFORE if state == "before" else fixtures.PNG)
             shot = vrecord.register_artifact(self.out, self.data, media, "screenshot", commit=commit, manual=True)
             video = self.out / f"media-{state}.webm"
             video.write_bytes(fixtures.WEBM)

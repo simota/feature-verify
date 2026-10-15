@@ -63,6 +63,9 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 `visual`/`video` レベルは `"state": "before"` の観察（base run の収集物か `artifact_capture.py --state before`）が
 なければ ok にならず（`before:visual` 等の期待文も PLAN で先に記録する）、テストを持つ基準は引用テストの base run の結果が
 なければゲートで拒否する。変更後だけでは何が変わったかを示せないため。limitations に書いても免除しない。
+引用した after の画像がすべて before のどれかと画素まで同一なら、そのレベルは weak に留まる（観察の申告によらない）。
+比較ブロックは各 PNG の組に差分（変化した画素の割合・範囲・強調画像）を折りたたんで添える。差分は記録せず、
+ハッシュ済みの 2 ファイルから描画時に `imagediff.py` が計算する。
 
 ## 改ざん・取り違えへの対策
 
