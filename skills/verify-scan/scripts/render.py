@@ -349,8 +349,7 @@ var(--surface-3) 0 75%,transparent 0);background-size:16px 16px}
 .handle{position:absolute;top:0;bottom:0;left:var(--pos,50%);width:2px;margin-left:-1px;background:var(--accent);pointer-events:none}
 .handle:after{content:"⇔";position:absolute;top:50%;left:50%;width:26px;height:26px;transform:translate(-50%,-50%);border-radius:50%;
 background:var(--surface);border:2px solid var(--accent);color:var(--accent);font-size:13px;display:grid;place-items:center}
-.stage .state{position:absolute;top:8px;z-index:1;background:var(--surface);box-shadow:var(--shadow)}
-.stage .state.before{left:8px}.stage .state.after{right:8px}
+.stage-head{display:flex;justify-content:space-between;max-width:100%;margin:0 auto 6px}
 .stage input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;z-index:2}
 .slider{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px auto 0;font-size:.78rem;color:var(--muted)}
 .slider input{width:min(320px,60%);accent-color:var(--accent)}
@@ -828,13 +827,15 @@ def picture_size(art):
     return f'{art["width"]}×{art["height"]} px · ' if art.get("width") and art.get("height") else ""
 
 
-def fit(*pictures):
+def fit(*pictures, shape=True):
     """The style of a box with the larger picture's shape, as wide as it may be without passing 62% of
-    the window's height; a picture fitted into it fills it, so marks in percent land on its pixels."""
+    the window's height; a picture fitted into it fills it, so marks in percent land on its pixels.
+    Without `shape`, only the width: a row above the box that lines up with it."""
     sizes = [(a.get("width"), a.get("height")) for a in pictures]
     w, h = max(sizes, key=lambda s: (s[0] or 0) * (s[1] or 0))
     w, h = (w, h) if w and h else (4, 3)
-    return f'aspect-ratio:{w}/{h};width:min(100%,calc(62vh*{w / h:.4f}))'
+    width = f'width:min(100%,calc(62vh*{w / h:.4f}))'
+    return f'aspect-ratio:{w}/{h};{width}' if shape else width
 
 
 def image_compare(pair_id, cells, pictures, stage, diff, t):
@@ -858,11 +859,13 @@ def image_compare(pair_id, cells, pictures, stage, diff, t):
             + "".join(f'<label class="l-{m}" for="{esc(name)}-{m}">{esc(label)}</label>' for m, label in modes)
             + f'</div>{toggle}{diff["note"]}{diff["regions"]}</div>')
 
+    # Which side is before and which after is said above the stage, never over the pictures and their marks.
+    head = (f'<p class="stage-head" style="{fit(before, after, shape=False)}"><span class="state before">{esc(t["before"])}</span>'
+            f'<span class="state after">{esc(t["after"])}</span></p>')
+
     def layers(extra):
-        return (f'<div class="stage checker" style="{stage}"><img src="{href(before)}" alt="{esc(before["id"])}">'
-                f'<img class="top-img" src="{href(after)}" alt="{esc(after["id"])}">{diff["marks"]}'
-                f'<span class="state before">{esc(t["before"])}</span><span class="state after">{esc(t["after"])}</span>'
-                f"{extra}</div>")
+        return (f'{head}<div class="stage checker" style="{stage}"><img src="{href(before)}" alt="{esc(before["id"])}">'
+                f'<img class="top-img" src="{href(after)}" alt="{esc(after["id"])}">{diff["marks"]}{extra}</div>')
     swipe = layers(f'<span class="handle" aria-hidden="true"></span><input class="js-only" type="range" min="0" max="100" '
                    f'value="50" data-mix="swipe" aria-label="{esc(t["swipe_pos"])}">')
     onion = (layers("") + f'<p class="slider js-only"><span>{esc(t["before"])}</span><input type="range" min="0" max="100" '

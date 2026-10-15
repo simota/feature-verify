@@ -378,6 +378,10 @@ class Dashboard(unittest.TestCase):
         # Swipe and onion skin lay the after picture over the before one; the sliders are the script's.
         self.assertIn('<img src="evidence/screenshot/ART-012-cart.png" alt="ART-012">'
                       '<img class="top-img" src="evidence/screenshot/ART-006-cart.png" alt="ART-006">', overview)
+        # Before and after are named above the stage, so no label covers a picture or its marks.
+        self.assertIn('<p class="stage-head" style="width:min(100%,calc(62vh*1.0000))"><span class="state before">Before</span>'
+                      '<span class="state after">After</span></p><div class="stage checker"', overview)
+        self.assertNotRegex(overview, r'<div class="stage checker"(?:(?!</div>).)*class="state ')
         self.assertIn('data-mix="swipe"', overview)
         self.assertIn('data-mix="onion"', overview)
         self.assertIn('<a href="#lb-diff-AC-001-visual"><img class="checker" loading="lazy" src="data:image/png;base64,', overview)
