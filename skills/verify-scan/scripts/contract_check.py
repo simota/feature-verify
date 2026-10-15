@@ -55,6 +55,18 @@ def violations_locked(out, allow, render):
             yield f"{name} has the wrong file type or is a symlink"
 
     evaluation, broken = evaluate(out, record)
+    yield from record_violations(record, evaluation, broken)
+
+    if render and (out / "dashboard.html").is_file() and not (out / "dashboard.html").is_symlink():
+        digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
+        match = STAMP.search((out / "dashboard.html").read_text(encoding="utf-8", errors="replace"))
+        if not match or match.group(1) != digest:
+            yield "dashboard.html was not rendered from the current verification.json; re-run render.py"
+
+
+def record_violations(record, evaluation, broken):
+    """The violations the record itself carries, apart from the output set and the dashboard stamp;
+    render.py shows them on the page it draws."""
     for problem in broken.values():
         yield problem
 
@@ -104,12 +116,6 @@ def violations_locked(out, allow, render):
         # A more cautious declared verdict is what the report counts, so it is named like any gap.
         if evaluation[cid]["effective"] != "Verified" and not named(cid):
             yield f"{cid} is {evaluation[cid]['effective']}; name it in limitations or decisions"
-
-    if render and (out / "dashboard.html").is_file() and not (out / "dashboard.html").is_symlink():
-        digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
-        match = STAMP.search((out / "dashboard.html").read_text(encoding="utf-8", errors="replace"))
-        if not match or match.group(1) != digest:
-            yield "dashboard.html was not rendered from the current verification.json; re-run render.py"
 
 
 def main(argv=None):
