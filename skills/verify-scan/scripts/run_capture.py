@@ -267,9 +267,10 @@ def base_changes_problem(cwd, meta, overlay):
         # The executable bit is part of the copy too (a helper a test runs), where git tracks it.
         if file_mode and (head[name][0] == "100755") != bool(path.stat().st_mode & 0o100):
             return f"{name} differs from its version at the pinned head in its executable bit"
-        # As git would store it here (clean filters), or byte for byte as head's blob or as a checkout
-        # of it writes it here (core.autocrlf, eol attributes): never merely similar.
-        if git(top, "hash-object", "--", name) != head[name][2] and not checked_out_copy(top, meta["head"], name):
+        # Byte for byte as head's blob or as a checkout of it writes it here (core.autocrlf, eol
+        # attributes, smudge filters): the test reads these bytes, and a clean filter that drops
+        # some could make other bytes hash alike.
+        if not checked_out_copy(top, meta["head"], name):
             return f"{name} differs from its version at the pinned head"
     # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
     # inside a submodule) is judged as a head run's checkout is.
@@ -361,7 +362,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
         with contextlib.suppress(ValueError):
             name = path.relative_to(top).as_posix()
-            if git(cwd, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
+            if git(top, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
                 raise RecordError(f"{given} is committed at the pinned head; --overlay names a new, "
                                   "untracked runner config")
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.

@@ -695,6 +695,12 @@ class EvidenceGate(unittest.TestCase):
         self.add_run(xml="<testsuite><testcase classname='checkout' name='total'/></testsuite>")
         self.add_run(failed=True)                                  # cart::total fails in this shard
         self.assertNotEqual(self.result()["checks"][0][0], "failed")
+        # Nor when one clean run holds the selector twice and another fails the one it names alone.
+        for run in self.data["runs"][:-1]:
+            run["dirty"] = True
+        self.add_run(xml="<testsuite><testcase classname='cart' name='total'/>"
+                         "<testcase classname='other' name='total'/></testsuite>")
+        self.assertNotEqual(self.result()["checks"][0][0], "failed")
 
     def test_head_runs_from_different_directories_name_the_same_test(self):
         def xml(failed):
@@ -1954,6 +1960,21 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
                                     "--cwd", str(tree), "--junit", "out/junit.xml", "--overlay", "verify.config.json",
                                     "--", sys.executable, "suite.py", "--config", "verify.config.json")
+        self.assertEqual(code, 1, text)
+        self.assertIn("verify.config.json is committed at the pinned head", text)
+        (tree / "sub").mkdir()
+        (tree / "sub/verify.config.json").write_text('{"forced": "failure"}')
+        fixtures.git(self.repo, "rm", "-q", "--cached", "verify.config.json")
+        (self.repo / "sub").mkdir()
+        (self.repo / "sub/verify.config.json").write_text("{}")
+        fixtures.git(self.repo, "add", "sub")
+        fixtures.git(self.repo, "commit", "-q", "-m", "config in a subdirectory")
+        sub_out = self.tmp / "overlay-in-sub"
+        fixtures.quiet(record.main, "init", str(sub_out), "--feature", "f", "--repo", str(self.repo),
+                       "--head", "HEAD", "--base", "HEAD~2")
+        code, text = fixtures.quiet(run_capture.main, str(sub_out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree / "sub"), "--junit", "out/junit.xml", "--overlay",
+                                    "verify.config.json", "--", sys.executable, "x.py", "--config", "verify.config.json")
         self.assertEqual(code, 1, text)
         self.assertIn("verify.config.json is committed at the pinned head", text)
 

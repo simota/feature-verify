@@ -958,8 +958,9 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
             # One test across the runs: sharded runs may each hold another case of that name.
             named = {r["id"]: find_case(r, check["test"]) for r in clean}
             identities = {case_identity(c, run_root(r)) for r in clean for c in [named[r["id"]]] if c}
+            ambiguous = any(sum(case_matches(check["test"], c) for c in r["junit"]["cases"]) > 1 for r in clean)
             counted = [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
-            if counted and len(identities) == 1:
+            if counted and len(identities) == 1 and not ambiguous:
                 return "failed", f"{check['test']} failed in {', '.join(counted)}"
         failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
                                                  for c in r["junit"]["cases"])]
