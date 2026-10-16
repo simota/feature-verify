@@ -26,7 +26,10 @@ alone):
   budget, every sample on a shared scale (inline SVG) and the reason; per
   output observation: the captured text, the first before and after marked
   line by line where they differ
-- per cited video: the player, then a filmstrip of its keyframes in time
+- per cited video: the player with captions built from the observations of
+  its keyframes (narrate.py) and, when narrate.py made one, the narrated copy
+  beside it (marked when its captions differ from the current ones), then a
+  filmstrip of its keyframes in time
   order (cited frames highlighted); each timestamp links into the video
   (`video.webm#t=4.0`), and a contact sheet, when extracted, is shown whole
 - an evidence index of every artifact: kind, run, size, dimensions, time,
@@ -46,7 +49,7 @@ and collapse, the swipe and onion-skin sliders, the sidebar's position, and
 keyboard navigation in the image viewer (a CSS-only viewer without it).
 Record text is only ever escaped into the page, never handed to
 the script as code. The policy allows media only from the output directory,
-which opens offline as a unit. The page carries
+which opens offline as a unit, and inline captions. The page carries
 <meta name="verify-scan-source" content="sha256:..."> with the digest of the
 record it was rendered from; contract_check.py compares it.
 
@@ -88,6 +91,8 @@ TEXT = {
            "video": "動画", "sheet": "コンタクトシート", "open": "原寸で開く", "close": "閉じる",
            "differs": "申告と証拠からの判定が異なります", "estimated": "推定", "rendered": "生成元",
            "problems": "収集時の問題", "cited_tag": "観察で引用", "via": "経由",
+           "captions": "字幕", "narration": "ナレーション付き",
+           "narration_stale": "この音声は今の観察と異なる字幕から作られています。narrate.py を実行し直してください",
            "tally": "{verdict} {count} 件 / 全 {total} 件",
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
            "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
@@ -135,6 +140,8 @@ TEXT = {
            "sheet": "Contact sheet", "open": "Open full size", "close": "Close",
            "differs": "The declared verdict differs from the computed one", "estimated": "estimated",
            "rendered": "Rendered from", "problems": "Capture problems", "cited_tag": "cited",
+           "captions": "Captions", "narration": "Narrated",
+           "narration_stale": "This narration speaks captions that differ from the current observations; run narrate.py again",
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
@@ -385,7 +392,7 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .strip{display:flex;gap:10px;overflow-x:auto;padding:4px 0 8px}.strip figure{flex:0 0 150px}
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
 .thumb{width:104px;border-radius:4px;border:1px solid var(--line)}
-.player{max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
+.players{display:flex;flex-wrap:wrap;gap:16px}.player{flex:1 1 320px;max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
 td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:0;border-bottom:1px solid var(--line);padding:6px 0}
@@ -662,7 +669,7 @@ def perf_table(details, t):
             f'<th>{esc(t["status"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None):
+def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, lang="en"):
     # The headline is the verdict the report counts (a more cautious declaration wins); the alert
     # below says when the evidence alone would give another.
     parts = [f'<section class="crit v-{esc(result["effective"])}" id="{esc(c["id"])}"><div class="crit-head">'
@@ -724,7 +731,8 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None):
         parts.append("</div>")
     cited = {obs["artifact"] for obs in c.get("observations", [])}
     for video_id in videos:
-        parts.append(filmstrip(arts[video_id], arts, broken, cited, t))
+        parts.append(filmstrip(arts[video_id], arts, broken, cited, t,
+                               (tracks or {}).get(video_id, ("", None, False)), lang))
     parts.append("</section>")
     return "".join(parts)
 
@@ -947,7 +955,33 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
             f'<div class="pairs">{"".join(pairs)}</div>')
 
 
-def filmstrip(video, arts, broken, cited, t):
+def captions_track(captions, t, lang):
+    """The video's captions (narrate.py, from the record) as a track inlined in the page."""
+    if not captions:
+        return ""
+    src = "data:text/vtt;base64," + base64.b64encode(captions.encode("utf-8")).decode()
+    return f'<track kind="captions" default srclang="{esc(lang)}" label="{esc(t["captions"])}" src="{src}">'
+
+
+def video_tracks(record, arts, broken):
+    """Per video: its captions built from the record now, and its newest intact narration with whether
+    that narration still speaks those captions."""
+    import narrate
+    tracks = {}
+    for video in arts.values():
+        if video["kind"] != "video":
+            continue
+        timed = narrate.cues(record, video["id"])
+        captions = narrate.webvtt(timed) if timed else ""
+        spoken = [a for a in arts.values() if a["kind"] == "narration" and a.get("derived_from") == video["id"]
+                  and a["id"] not in broken]
+        narration = spoken[-1] if spoken else None
+        current = bool(narration and captions and narration.get("cues_sha256") == narrate.cues_digest(captions))
+        tracks[video["id"]] = (captions, narration, current)
+    return tracks
+
+
+def filmstrip(video, arts, broken, cited, t, track=("", None, False), lang="en"):
     candidates = sorted((a for a in arts.values() if a.get("derived_from") == video["id"]
                          and a["kind"] == "keyframe" and not a.get("sheet") and a["id"] not in broken),
                         key=lambda a: (a["id"] not in cited, a["id"]))
@@ -962,11 +996,20 @@ def filmstrip(video, arts, broken, cited, t):
     sheets = [a for a in arts.values() if a.get("derived_from") == video["id"] and a.get("sheet")
               and a["id"] not in broken]
     poster = f' poster="{href(frames[0])}"' if frames else ""
-    parts = [f'<h4>{esc(t["video"])} {esc(video["id"])}</h4><div class="player">'
-             f'<video controls preload="metadata"{poster} src="{href(video)}"></video>'
+    captions, narration, current = track
+    subtitles = captions_track(captions, t, lang)
+    parts = [f'<h4>{esc(t["video"])} {esc(video["id"])}</h4><div class="players"><div class="player">'
+             f'<video controls preload="metadata"{poster} src="{href(video)}">{subtitles}</video>'
              f'<p class="note">sha256:{esc(video["sha256"][:12])} · {esc(human_bytes(video["bytes"]))}'
              + (f' · {frames[-1]["video_duration_s"]:g}s' if frames and frames[-1].get("video_duration_s") else "")
              + "</p></div>"]
+    if narration:
+        # Out of date, the current captions would not match what it says: it shows its speech alone.
+        parts.append(f'<div class="player"><p class="note"><strong>{esc(t["narration"])}</strong> '
+                     f'{link(narration, narration["id"])}' + (f' · {esc(narration["voice"])}' if narration.get("voice") else "")
+                     + f'</p><video controls preload="metadata"{poster} src="{href(narration)}">{subtitles if current else ""}</video>'
+                     + ("" if current else f'<p class="note weak">{esc(t["narration_stale"])}</p>') + "</div>")
+    parts.append("</div>")
     if frames:
         parts.append('<div class="strip">' + "".join(
             f'<div class="{"cited" if f["id"] in cited else ""}">{media(f, t, video, compact=True)}'
@@ -1323,7 +1366,7 @@ def render_locked(out, lang):
     parts = [f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
              '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-             f'img-src \'self\' data:; media-src \'self\'; style-src \'unsafe-inline\'; script-src \'sha256-{SCRIPT_HASH}\'; '
+             f'img-src \'self\' data:; media-src \'self\' data:; style-src \'unsafe-inline\'; script-src \'sha256-{SCRIPT_HASH}\'; '
              'base-uri \'none\'; form-action \'none\'">',
              f'<meta name="verify-scan-source" content="sha256:{digest}">',
              f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
@@ -1340,7 +1383,9 @@ def render_locked(out, lang):
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:
         parts.append(f'<h2 id="details">{esc(t["details"])} <span class="count">{len(record["criteria"])}</span></h2>')
-    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts) for c in record["criteria"])
+    tracks = video_tracks(record, arts, broken)
+    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts, tracks, lang)
+                 for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'

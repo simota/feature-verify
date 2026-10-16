@@ -9,12 +9,14 @@ import subprocess
 import tempfile
 import unittest
 from unittest import mock
+import wave
 import zlib
 
 import test_pipeline as fixtures
 
 import imagediff
 import keyframes
+import narrate
 import render
 import vrecord
 
@@ -305,6 +307,146 @@ class Keyframes(unittest.TestCase):
             code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--no-sheet")
         self.assertEqual(code, 1, text)
         self.assertEqual([a["kind"] for a in self.artifacts()], ["video"])
+
+
+class Narration(unittest.TestCase):
+    setUp = fixtures.Pipeline.setUp
+    merge = fixtures.Pipeline.merge
+
+    def observed_video(self, observed="Toast <b>Saved</b> --> shown"):
+        """A video (ART-001) with keyframes at 0, 1.5 (cited) and 3.0 of a 4-second video."""
+        video = self.scratch / "clip.webm"
+        video.write_bytes(fixtures.WEBM)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
+        record = json.loads((self.out / vrecord.RECORD).read_text())
+        frame = self.scratch / "frame-001.png"
+        frame.write_bytes(fixtures.PNG)
+        for at in (0.0, 1.5, 3.0):                                   # ART-002..004
+            vrecord.register_artifact(self.out, record, frame, "keyframe", derived_from="ART-001",
+                                      commit=record["meta"]["head"], at_s=at, video_duration_s=4.0)
+        vrecord.save(self.out, record)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "A toast confirms the save", "levels": ["unit", "video"],
+                                  "expected": {"video": "toast appears"}}]})
+        self.observe(observed)
+
+    def observe(self, observed):
+        code, text = self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-003", "level": "video", "expected": "toast appears", "observed": observed,
+             "matches": True}]}]})
+        self.assertEqual(code, 0, text)
+
+    def record(self):
+        return json.loads((self.out / vrecord.RECORD).read_text())
+
+    def fake_tools(self, calls):
+        def execute(command, **kwargs):
+            calls.append(command)
+            if "-o" in command:                                      # say: a short WAV per cue
+                with wave.open(command[command.index("-o") + 1], "wb") as clip:
+                    clip.setnchannels(1)
+                    clip.setsampwidth(2)
+                    clip.setframerate(8000)
+                    clip.writeframes(b"\x01\x00" * 4000)
+            else:                                                    # ffmpeg: the narrated copy
+                Path(command[-1]).write_bytes(fixtures.WEBM + b" narrated")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        return execute
+
+    def narrate(self, *extra):
+        calls = []
+        with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name if name in ("say", "ffmpeg") else None), \
+                mock.patch.object(narrate.subprocess, "run", side_effect=self.fake_tools(calls)):
+            code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko", *extra)
+        return code, text, calls
+
+    def test_captions_open_with_the_criteria_then_say_what_each_cited_frame_shows(self):
+        self.observed_video()
+        timed = narrate.cues(self.record(), "ART-001")
+        self.assertEqual(timed, [(0.0, 1.5, "AC-001: A toast confirms the save"),
+                                 (1.5, 4.0, "AC-001 (変更後): Toast <b>Saved</b> --> shown")])
+        captions = narrate.webvtt(timed)
+        self.assertTrue(captions.startswith("WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.500\n"), captions)
+        self.assertIn("00:00:01.500 --> 00:00:04.000\nAC-001 (変更後): Toast &lt;b&gt;Saved&lt;/b&gt; → shown\n",
+                      captions)
+
+    def test_narration_is_a_copy_beside_the_video_never_evidence(self):
+        self.observed_video()
+        code, text, calls = self.narrate()
+        self.assertEqual(code, 0, text)
+        self.assertEqual([c[0] for c in calls], ["say", "say", "ffmpeg"])
+        self.assertIn("Kyoko", calls[0])
+        mux = calls[-1]
+        self.assertIn("-c:v", mux)
+        self.assertEqual(mux[mux.index("-c:v") + 1], "copy")
+        record = self.record()
+        video, narration = record["artifacts"][0], record["artifacts"][-1]
+        self.assertEqual(video["sha256"], hashlib.sha256(fixtures.WEBM).hexdigest())
+        self.assertEqual((narration["kind"], narration["derived_from"], narration["tts"], narration["voice"]),
+                         ("narration", "ART-001", "say", "Kyoko"))
+        self.assertTrue(narration["path"].startswith("evidence/narration/ART-005-clip-narrated"), narration["path"])
+        captions = narrate.webvtt(narrate.cues(record, "ART-001"))
+        self.assertEqual(narration["cues_sha256"], narrate.cues_digest(captions))
+        code, _ = self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-005", "level": "video", "expected": "toast appears", "observed": "toast appears",
+             "matches": True}]}]})
+        self.assertEqual(code, 0)
+        evaluated = vrecord.evaluate(self.out, self.record())[0]["AC-001"]
+        self.assertEqual(evaluated["levels"]["video"],
+                         ("weak", "ART-005 is not a keyframe extracted from a captured video"))
+
+    def test_the_dashboard_captions_every_player_and_flags_an_outdated_narration(self):
+        self.observed_video()
+        self.assertEqual(self.narrate()[0], 0)
+        fixtures.quiet(render.main, str(self.out), "--lang", "en")
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("media-src 'self' data:;", page)
+        vtt = base64.b64encode(narrate.webvtt(narrate.cues(self.record(), "ART-001")).encode()).decode()
+        self.assertEqual(page.count(f'<track kind="captions" default srclang="en" label="Captions" '
+                                    f'src="data:text/vtt;base64,{vtt}">'), 2)
+        self.assertIn('src="evidence/narration/ART-005-clip-narrated.webm"', page)
+        self.assertNotIn("run narrate.py again", page)
+        self.observe("Toast Saved shown, then gone")
+        fixtures.quiet(render.main, str(self.out), "--lang", "en")
+        page = (self.out / "dashboard.html").read_text()
+        self.assertIn("run narrate.py again", page)
+        self.assertEqual(page.count("<track "), 1)                  # an outdated narration speaks alone
+
+    def test_a_video_no_observation_cites_is_refused(self):
+        video = self.scratch / "clip.webm"
+        video.write_bytes(fixtures.WEBM)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(video))
+        code, text, calls = self.narrate()
+        self.assertEqual(code, 1, text)
+        self.assertIn("no observation cites a keyframe of ART-001", text)
+        self.assertEqual(calls, [])
+
+    def test_without_a_synthesizer_the_narration_is_not_made(self):
+        self.observed_video()
+        with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: "ffmpeg" if name == "ffmpeg" else None):
+            code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001")
+        self.assertEqual(code, 3, text)
+        self.assertIn("no speech synthesizer", text)
+        self.assertNotIn("narration", [a["kind"] for a in self.record()["artifacts"]])
+
+    @unittest.skipUnless(FFMPEG and (shutil.which("say") or shutil.which("espeak-ng")),
+                         "ffmpeg or a speech synthesizer is not installed")
+    def test_a_real_video_gets_spoken_captions(self):
+        clip = self.scratch / "clip.webm"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=3:size=160x120:rate=10", "-c:v", "libvpx", str(clip)], check=True)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1", "--no-sheet")[0], 0)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "A test pattern plays", "levels": ["unit", "video"],
+                                  "expected": {"video": "pattern"}}]})
+        self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-003", "level": "video", "expected": "pattern", "observed": "colour bars",
+             "matches": True}]}]})
+        code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001")
+        self.assertEqual(code, 0, text)
+        narrated = self.out / self.record()["artifacts"][-1]["path"]
+        probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(narrated)], capture_output=True, text=True).stderr
+        self.assertIn("Audio: opus", probe)
+        self.assertIn("Subtitle: webvtt", probe)
 
 
 class Dashboard(unittest.TestCase):

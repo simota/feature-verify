@@ -33,6 +33,7 @@ One record, `<out>/verification.json`, is the single source of the report. Scrip
 - `record.py` — `init` (pins `head`/`base`) and `merge` (criteria fragments; enforces immutability of `statement`/`source`/`expected`, levels only grow, failure evidence can't be dropped).
 - `run_capture.py` (+ `junit.py`) — runs a test command, records the run, log, JUnit and fresh media; decides dirty/unusable runs. Only path that writes `runs`.
 - `artifact_capture.py`, `keyframes.py` — register manual captures and video keyframes/contact sheets as artifacts.
+- `narrate.py` — a narrated copy of a video (`narration` artifact, never evidence): captions built from the observations of its keyframes (`cues`, also used by `render.py` for every player's caption track), spoken by `say`/`espeak-ng` and muxed by ffmpeg.
 - `contract_check.py` — the gate (`record_violations`): integrity, freshness, falsification, stability, verdict ceilings, required before/after media. `render.py` calls it to show violations on the dashboard.
 - `render.py` — `dashboard.html` from the record plus the chat summary on stdout. The page is self-contained: inline CSS, ja/en label dict `TEXT` (keep both languages' keys in sync), and one inline `SCRIPT` allowed by its SHA-256 in the CSP. Record text is only ever HTML-escaped into the page, never passed to the script. The page carries a `verify-scan-source` meta digest of the record that `contract_check.py` compares.
 

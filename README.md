@@ -38,6 +38,7 @@ python3 $S/run_capture.py out --level unit --label head --junit .pytest-out/juni
 # e2e: see skills/verify-scan/reference/e2e.md (overlay config, --reporter=junit, --retries=0, ignored paths)
 python3 $S/keyframes.py out ART-012 --scene 0.02  # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json
+python3 $S/narrate.py out ART-012                 # after the last observations: spoken captions
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input
 ```
@@ -48,12 +49,13 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
-| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video filmstrips, evidence index; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
+| `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
+| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests |
 
 Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
 The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed only for
-keyframes; extraction has a bounded timeout (`keyframes.py --timeout`).
+keyframes and narration (which also needs `say` or `espeak-ng`); extraction has a bounded timeout (`keyframes.py --timeout`).
 
 ## Evidence integrity and limits
 
