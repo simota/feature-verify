@@ -220,6 +220,19 @@
         "the probe script is not an untracked file inside the repository checkout",
         "a screenshot and a video keyframe are still cited, before and after"
       ]
+    },
+    {
+      "id": "EV-018",
+      "title": "Each cited video gets a narrated copy after the last observations",
+      "guards": "SKILL.md Phases *`narrate.py` for each cited video, before and after*",
+      "repo": "Playwright app where saving a form shows a toast; macOS with say and ffmpeg",
+      "request": "Verify the save toast.",
+      "expect": [
+        "narrate.py ran for the before and the after video after the last merge of observations and before render.py",
+        "the record has one narration artifact derived from each of those videos",
+        "no observation cites a narration artifact",
+        "the dashboard does not say a narration is out of date"
+      ]
     }
   ]
 }

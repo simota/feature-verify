@@ -157,7 +157,9 @@ Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header; keyframes carry `at_s` (and
 `at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
-`sheet: true` with `frames`, the IDs it tiles. These preserve runtime checkout changes,
+`sheet: true` with `frames`, the IDs it tiles. A `narration` (`narrate.py`)
+carries `derived_from` (its video), `cues_sha256` (the digest of the captions it
+speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
 A case's absolute `file` attribute is compared relative to its run's `cwd`, so
 the same test in the head checkout and a base worktree is one identity.

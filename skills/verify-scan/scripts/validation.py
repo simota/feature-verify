@@ -276,11 +276,14 @@ def validate_record(record):
                 identifier(artifact[key], "RUN" if key == "run" else "ART", f"{artifact['id']}.{key}")
         if "manual" in artifact:
             require(type(artifact["manual"]) is bool, f"{artifact['id']}: invalid manual flag")
-        for key in ("origin", "source", "note", "captured"):
+        for key in ("origin", "source", "note", "captured", "tts", "voice"):
             if key in artifact:
                 text(artifact[key], f"{artifact['id']}.{key}", empty=True)
         if "commit" in artifact:
             text(artifact["commit"], f"{artifact['id']}.commit")
+        if "cues_sha256" in artifact:
+            require(isinstance(artifact["cues_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", artifact["cues_sha256"]),
+                    f"{artifact['id']}: invalid cues_sha256")
         for key in ("width", "height"):
             if key in artifact:
                 require(type(artifact[key]) is int and artifact[key] > 0, f"{artifact['id']}: invalid {key}")

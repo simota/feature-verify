@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Captions and a spoken narration for a recorded video.
+
+    python3 narrate.py OUT ART-NNN [--voice NAME] [--timeout SECONDS]
+
+A video says nothing about what a reader should look for. Its captions are
+built from the record: an opening cue naming each criterion whose observations
+cite the video's keyframes, then, at each cited keyframe's `at_s`, what the
+observation saw there (`observed`), each line headed by its criterion ID and
+whether the video shows the app before or after the change. `render.py` lays
+the same captions over every player on the dashboard, from the record at render
+time, so they never fall behind the observations.
+
+This script speaks those captions (macOS `say`, else `espeak-ng` or `espeak`)
+and lets ffmpeg mux the speech and the captions next to the video's own
+streams into a copy, registered as a `narration` artifact with `derived_from`
+set to the video. The video is copied, never re-encoded and never replaced: the
+narration is a presentation of reviewed evidence, never evidence itself, and
+no observation can cite it. Its `cues_sha256` is the digest of the captions it
+speaks; when later observations change them, the dashboard says the narration
+is out of date — run this again after the last observations merge.
+
+- `--voice NAME`: the synthesizer's voice. By default a voice of the record's
+  language (`meta.lang`) when the synthesizer has one, else its default
+- Each cue is spoken from its time, or after the previous one ends when that
+  is later, so cues never talk over each other; speech that runs past the end
+  of the video prints a warning
+
+Every call to the synthesizer and ffmpeg has --timeout seconds (default 120).
+Like keyframes.py, ffmpeg reads a copy whose SHA-256 is checked against the
+record before and after.
+
+Exit codes: 0 narrated, 1 refused (nothing cites the video's keyframes yet,
+or the video changed), 2 unreadable record, 3 no synthesizer, ffmpeg missing or
+failed (record "narration not made: <reason>" in limitations; the dashboard
+still shows the captions).
+"""
+import argparse
+import hashlib
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import wave
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from keyframes import VIDEO_FORMATS, ffmpeg, recorded_video  # noqa: E402
+from vrecord import (RecordError, locked, register_artifact, registering, safe_artifact_path,  # noqa: E402
+                     save, sha256_file)
+
+# A last cue with no video length to end at stays on screen this long.
+CUE_SECONDS = 4.0
+STATE = {"ja": {"before": "変更前", "after": "変更後"}, "en": {"before": "Before", "after": "After"}}
+# `say` voices tried first per language; the first one installed is used.
+SAY_VOICES = {"ja": ("Kyoko", "Otoya"), "en": ("Samantha", "Alex", "Daniel")}
+SAY_VOICE_LINE = re.compile(r"^(.+?)\s{2,}([a-z]{2,3})_[A-Za-z0-9]+\s+#")
+# Container → (audio codec, caption codec) the muxer accepts.
+CODECS = {".webm": ("libopus", "webvtt"), ".mp4": ("aac", "mov_text"), ".mov": ("aac", "mov_text")}
+LANGUAGE_TAG = {"ja": "jpn", "en": "eng"}
+
+
+def cues(record, video_id):
+    """(start, end, text) in time order, from the observations citing the video's single keyframes."""
+    lang = record["meta"].get("lang", "ja")
+    labels = STATE.get(lang, STATE["en"])
+    frames = {a["id"]: a for a in record["artifacts"] if a.get("derived_from") == video_id
+              and a["kind"] == "keyframe" and not a.get("sheet") and a.get("at_s") is not None}
+    duration = video_duration(record, video_id)
+    spoken, opening = {}, []
+    for c in record["criteria"]:
+        for obs in c.get("observations", []):
+            frame = frames.get(obs["artifact"])
+            if not frame:
+                continue
+            line = f'{c["id"]} ({labels[obs.get("state", "after")]}): {one_line(obs["observed"])}'
+            spoken.setdefault(frame["at_s"], [])
+            if line not in spoken[frame["at_s"]]:
+                spoken[frame["at_s"]].append(line)
+            heading = f'{c["id"]}: {one_line(c.get("statement", ""))}'
+            if heading not in opening:
+                opening.append(heading)
+    if not spoken:
+        return []
+    timeline = sorted(spoken.items())
+    if timeline[0][0] > 0:
+        timeline.insert(0, (0.0, opening))
+    else:
+        timeline[0] = (0.0, opening + timeline[0][1])
+    result = []
+    for i, (start, lines) in enumerate(timeline):
+        if i + 1 < len(timeline):
+            end = timeline[i + 1][0]
+        else:
+            end = duration if duration and duration > start else start + CUE_SECONDS
+        result.append((start, end, " / ".join(lines)))
+    return result
+
+
+def video_duration(record, video_id):
+    """The video's length as keyframes.py read it from ffmpeg, or None."""
+    return max((a["video_duration_s"] for a in record["artifacts"] if a.get("derived_from") == video_id
+                and a.get("video_duration_s")), default=None)
+
+
+def one_line(text):
+    return " ".join(str(text).split())
+
+
+def stamp(seconds):
+    millis = round(seconds * 1000)
+    return f"{millis // 3_600_000:02d}:{millis // 60_000 % 60:02d}:{millis // 1000 % 60:02d}.{millis % 1000:03d}"
+
+
+def webvtt(timed):
+    """The cues as a WebVTT file; cue text is plain text, so markup and the arrow cannot be injected."""
+    blocks = ["WEBVTT"]
+    for i, (start, end, text) in enumerate(timed, 1):
+        text = text.replace("-->", "→").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        blocks.append(f"{i}\n{stamp(start)} --> {stamp(end)}\n{text}")
+    return "\n\n".join(blocks) + "\n"
+
+
+def cues_digest(captions):
+    return hashlib.sha256(captions.encode("utf-8")).hexdigest()
+
+
+def synthesizer(voice, lang, timeout):
+    """(name, voice, function writing a WAV of a text file) for the first speech synthesizer found."""
+    say = shutil.which("say")
+    if say:
+        if voice is None:
+            voice = default_say_voice(say, lang, timeout)
+
+        def speak(text_file, wav):
+            return [say, *(["-v", voice] if voice else []), "--file-format=WAVE", "--data-format=LEI16@22050",
+                    "-o", str(wav), "-f", str(text_file)]
+        return "say", voice, speak
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if espeak:
+        voice = voice or lang
+
+        def speak(text_file, wav):
+            return [espeak, "-v", voice, "-w", str(wav), "-f", str(text_file)]
+        return Path(espeak).name, voice, speak
+    raise RecordError("no speech synthesizer found (say, espeak-ng or espeak)", code=3)
+
+
+def default_say_voice(say, lang, timeout):
+    """An installed voice of the language, preferring a known natural one; None keeps the system's."""
+    try:
+        listing = subprocess.run([say, "-v", "?"], capture_output=True, text=True, errors="replace",
+                                 timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    voices = [(m[1], m[2]) for m in map(SAY_VOICE_LINE.match, listing.splitlines()) if m]
+    names = [name for name, language in voices if language == lang]
+    return next((name for name in SAY_VOICES.get(lang, ()) if name in names), names[0] if names else None)
+
+
+def run(command, timeout, what):
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RecordError(f"{what} failed: {exc}", code=3) from exc
+    if proc.returncode != 0:
+        raise RecordError(f"{what} failed: {proc.stderr.strip()[:300]}", code=3)
+
+
+def speak_all(timed, speak, scratch, timeout):
+    """One WAV per cue, then a single track with each cue placed at its time (or after the previous
+    one ends), padded with silence. Returns the track and when its speech ends."""
+    clips = []
+    for i, (_, _, text) in enumerate(timed):
+        text_file, wav = scratch / f"cue-{i:03d}.txt", scratch / f"cue-{i:03d}.wav"
+        text_file.write_text(text, encoding="utf-8")
+        run(speak(text_file, wav), timeout, "speech synthesis")
+        clips.append(wav)
+    track, params, position = scratch / "narration.wav", None, 0
+    with wave.open(str(track), "wb") as joined:
+        for (start, _, _), clip in zip(timed, clips):
+            try:
+                reader = wave.open(str(clip), "rb")
+            except (OSError, EOFError, wave.Error) as exc:
+                raise RecordError(f"speech synthesis wrote no readable WAV: {exc}", code=3) from exc
+            with reader:
+                shape = (reader.getnchannels(), reader.getsampwidth(), reader.getframerate())
+                if params is None:
+                    params = shape
+                    joined.setnchannels(shape[0])
+                    joined.setsampwidth(shape[1])
+                    joined.setframerate(shape[2])
+                elif shape != params:
+                    raise RecordError("speech synthesis wrote cues in different audio formats", code=3)
+                begin = max(position, round(start * shape[2]))
+                joined.writeframes(b"\x00" * (begin - position) * shape[0] * shape[1])
+                frames = reader.getnframes()
+                joined.writeframes(reader.readframes(frames))
+                position = begin + frames
+    return track, position / params[2]
+
+
+def mux(binary, source, track, captions, lang, target, timeout):
+    audio, subtitle = CODECS[source.suffix.lower()]
+    proc = ffmpeg(binary, ["-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+                           "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
+                           "-f", "wav", "-i", str(track), "-f", "webvtt", "-i", str(captions),
+                           "-map", "0:v", "-map", "1:a", "-map", "0:a?", "-map", "2:s",
+                           "-c:v", "copy", "-c:a", audio, "-c:s", subtitle,
+                           "-metadata:s:a:0", f"language={LANGUAGE_TAG.get(lang, 'und')}",
+                           "-metadata:s:s:0", f"language={LANGUAGE_TAG.get(lang, 'und')}", str(target)], timeout)
+    if proc.returncode != 0 or not target.is_file():
+        raise RecordError(f"ffmpeg could not add the narration: {proc.stderr.strip()[:300]}", code=3)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("out")
+    parser.add_argument("video")
+    parser.add_argument("--voice")
+    parser.add_argument("--timeout", type=float, default=120)
+    args = parser.parse_args(argv)
+    try:
+        if not math.isfinite(args.timeout) or args.timeout <= 0:
+            raise RecordError("--timeout must be positive and finite")
+        with tempfile.TemporaryDirectory() as scratch_name:
+            scratch = Path(scratch_name)
+            with locked(args.out):
+                record, video = recorded_video(args.out, args.video)
+                suffix = Path(video["path"]).suffix.lower()
+                if suffix not in CODECS:
+                    raise RecordError(f"{args.video}: cannot narrate a {suffix or 'suffixless'} video")
+                timed = cues(record, video["id"])
+                if not timed:
+                    raise RecordError(f"no observation cites a keyframe of {args.video}: run keyframes.py and "
+                                      "merge the observations first")
+                lang = record["meta"].get("lang", "ja")
+                source = scratch / ("source" + suffix)
+                shutil.copyfile(safe_artifact_path(args.out, video["path"]), source)
+            if sha256_file(source) != video["sha256"]:
+                raise RecordError("video changed while being copied for narration")
+            binary = shutil.which("ffmpeg")
+            if not binary:
+                raise RecordError("ffmpeg not found", code=3)
+            tool, voice, speak = synthesizer(args.voice, lang, args.timeout)
+            track, spoken_until = speak_all(timed, speak, scratch, args.timeout)
+            captions = webvtt(timed)
+            (scratch / "captions.vtt").write_text(captions, encoding="utf-8")
+            target = scratch / (Path(video["path"]).stem.split("-", 2)[-1] + "-narrated" + suffix)
+            mux(binary, source, track, scratch / "captions.vtt", lang, target, args.timeout)
+            with locked(args.out):
+                record, current = recorded_video(args.out, args.video)
+                if current["sha256"] != video["sha256"]:
+                    raise RecordError(f"{args.video} changed in the record during narration")
+                if cues(record, video["id"]) != timed:
+                    raise RecordError("observations changed during narration: run narrate.py again")
+                with registering(args.out, record):
+                    entry = register_artifact(args.out, record, target, "narration", derived_from=video["id"],
+                                              run=video.get("run"), commit=video.get("commit"),
+                                              cues_sha256=cues_digest(captions), tts=tool, voice=voice)
+                    save(args.out, record)
+        print(f"{entry['id']} narration of {args.video}: {len(timed)} cues, {tool}"
+              + (f" ({voice})" if voice else "") + f" {entry['path']}")
+        duration = video_duration(record, video["id"])
+        if duration and spoken_until > duration + 0.5:
+            print(f"warning: the narration runs to t={spoken_until:.1f}s, past the video's end at t={duration:g}s",
+                  file=sys.stderr)
+    except RecordError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return exc.code
+    except OSError as exc:
+        print(f"unreadable: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

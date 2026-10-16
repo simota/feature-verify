@@ -42,7 +42,8 @@ CRITERION_ID = re.compile(r"AC-[0-9]{3}")
 RUN_LABELS = ("head", "base", "mutant")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
-ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "log", "junit", "output", "other")
+# A narration is a copy of a video with spoken captions (narrate.py): shown, never cited as evidence.
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "log", "junit", "output", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
 TEXT_KINDS = ("log", "junit", "output", "other")
 # Measured by run_capture.py itself for every timed repetition; lower is better for each.
