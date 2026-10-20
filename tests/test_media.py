@@ -291,6 +291,29 @@ class Keyframes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("only 1 frame(s) passed --scene 0.3", text)
 
+    def test_scene_mode_keeps_frame_times_on_old_and_new_ffmpeg(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(fixtures.WEBM)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+        # ffmpeg 4.x lacks -fps_mode; later releases dropped -vsync.
+        for known, unknown in (("-fps_mode", "vsync"), ("-vsync", "fps_mode")):
+            calls = []
+
+            def ffmpeg(command, **kwargs):
+                calls.append(command)
+                if known not in command:
+                    return subprocess.CompletedProcess(command, 1, "", f"Unrecognized option '{unknown}'.\n"
+                                                                       "Error splitting the argument list")
+                (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
+                return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+
+            with self.subTest(option=known), mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                    mock.patch.object(keyframes.subprocess, "run", side_effect=ffmpeg):
+                code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", "0.3", "--no-sheet")
+                self.assertEqual(code, 0, text)
+                self.assertIn(known, calls[-1])
+                self.assertEqual(calls[-1][calls[-1].index(known) + 1], "vfr")
+
     def test_video_changed_during_extraction_is_refused(self):
         source = self.scratch / "clip.webm"
         source.write_bytes(fixtures.WEBM)

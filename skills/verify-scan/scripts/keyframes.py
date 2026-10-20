@@ -80,15 +80,19 @@ def extract(binary, source, scratch, args):
     frame and interval positions stand in for them; `duration` is the video's length in seconds
     as ffmpeg reports it, or None."""
     if args.scene is not None:
-        # eq(n,0) keeps the opening state; vfr keeps the selected frames' own times
-        # (-vsync rather than -fps_mode, which ffmpeg 4.x lacks).
-        selection = ["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", "-vsync", "vfr"]
+        # eq(n,0) keeps the opening state; vfr keeps the selected frames' own times. ffmpeg 5.1
+        # added -fps_mode and later releases dropped -vsync, so -vsync is the fallback for 4.x.
+        selections = [["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", option, "vfr"]
+                      for option in ("-fps_mode", "-vsync")]
     else:
-        selection = ["-vf", f"fps=1/{args.every},showinfo"]
-    proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe",
-                           "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
-                           *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
-                  args.timeout)
+        selections = [["-vf", f"fps=1/{args.every},showinfo"]]
+    for selection in selections:
+        proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe",
+                               "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
+                               *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
+                      args.timeout)
+        if "Unrecognized option 'fps_mode'" not in proc.stderr:
+            break
     # By number: past frame-999 the names stop sorting in time order (frame-1000 < frame-101).
     frames = sorted(scratch.glob("frame-*.png"), key=lambda frame: int(frame.stem.partition("-")[2]))
     if proc.returncode != 0 or not frames:
