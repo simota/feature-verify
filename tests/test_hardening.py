@@ -1,5 +1,6 @@
 """Adversarial regressions for the evidence gate, capture and record boundaries."""
 import copy
+import errno
 import json
 import os
 import signal
@@ -613,7 +614,7 @@ class EvidenceGate(unittest.TestCase):
                       fixtures.quiet(contract_check.main, str(self.out), "--no-render")[1])
 
     def test_symlinked_spelling_of_the_checkout_is_the_same_case(self):
-        real = self.out / "real"
+        real = self.out.resolve() / "real"                           # a run's cwd is resolved
         real.mkdir()
         alias = self.out / "alias"
         alias.symlink_to(real, target_is_directory=True)
@@ -1949,7 +1950,7 @@ class CaptureAndMerge(unittest.TestCase):
         meta = json.loads((out / vrecord.RECORD).read_text())["meta"]
         self.assertIn("out/tests/test_hidden.py differs", run_capture.base_changes_problem(tree, meta, []) or "")
         # A copy found before the run is never excused as the overlay, even as a link to it.
-        overlay = tree / "verify.config.json"
+        overlay = (tree / "verify.config.json").resolve()               # as run_capture.py names it
         overlay.write_text("{}")
         (tree / "out/tests/test_hidden.py").unlink()
         (tree / "out/tests/test_hidden.py").symlink_to(overlay)
@@ -2023,9 +2024,16 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "config", "--unset", "core.trustctime")
         status.write_text("pass\n")
         self.assertIsNone(vrecord.dirty_reason(self.repo))
-        # A name that is not UTF-8 is recorded, not a crash after the tests ran.
+
+    def test_a_name_that_is_not_utf8_is_recorded_as_dirty(self):
+        # Recorded, not a crash after the tests ran.
         odd = self.repo / os.fsdecode(b"not\xe9s.txt")
-        odd.write_text("x")
+        try:
+            odd.write_text("x")
+        except OSError as exc:
+            if exc.errno != errno.EILSEQ:
+                raise
+            self.skipTest("this file system only stores UTF-8 names (APFS)")
         code, text = self.run_suite("unit", "head")
         self.assertEqual(code, 3, text)
         run = self.saved()["runs"][-1]
