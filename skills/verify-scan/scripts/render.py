@@ -669,7 +669,7 @@ def perf_table(details, t):
             f'<th>{esc(t["status"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, lang="en"):
+def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, captions_lang="ja"):
     # The headline is the verdict the report counts (a more cautious declaration wins); the alert
     # below says when the evidence alone would give another.
     parts = [f'<section class="crit v-{esc(result["effective"])}" id="{esc(c["id"])}"><div class="crit-head">'
@@ -732,7 +732,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
     cited = {obs["artifact"] for obs in c.get("observations", [])}
     for video_id in videos:
         parts.append(filmstrip(arts[video_id], arts, broken, cited, t,
-                               (tracks or {}).get(video_id, ("", None, False)), lang))
+                               (tracks or {}).get(video_id, ("", None, False)), captions_lang))
     parts.append("</section>")
     return "".join(parts)
 
@@ -956,7 +956,8 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
 
 
 def captions_track(captions, t, lang):
-    """The video's captions (narrate.py, from the record) as a track inlined in the page."""
+    """The video's captions (narrate.py, from the record) as a track inlined in the page. LANG is the
+    record's language, which the captions are written in, not the page's."""
     if not captions:
         return ""
     src = "data:text/vtt;base64," + base64.b64encode(captions.encode("utf-8")).decode()
@@ -971,7 +972,7 @@ def video_tracks(record, arts, broken):
     for video in arts.values():
         if video["kind"] != "video":
             continue
-        timed = narrate.cues(record, video["id"])
+        timed = narrate.cues(record, video["id"], broken)
         captions = narrate.webvtt(timed) if timed else ""
         spoken = [a for a in arts.values() if a["kind"] == "narration" and a.get("derived_from") == video["id"]
                   and a["id"] not in broken]
@@ -981,7 +982,7 @@ def video_tracks(record, arts, broken):
     return tracks
 
 
-def filmstrip(video, arts, broken, cited, t, track=("", None, False), lang="en"):
+def filmstrip(video, arts, broken, cited, t, track=("", None, False), captions_lang="ja"):
     candidates = sorted((a for a in arts.values() if a.get("derived_from") == video["id"]
                          and a["kind"] == "keyframe" and not a.get("sheet") and a["id"] not in broken),
                         key=lambda a: (a["id"] not in cited, a["id"]))
@@ -997,7 +998,7 @@ def filmstrip(video, arts, broken, cited, t, track=("", None, False), lang="en")
               and a["id"] not in broken]
     poster = f' poster="{href(frames[0])}"' if frames else ""
     captions, narration, current = track
-    subtitles = captions_track(captions, t, lang)
+    subtitles = captions_track(captions, t, captions_lang)
     parts = [f'<h4>{esc(t["video"])} {esc(video["id"])}</h4><div class="players"><div class="player">'
              f'<video controls preload="metadata"{poster} src="{href(video)}">{subtitles}</video>'
              f'<p class="note">sha256:{esc(video["sha256"][:12])} · {esc(human_bytes(video["bytes"]))}'
@@ -1384,7 +1385,8 @@ def render_locked(out, lang):
     if record["criteria"]:
         parts.append(f'<h2 id="details">{esc(t["details"])} <span class="count">{len(record["criteria"])}</span></h2>')
     tracks = video_tracks(record, arts, broken)
-    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts, tracks, lang)
+    parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts, tracks,
+                                   record["meta"].get("lang", "ja"))
                  for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
