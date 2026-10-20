@@ -7,18 +7,21 @@ A video says nothing about what a reader should look for. Its captions are
 built from the record: an opening cue naming each criterion whose observations
 cite the video's keyframes, then, at each cited keyframe's `at_s`, what the
 observation saw there (`observed`), each line headed by its criterion ID and
-whether the video shows the app before or after the change. `render.py` lays
-the same captions over every player on the dashboard, from the record at render
-time, so they never fall behind the observations.
+whether the video shows the app before or after the change. A keyframe whose
+bytes changed since capture says nothing. `render.py` lays the same captions
+over every player on the dashboard, from the record at render time, so they
+never fall behind the observations.
 
 This script speaks those captions (macOS `say`, else `espeak-ng` or `espeak`)
-and lets ffmpeg mux the speech and the captions next to the video's own
-streams into a copy, registered as a `narration` artifact with `derived_from`
-set to the video. The video is copied, never re-encoded and never replaced: the
-narration is a presentation of reviewed evidence, never evidence itself, and
-no observation can cite it. Its `cues_sha256` is the digest of the captions it
-speaks; when later observations change them, the dashboard says the narration
-is out of date — run this again after the last observations merge.
+and lets ffmpeg mux the speech and the captions with the video into a copy
+(the narration is the first audio track; the video's own audio, if any, is
+re-encoded after it), registered as a `narration` artifact with `derived_from`
+set to the video. The video stream is copied, never re-encoded, and the video
+is never replaced: the narration is a presentation of reviewed evidence, never
+evidence itself, and no observation can cite it. Its `cues_sha256` is the
+digest of the captions it speaks; when later observations change them, the
+dashboard says the narration is out of date — run this again after the last
+observations merge.
 
 - `--voice NAME`: the synthesizer's voice. By default a voice of the record's
   language (`meta.lang`) when the synthesizer has one, else its default
@@ -31,9 +34,10 @@ Like keyframes.py, ffmpeg reads a copy whose SHA-256 is checked against the
 record before and after.
 
 Exit codes: 0 narrated, 1 refused (nothing cites the video's keyframes yet,
-or the video changed), 2 unreadable record, 3 no synthesizer, ffmpeg missing or
-failed (record "narration not made: <reason>" in limitations; the dashboard
-still shows the captions).
+the video changed, a container other than .webm/.mp4/.mov, or an invalid
+--timeout), 2 unreadable record, 3 no synthesizer, a synthesizer that wrote no
+audio, ffmpeg missing or failed (record "narration not made: <reason>" in
+limitations; the dashboard still shows the captions).
 """
 import argparse
 import hashlib
@@ -48,26 +52,29 @@ import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from keyframes import VIDEO_FORMATS, ffmpeg, recorded_video  # noqa: E402
-from vrecord import (RecordError, locked, register_artifact, registering, safe_artifact_path,  # noqa: E402
-                     save, sha256_file)
+from vrecord import (RecordError, artifact_problems, locked, register_artifact, registering,  # noqa: E402
+                     safe_artifact_path, save, sha256_file)
 
 # A last cue with no video length to end at stays on screen this long.
 CUE_SECONDS = 4.0
 STATE = {"ja": {"before": "変更前", "after": "変更後"}, "en": {"before": "Before", "after": "After"}}
 # `say` voices tried first per language; the first one installed is used.
 SAY_VOICES = {"ja": ("Kyoko", "Otoya"), "en": ("Samantha", "Alex", "Daniel")}
-SAY_VOICE_LINE = re.compile(r"^(.+?)\s{2,}([a-z]{2,3})_[A-Za-z0-9]+\s+#")
-# Container → (audio codec, caption codec) the muxer accepts.
-CODECS = {".webm": ("libopus", "webvtt"), ".mp4": ("aac", "mov_text"), ".mov": ("aac", "mov_text")}
+SAY_VOICE_LINE = re.compile(r"^(.+?)\s+([a-z]{2,3})_[A-Za-z0-9]+\s+#")
+# Container → (audio codec, caption codec) the muxer accepts. WebM stores the WebVTT as written:
+# re-encoding it decodes `&lt;` back into `<`, which a player then reads as a tag.
+CODECS = {".webm": ("libopus", "copy"), ".mp4": ("aac", "mov_text"), ".mov": ("aac", "mov_text")}
 LANGUAGE_TAG = {"ja": "jpn", "en": "eng"}
 
 
-def cues(record, video_id):
-    """(start, end, text) in time order, from the observations citing the video's single keyframes."""
+def cues(record, video_id, broken=()):
+    """(start, end, text) in time order, from the observations citing the video's single keyframes.
+    A keyframe in BROKEN (vrecord.artifact_problems) no longer shows what was observed: it says nothing."""
     lang = record["meta"].get("lang", "ja")
     labels = STATE.get(lang, STATE["en"])
     frames = {a["id"]: a for a in record["artifacts"] if a.get("derived_from") == video_id
-              and a["kind"] == "keyframe" and not a.get("sheet") and a.get("at_s") is not None}
+              and a["kind"] == "keyframe" and not a.get("sheet") and a.get("at_s") is not None
+              and a["id"] not in broken}
     duration = video_duration(record, video_id)
     spoken, opening = {}, []
     for c in record["criteria"]:
@@ -197,6 +204,9 @@ def speak_all(timed, speak, scratch, timeout):
                 begin = max(position, round(start * shape[2]))
                 joined.writeframes(b"\x00" * (begin - position) * shape[0] * shape[1])
                 frames = reader.getnframes()
+                if not frames:
+                    # A sandboxed `say` exits 0 with an empty WAV: a silent narration would pass as made.
+                    raise RecordError("speech synthesis wrote no audio", code=3)
                 joined.writeframes(reader.readframes(frames))
                 position = begin + frames
     return track, position / params[2]
@@ -232,7 +242,13 @@ def main(argv=None):
                 suffix = Path(video["path"]).suffix.lower()
                 if suffix not in CODECS:
                     raise RecordError(f"{args.video}: cannot narrate a {suffix or 'suffixless'} video")
-                timed = cues(record, video["id"])
+                broken = artifact_problems(args.out, record)
+                timed = cues(record, video["id"], broken)
+                if not timed and cues(record, video["id"]):
+                    frames = {a["id"] for a in record["artifacts"] if a.get("derived_from") == video["id"]}
+                    cited = frames & {o["artifact"] for c in record["criteria"] for o in c.get("observations", [])}
+                    raise RecordError(f"every keyframe of {args.video} the observations cite changed since capture: "
+                                      + "; ".join(broken[art] for art in sorted(cited & broken.keys())))
                 if not timed:
                     raise RecordError(f"no observation cites a keyframe of {args.video}: run keyframes.py and "
                                       "merge the observations first")
@@ -254,7 +270,7 @@ def main(argv=None):
                 record, current = recorded_video(args.out, args.video)
                 if current["sha256"] != video["sha256"]:
                     raise RecordError(f"{args.video} changed in the record during narration")
-                if cues(record, video["id"]) != timed:
+                if cues(record, video["id"], artifact_problems(args.out, record)) != timed:
                     raise RecordError("observations changed during narration: run narrate.py again")
                 with registering(args.out, record):
                     entry = register_artifact(args.out, record, target, "narration", derived_from=video["id"],

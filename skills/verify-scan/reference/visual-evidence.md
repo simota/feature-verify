@@ -98,10 +98,11 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
 
 Every video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each
-cited keyframe's time, what the observation saw there. `render.py` builds them
-from the record each time, so they follow the observations. After the last
-observations merge (JUDGE), give each cited video, before and after, a spoken
-narration of the same captions:
+cited keyframe's time, what the observation saw there (a keyframe whose bytes
+changed since capture says nothing). `render.py` builds them from the record
+each time, so they follow the observations. After the last observations merge
+(JUDGE), give each cited video, before and after, a spoken narration of the
+same captions:
 
 ```sh
 python3 <skill>/scripts/narrate.py <out> ART-012              # --voice NAME to pick another voice
@@ -110,11 +111,12 @@ python3 <skill>/scripts/narrate.py <out> ART-012              # --voice NAME to 
 It speaks the captions with macOS `say` (else `espeak-ng`/`espeak`), in a
 voice of the record's language, and has ffmpeg add the speech and the captions
 to a copy of the video, registered as a `narration` artifact beside it (the
-video's own stream is copied, never re-encoded). A narration is never evidence:
+video stream is copied, never re-encoded). A narration is never evidence:
 no observation cites it, and a frame is still reviewed through its keyframe.
 When observations change after it was made, the dashboard marks it out of date;
-run `narrate.py` again. Without a synthesizer or ffmpeg (exit 3), the captions
-still show; record `narration not made: <reason>` in `limitations`.
+run `narrate.py` again. Without a synthesizer or ffmpeg, or when the synthesizer
+writes no audio (a sandboxed `say` can; exit 3), the captions still show;
+record `narration not made: <reason>` in `limitations`.
 
 ## Review protocol
 

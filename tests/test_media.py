@@ -291,6 +291,29 @@ class Keyframes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("only 1 frame(s) passed --scene 0.3", text)
 
+    def test_scene_mode_keeps_frame_times_on_old_and_new_ffmpeg(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(fixtures.WEBM)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+        # ffmpeg 4.x lacks -fps_mode; later releases dropped -vsync.
+        for known, unknown in (("-fps_mode", "vsync"), ("-vsync", "fps_mode")):
+            calls = []
+
+            def ffmpeg(command, **kwargs):
+                calls.append(command)
+                if known not in command:
+                    return subprocess.CompletedProcess(command, 1, "", f"Unrecognized option '{unknown}'.\n"
+                                                                       "Error splitting the argument list")
+                (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
+                return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+
+            with self.subTest(option=known), mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                    mock.patch.object(keyframes.subprocess, "run", side_effect=ffmpeg):
+                code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", "0.3", "--no-sheet")
+                self.assertEqual(code, 0, text)
+                self.assertIn(known, calls[-1])
+                self.assertEqual(calls[-1][calls[-1].index(known) + 1], "vfr")
+
     def test_video_changed_during_extraction_is_refused(self):
         source = self.scratch / "clip.webm"
         source.write_bytes(fixtures.WEBM)
@@ -338,7 +361,7 @@ class Narration(unittest.TestCase):
     def record(self):
         return json.loads((self.out / vrecord.RECORD).read_text())
 
-    def fake_tools(self, calls):
+    def fake_tools(self, calls, speech=b"\x01\x00" * 4000):
         def execute(command, **kwargs):
             calls.append(command)
             if "-o" in command:                                      # say: a short WAV per cue
@@ -346,16 +369,16 @@ class Narration(unittest.TestCase):
                     clip.setnchannels(1)
                     clip.setsampwidth(2)
                     clip.setframerate(8000)
-                    clip.writeframes(b"\x01\x00" * 4000)
+                    clip.writeframes(speech)
             else:                                                    # ffmpeg: the narrated copy
                 Path(command[-1]).write_bytes(fixtures.WEBM + b" narrated")
             return subprocess.CompletedProcess(command, 0, "", "")
         return execute
 
-    def narrate(self, *extra):
+    def narrate(self, *extra, speech=b"\x01\x00" * 4000):
         calls = []
         with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name if name in ("say", "ffmpeg") else None), \
-                mock.patch.object(narrate.subprocess, "run", side_effect=self.fake_tools(calls)):
+                mock.patch.object(narrate.subprocess, "run", side_effect=self.fake_tools(calls, speech)):
             code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko", *extra)
         return code, text, calls
 
@@ -378,6 +401,7 @@ class Narration(unittest.TestCase):
         mux = calls[-1]
         self.assertIn("-c:v", mux)
         self.assertEqual(mux[mux.index("-c:v") + 1], "copy")
+        self.assertEqual(mux[mux.index("-c:s") + 1], "copy")         # WebM keeps the escaped WebVTT as is
         record = self.record()
         video, narration = record["artifacts"][0], record["artifacts"][-1]
         self.assertEqual(video["sha256"], hashlib.sha256(fixtures.WEBM).hexdigest())
@@ -401,7 +425,8 @@ class Narration(unittest.TestCase):
         page = (self.out / "dashboard.html").read_text()
         self.assertIn("media-src 'self' data:;", page)
         vtt = base64.b64encode(narrate.webvtt(narrate.cues(self.record(), "ART-001")).encode()).decode()
-        self.assertEqual(page.count(f'<track kind="captions" default srclang="en" label="Captions" '
+        # The captions are in the record's language (ja), whatever the page's.
+        self.assertEqual(page.count(f'<track kind="captions" default srclang="ja" label="Captions" '
                                     f'src="data:text/vtt;base64,{vtt}">'), 2)
         self.assertIn('src="evidence/narration/ART-005-clip-narrated.webm"', page)
         self.assertNotIn("run narrate.py again", page)
@@ -410,6 +435,37 @@ class Narration(unittest.TestCase):
         page = (self.out / "dashboard.html").read_text()
         self.assertIn("run narrate.py again", page)
         self.assertEqual(page.count("<track "), 1)                  # an outdated narration speaks alone
+
+    def test_a_keyframe_changed_since_capture_says_nothing(self):
+        self.observed_video()
+        self.assertEqual(self.narrate()[0], 0)
+        record = self.record()
+        (self.out / record["artifacts"][2]["path"]).write_bytes(fixtures.PNG + b"tampered")      # ART-003
+        broken = vrecord.artifact_problems(self.out, record)
+        self.assertEqual(narrate.cues(record, "ART-001", broken), [])
+        fixtures.quiet(render.main, str(self.out), "--lang", "en")
+        page = (self.out / "dashboard.html").read_text()
+        self.assertNotIn("<track ", page)
+        self.assertIn("run narrate.py again", page)
+        code, text, _ = self.narrate()
+        self.assertEqual(code, 1, text)
+        self.assertIn("every keyframe of ART-001 the observations cite changed since capture: ART-003", text)
+
+    def test_a_synthesizer_that_writes_no_audio_makes_no_narration(self):
+        self.observed_video()
+        code, text, calls = self.narrate(speech=b"")
+        self.assertEqual(code, 3, text)
+        self.assertIn("speech synthesis wrote no audio", text)
+        self.assertNotIn("ffmpeg", [c[0] for c in calls])
+        self.assertNotIn("narration", [a["kind"] for a in self.record()["artifacts"]])
+
+    def test_a_voice_of_the_language_is_found_however_its_line_is_spaced(self):
+        listing = ("Albert              en_US    # Hello! My name is Albert.\n"
+                   "Eddy (日本語（日本）) ja_JP    # こんにちは！\n")
+        with mock.patch.object(narrate.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, listing, "")):
+            self.assertEqual(narrate.default_say_voice("say", "ja", 5), "Eddy (日本語（日本）)")
+            self.assertEqual(narrate.default_say_voice("say", "en", 5), "Albert")
 
     def test_a_video_no_observation_cites_is_refused(self):
         video = self.scratch / "clip.webm"
@@ -439,14 +495,19 @@ class Narration(unittest.TestCase):
         self.merge({"criteria": [{"id": "AC-001", "statement": "A test pattern plays", "levels": ["unit", "video"],
                                   "expected": {"video": "pattern"}}]})
         self.merge({"criteria": [{"id": "AC-001", "observations": [
-            {"artifact": "ART-003", "level": "video", "expected": "pattern", "observed": "colour bars",
+            {"artifact": "ART-003", "level": "video", "expected": "pattern", "observed": "colour bars <b> & more",
              "matches": True}]}]})
         code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001")
+        if code == 3 and "speech synthesis wrote no audio" in text:
+            self.skipTest("the speech synthesizer makes no sound here (a sandboxed say)")
         self.assertEqual(code, 0, text)
         narrated = self.out / self.record()["artifacts"][-1]["path"]
         probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(narrated)], capture_output=True, text=True).stderr
         self.assertIn("Audio: opus", probe)
         self.assertIn("Subtitle: webvtt", probe)
+        subtitles = subprocess.run([FFMPEG, "-v", "error", "-i", str(narrated), "-map", "0:s", "-c:s", "copy",
+                                    "-f", "webvtt", "-"], capture_output=True, text=True).stdout
+        self.assertIn("colour bars &lt;b&gt; &amp; more", subtitles)
 
 
 class Dashboard(unittest.TestCase):
