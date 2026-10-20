@@ -81,7 +81,7 @@ def extract(binary, source, scratch, args):
     as ffmpeg reports it, or None."""
     if args.scene is not None:
         # eq(n,0) keeps the opening state; vfr keeps the selected frames' own times. ffmpeg 5.1
-        # added -fps_mode and later releases dropped -vsync, so -vsync is the fallback for 4.x.
+        # added -fps_mode and later releases dropped -vsync, so -vsync is the fallback before 5.1.
         selections = [["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", option, "vfr"]
                       for option in ("-fps_mode", "-vsync")]
     else:

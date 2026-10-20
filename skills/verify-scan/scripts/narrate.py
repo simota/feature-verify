@@ -242,7 +242,13 @@ def main(argv=None):
                 suffix = Path(video["path"]).suffix.lower()
                 if suffix not in CODECS:
                     raise RecordError(f"{args.video}: cannot narrate a {suffix or 'suffixless'} video")
-                timed = cues(record, video["id"], artifact_problems(args.out, record))
+                broken = artifact_problems(args.out, record)
+                timed = cues(record, video["id"], broken)
+                if not timed and cues(record, video["id"]):
+                    frames = {a["id"] for a in record["artifacts"] if a.get("derived_from") == video["id"]}
+                    cited = frames & {o["artifact"] for c in record["criteria"] for o in c.get("observations", [])}
+                    raise RecordError(f"every keyframe of {args.video} the observations cite changed since capture: "
+                                      + "; ".join(broken[art] for art in sorted(cited & broken.keys())))
                 if not timed:
                     raise RecordError(f"no observation cites a keyframe of {args.video}: run keyframes.py and "
                                       "merge the observations first")
