@@ -14,14 +14,14 @@ never fall behind the observations.
 
 This script speaks those captions (macOS `say`, else `espeak-ng` or `espeak`)
 and lets ffmpeg mux the speech and the captions with the video into a copy
-(the narration is the first audio track; the video's own audio, if any, is
-re-encoded after it), registered as a `narration` artifact with `derived_from`
-set to the video. The video stream is copied, never re-encoded, and the video
-is never replaced: the narration is a presentation of reviewed evidence, never
-evidence itself, and no observation can cite it. Its `cues_sha256` is the
-digest of the captions it speaks; when later observations change them, the
-dashboard says the narration is out of date — run this again after the last
-observations merge.
+(the narration is the first audio track and the one marked default, so a
+player plays it; the video's own audio, if any, is re-encoded after it),
+registered as a `narration` artifact with `derived_from` set to the video. The
+video stream is copied, never re-encoded, and the video is never replaced: the
+narration is a presentation of reviewed evidence, never evidence itself, and
+no observation can cite it. Its `cues_sha256` is the digest of the captions it
+speaks; when later observations change them, the dashboard says the narration
+is out of date — run this again after the last observations merge.
 
 - `--voice NAME`: the synthesizer's voice. By default a voice of the record's
   language (`meta.lang`) when the synthesizer has one, else its default
@@ -61,9 +61,21 @@ STATE = {"ja": {"before": "変更前", "after": "変更後"}, "en": {"before": "
 # `say` voices tried first per language; the first one installed is used.
 SAY_VOICES = {"ja": ("Kyoko", "Otoya"), "en": ("Samantha", "Alex", "Daniel")}
 SAY_VOICE_LINE = re.compile(r"^(.+?)\s+([a-z]{2,3})_[A-Za-z0-9]+\s+#")
-# Container → (audio codec, caption codec) the muxer accepts. WebM stores the WebVTT as written:
-# re-encoding it decodes `&lt;` back into `<`, which a player then reads as a tag.
-CODECS = {".webm": ("libopus", "copy"), ".mp4": ("aac", "mov_text"), ".mov": ("aac", "mov_text")}
+# Container → (audio codec, caption codec, captions given to ffmpeg as) the muxer accepts. WebM
+# stores the WebVTT as written: re-encoding it decodes `&lt;` back into `<`, which a player then
+# reads as a tag. MP4 and MOV need mov_text, which ffmpeg encodes from ASS: read from WebVTT, a
+# brace would be stored as `\{`, so those captions are given as ASS (`ass`).
+CODECS = {".webm": ("libopus", "copy", "webvtt"), ".mp4": ("aac", "mov_text", "ass"),
+          ".mov": ("aac", "mov_text", "ass")}
+# An invisible joiner that keeps `{\` and `\n` in caption text from reading as ASS override codes.
+WORD_JOINER = "\u2060"
+ASS_HEADER = ("[Script Info]", "ScriptType: v4.00+", "PlayResX: 384", "PlayResY: 288", "ScaledBorderAndShadow: yes",
+              "YCbCr Matrix: None", "", "[V4+ Styles]",
+              "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+              "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+              "Alignment, MarginL, MarginR, MarginV, Encoding",
+              "Style: Default,Arial,16,&Hffffff,&Hffffff,&H0,&H0,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1", "",
+              "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
 LANGUAGE_TAG = {"ja": "jpn", "en": "eng"}
 
 
@@ -128,6 +140,21 @@ def webvtt(timed):
         text = text.replace("-->", "→").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         blocks.append(f"{i}\n{stamp(start)} --> {stamp(end)}\n{text}")
     return "\n\n".join(blocks) + "\n"
+
+
+def ass(timed):
+    """The cues as an ASS script, the form mov_text is encoded from with no escape added to a brace.
+    The header is the one ffmpeg writes for WebVTT (without its Default style, the first caption is
+    drawn at size 0). `{\\` (an override block) and `\\n`/`\\N` (a line break) are split by
+    WORD_JOINER, so each cue shows its text as written."""
+    def stamp_cs(seconds):
+        centis = round(seconds * 100)
+        return f"{centis // 360_000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
+    lines = [*ASS_HEADER]
+    for start, end, text in timed:
+        text = re.sub(r"\\(?=[nN])", "\\\\" + WORD_JOINER, text.replace("{\\", "{" + WORD_JOINER + "\\"))
+        lines.append(f"Dialogue: 0,{stamp_cs(start)},{stamp_cs(end)},Default,,0,0,0,,{text}")
+    return "\n".join(lines) + "\n"
 
 
 def cues_digest(captions):
@@ -213,12 +240,15 @@ def speak_all(timed, speak, scratch, timeout):
 
 
 def mux(binary, source, track, captions, lang, target, timeout):
-    audio, subtitle = CODECS[source.suffix.lower()]
+    audio, subtitle, form = CODECS[source.suffix.lower()]
     proc = ffmpeg(binary, ["-v", "error", "-y", "-protocol_whitelist", "file,pipe",
                            "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
-                           "-f", "wav", "-i", str(track), "-f", "webvtt", "-i", str(captions),
+                           "-f", "wav", "-i", str(track), "-f", form, "-i", str(captions),
                            "-map", "0:v", "-map", "1:a", "-map", "0:a?", "-map", "2:s",
                            "-c:v", "copy", "-c:a", audio, "-c:s", subtitle,
+                           # The narration is the track a player picks: the video's own audio keeps
+                           # its default flag otherwise (MP4, MOV), and the narration goes unheard.
+                           "-disposition:a", "0", "-disposition:a:0", "default",
                            "-metadata:s:a:0", f"language={LANGUAGE_TAG.get(lang, 'und')}",
                            "-metadata:s:s:0", f"language={LANGUAGE_TAG.get(lang, 'und')}", str(target)], timeout)
     if proc.returncode != 0 or not target.is_file():
@@ -263,9 +293,10 @@ def main(argv=None):
             tool, voice, speak = synthesizer(args.voice, lang, args.timeout)
             track, spoken_until = speak_all(timed, speak, scratch, args.timeout)
             captions = webvtt(timed)
-            (scratch / "captions.vtt").write_text(captions, encoding="utf-8")
+            given = scratch / ("captions." + CODECS[suffix][2])
+            given.write_text(captions if CODECS[suffix][2] == "webvtt" else ass(timed), encoding="utf-8")
             target = scratch / (Path(video["path"]).stem.split("-", 2)[-1] + "-narrated" + suffix)
-            mux(binary, source, track, scratch / "captions.vtt", lang, target, args.timeout)
+            mux(binary, source, track, given, lang, target, args.timeout)
             with locked(args.out):
                 record, current = recorded_video(args.out, args.video)
                 if current["sha256"] != video["sha256"]:

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -402,6 +403,7 @@ class Narration(unittest.TestCase):
         self.assertIn("-c:v", mux)
         self.assertEqual(mux[mux.index("-c:v") + 1], "copy")
         self.assertEqual(mux[mux.index("-c:s") + 1], "copy")         # WebM keeps the escaped WebVTT as is
+        self.assertEqual(mux[mux.index("-disposition:a"):][:4], ["-disposition:a", "0", "-disposition:a:0", "default"])
         record = self.record()
         video, narration = record["artifacts"][0], record["artifacts"][-1]
         self.assertEqual(video["sha256"], hashlib.sha256(fixtures.WEBM).hexdigest())
@@ -450,6 +452,55 @@ class Narration(unittest.TestCase):
         code, text, _ = self.narrate()
         self.assertEqual(code, 1, text)
         self.assertIn("every keyframe of ART-001 the observations cite changed since capture: ART-003", text)
+
+    def test_mov_text_captions_are_given_as_ass_that_keeps_every_character(self):
+        text = 'AC-001 (After): {"total": 1200} {\\i1}x back\\slash \\N y'
+        script = narrate.ass([(0.0, 1.5, "AC-001: opening"), (1.5, 3.0, text)])
+        self.assertIn("Style: Default,Arial,16,", script)          # without it the first caption has size 0
+        dialogue = script.splitlines()[-1]
+        self.assertEqual(dialogue.split(",,", 2)[0], "Dialogue: 0,0:00:01.50,0:00:03.00,Default")
+        shown = dialogue.split(",,0,0,0,,", 1)[1]
+        self.assertEqual(shown.replace(narrate.WORD_JOINER, ""), text)
+        self.assertNotIn("{\\", shown)                               # no override block
+        self.assertNotRegex(shown, r"\\[nN]")                        # no line break
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_an_mp4_narration_is_the_track_played_and_shows_its_captions_as_written(self):
+        clip = self.scratch / "clip.mp4"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=3:size=160x120:rate=10", "-f", "lavfi", "-i", "sine=duration=3",
+                        "-shortest", str(clip)], check=True)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1", "--no-sheet")[0], 0)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "A test pattern plays", "levels": ["unit", "video"],
+                                  "expected": {"video": "pattern"}}]})
+        observed = 'Panel shows {"total": 1200} & {\\i1}<b>'
+        self.merge({"criteria": [{"id": "AC-001", "observations": [
+            {"artifact": "ART-003", "level": "video", "expected": "pattern", "observed": observed, "matches": True}]}]})
+        tone = ("import sys, wave\nwith wave.open(sys.argv[1], 'wb') as w:\n"
+                "    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b'\\x10\\x00' * 4000)")
+
+        def speak(text_file, wav):
+            return [sys.executable, "-c", tone, str(wav)]
+        with mock.patch.object(narrate, "synthesizer", return_value=("espeak-ng", "ja", speak)):
+            code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001")
+        self.assertEqual(code, 0, text)
+        narrated = self.out / self.record()["artifacts"][-1]["path"]
+        probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(narrated)], capture_output=True, text=True).stderr
+        audio = [line for line in probe.splitlines() if "Audio:" in line]
+        self.assertEqual(len(audio), 2, probe)
+        self.assertIn("(jpn): Audio", audio[0])                        # the narration comes first...
+        self.assertIn("(default)", audio[0])                           # ...and is the one played
+        self.assertNotIn("(default)", audio[1], probe)
+        samples = self.scratch / "captions.bin"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(narrated), "-map", "0:s", "-c:s", "copy",
+                        "-f", "data", str(samples)], check=True)
+        data, cues = samples.read_bytes(), []
+        while data:                                                    # tx3g samples: a 16-bit length, then the text
+            size = int.from_bytes(data[:2], "big")
+            cues.append(data[2:2 + size].decode().replace(narrate.WORD_JOINER, ""))
+            data = data[2 + size:]
+        self.assertEqual(cues, ["AC-001: A test pattern plays", f"AC-001 (変更後): {observed}"])
 
     def test_a_synthesizer_that_writes_no_audio_makes_no_narration(self):
         self.observed_video()

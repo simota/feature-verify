@@ -88,7 +88,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
-    git_tree_digest, load, locked,
+    finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file,
 )
@@ -291,7 +291,7 @@ def read_metrics(path, state_before, since, problems, label):
         problems.append(f"{label}: {path} holds no JSON object")
         return {}
     metrics = {name: value for name, value in found.items() if METRIC_NAME.fullmatch(name)
-               and type(value) in (int, float) and math.isfinite(value)}
+               and finite_number(value)}
     if len(metrics) != len(found):
         problems.append(f"{label}: {path}: only finite numbers under lowercase names are kept")
     return metrics

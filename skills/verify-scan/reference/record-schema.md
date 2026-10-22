@@ -63,8 +63,8 @@ passed). A flaky case at head fails its check; it never counts as a
 counterexample. When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
-keeps its suite's hostname as `suite` instead. The two directions are treated
-differently. A failure is never hidden by a guess about projects: a head run
+keeps its suite's hostname as `suite` instead (a blank hostname or `file` is
+not kept). The two directions are treated differently. A failure is never hidden by a guess about projects: a head run
 whose case of the same test failed fails the check unless that run names a
 different `project` explicitly (so a failing chromium-only or firefox-only rerun
 fails it). A pass or a counterexample must be the same project: an e2e check
@@ -74,8 +74,8 @@ and vitest write the machine's name there, which a container changes from run
 to run), so a firefox-only base run is no counterexample for a chromium check.
 
 Every reader validates record shape, field types, enum values, unique IDs and
-JUnit counts. Duplicate JSON keys and non-finite numbers are refused. A check
-must identify one case uniquely, including across repetitions. Parsed results
+JUnit counts. Duplicate JSON keys and non-finite numbers (or integers past a
+float's range) are refused. A check must identify one case uniquely, including across repetitions. Parsed results
 are compared with the hashed XML, and log/JUnit artifacts must belong to the
 run that cites them. Repeated and counterexample runs use the same integrity
 and completion checks as the directly cited run; counterexamples additionally
@@ -155,8 +155,8 @@ hashes still cannot prove the workspace was not prepared to deceive (README,
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
 `overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
-`width`/`height` read from the image header; keyframes carry `at_s` (and
-`at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
+`width`/`height` read from the image header (both or neither); keyframes
+carry `at_s` (and `at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
 `sheet: true` with `frames`, the IDs it tiles. A `narration` (`narrate.py`)
 carries `derived_from` (its video), `cues_sha256` (the digest of the captions it
 speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkout changes,

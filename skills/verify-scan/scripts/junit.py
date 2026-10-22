@@ -36,9 +36,11 @@ def parse_junit(path):
             message = " ".join(message.split())[:200]
             if message:
                 entry["message"] = message
-        if case.get("file"):
+        # A blank attribute names nothing; kept, it would fail validation after the run.
+        if (case.get("file") or "").strip():
             entry["file"] = case.get("file")
-        entry["_suite"] = suite.get("hostname", "") if suite is not None else ""
+        hostname = suite.get("hostname", "") if suite is not None else ""
+        entry["_suite"] = hostname if hostname.strip() else ""
         cases.append(entry)
     # Playwright repeats each case once per project and names the project only in the enclosing
     # testsuite's hostname: it is the case's `project` where the case would otherwise be ambiguous,

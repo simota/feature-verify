@@ -364,6 +364,46 @@ class EvidenceGate(unittest.TestCase):
         with self.assertRaises(vrecord.RecordError):
             vrecord.load(self.out)
 
+    def test_integers_past_a_float_are_refused_not_a_crash(self):
+        self.add_run()
+        data, huge = json.dumps(self.data), "9" * 400
+        for edited in (data.replace('"duration_s": 0.1', '"duration_s": ' + huge, 1),
+                       data.replace('"kind": "log"', '"kind": "log", "at_s": ' + huge, 1)):
+            with self.subTest(field="at_s" if "at_s" in edited else "duration_s"):
+                self.assertNotEqual(edited, data)
+                (self.out / vrecord.RECORD).write_text(edited)
+                with self.assertRaises(vrecord.RecordError):
+                    vrecord.load(self.out)
+        # So are integers read only as counts or sizes (bytes, width), which render.py divides as floats.
+        self.data["artifacts"][0]["bytes"] = 10 ** 400
+        vrecord.save(self.out, self.data)
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.load(self.out)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
+        self.assertTrue(vrecord.finite_number(10 ** 300))
+        self.assertFalse(vrecord.finite_number(10 ** 400))
+        self.assertFalse(vrecord.finite_number(True))
+
+    def test_metrics_past_a_float_are_dropped_with_a_problem(self):
+        metrics = self.out / "metrics.json"
+        metrics.write_text('{"rows": 100, "items": ' + "9" * 400 + "}")
+        problems = []
+        self.assertEqual(run_capture.read_metrics(metrics, None, 0, problems, "repetition 1"), {"rows": 100})
+        self.assertIn("only finite numbers under lowercase names are kept", problems[0])
+
+    def test_an_artifact_has_both_dimensions_or_neither(self):
+        self.add_run()
+        self.data["artifacts"][0]["width"] = 1
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.save(self.out, self.data)
+        self.data["artifacts"][0]["height"] = 1
+        vrecord.save(self.out, self.data)
+
+    def test_blank_junit_file_and_hostname_are_not_recorded(self):
+        run = self.add_run(xml="<testsuite hostname=' '><testcase classname='cart' name='total' file='  '/></testsuite>")
+        self.assertEqual(run["junit"]["cases"], [{"name": "total", "classname": "cart", "status": "passed"}])
+        vrecord.save(self.out, self.data)
+
     def test_unknown_xml_encoding_is_unreadable_junit(self):
         source = self.out / "encoding.xml"
         source.write_text('<?xml version="1.0" encoding="x-unknown"?><testsuite/>')
@@ -1052,6 +1092,22 @@ class CaptureAndMerge(unittest.TestCase):
     def capture_command(self, script, *extra):
         return fixtures.quiet(run_capture.main, str(self.out), "--level", "unit", "--label", "head",
                               "--junit", "out/junit.xml", *extra, "--", sys.executable, "-c", script)
+
+    def test_a_blank_suite_hostname_keeps_the_run(self):
+        code, text = self.capture_command(
+            "from pathlib import Path; Path('out').mkdir(exist_ok=True); Path('out/junit.xml').write_text("
+            "\"<testsuite hostname=' '><testcase classname='t' name='t' file=' '/></testsuite>\")")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved()["runs"][0]["junit"]["cases"], [{"name": "t", "classname": "t", "status": "passed"}])
+
+    def test_a_refused_init_leaves_the_output_directory_usable(self):
+        out = self.tmp / "retry"
+        code, text = fixtures.quiet(record.main, "init", str(out), "--feature", " ", "--repo", str(self.repo),
+                                    "--head", "HEAD")
+        self.assertEqual(code, 1, text)
+        self.assertFalse(out.exists())
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD")[0], 0)
 
     def test_recent_unchanged_junit_is_not_reused(self):
         target = self.repo / "out/junit.xml"
