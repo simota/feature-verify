@@ -374,6 +374,12 @@ class EvidenceGate(unittest.TestCase):
                 (self.out / vrecord.RECORD).write_text(edited)
                 with self.assertRaises(vrecord.RecordError):
                     vrecord.load(self.out)
+        # Integers no reader computes with as floats (byte counts, picture sizes) are refused when read too.
+        self.data["artifacts"][0]["bytes"] = 10 ** 400
+        vrecord.save(self.out, self.data)
+        with self.assertRaises(vrecord.RecordError):
+            vrecord.load(self.out)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 2)
         self.assertTrue(vrecord.finite_number(10 ** 300))
         self.assertFalse(vrecord.finite_number(10 ** 400))
         self.assertFalse(vrecord.finite_number(True))

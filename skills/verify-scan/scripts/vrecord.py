@@ -97,6 +97,13 @@ def json_float(value):
     return number
 
 
+def json_int(value):
+    number = int(value)
+    if abs(number) > sys.float_info.max:  # a reader dividing it (sizes, counts) would raise OverflowError
+        raise ValueError(f"integer past a float's range: {value[:20]}...")
+    return number
+
+
 def finite_number(value):
     """A JSON number every reader can compute with: not a bool, not NaN or infinite, and within a
     float's range (math.isfinite raises OverflowError on a larger integer)."""
@@ -106,8 +113,9 @@ def finite_number(value):
 
 
 def parse_json(text):
-    """Strict JSON: no duplicate keys, no NaN/Infinity, no overflowing floats."""
-    return json.loads(text, object_pairs_hook=json_object, parse_constant=json_constant, parse_float=json_float)
+    """Strict JSON: no duplicate keys, no NaN/Infinity, no overflowing floats or integers."""
+    return json.loads(text, object_pairs_hook=json_object, parse_constant=json_constant, parse_float=json_float,
+                      parse_int=json_int)
 
 
 def load(out):
