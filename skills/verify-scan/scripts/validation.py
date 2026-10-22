@@ -3,13 +3,12 @@
 Evidence references are checked by the evaluator, not by this module: a missing
 artifact is a reportable evidence gap rather than an unreadable JSON document.
 """
-import math
 from pathlib import PurePosixPath
 import re
 
 from vrecord import (ARTIFACT_KINDS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS, OBSERVED_LEVELS,
                      PERF_LEVEL, PERF_METRICS, RUN_LABELS, RUN_LEVELS, STATES, VERDICTS, RecordError,
-                     expectation_key, observation_key)
+                     expectation_key, finite_number, observation_key)
 
 CRITERION_KEYS = {"id", "statement", "source", "levels", "checks", "observations", "expected",
                   "verdict", "rationale", "budget"}
@@ -60,7 +59,7 @@ def artifact_path(value):
 
 
 def number(value, where, minimum=None):
-    require(type(value) in (int, float) and math.isfinite(value) and (minimum is None or value >= minimum),
+    require(finite_number(value) and (minimum is None or value >= minimum),
             f"{where}: expected a finite number" + (f" of at least {minimum}" if minimum is not None else ""))
 
 
@@ -245,7 +244,7 @@ def validate_record(record):
                 text(run[key], f"{run['id']}.{key}")
         if "duration_s" in run:
             value = run["duration_s"]
-            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+            require(finite_number(value) and value >= 0,
                     f"{run['id']}: invalid duration_s")
         if "junit" in run:
             validate_junit(run["junit"])
@@ -284,16 +283,18 @@ def validate_record(record):
         if "cues_sha256" in artifact:
             require(isinstance(artifact["cues_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", artifact["cues_sha256"]),
                     f"{artifact['id']}: invalid cues_sha256")
+        # Both or neither: a reader of one reads the other.
+        require(("width" in artifact) == ("height" in artifact), f"{artifact['id']}: width and height go together")
         for key in ("width", "height"):
             if key in artifact:
                 require(type(artifact[key]) is int and artifact[key] > 0, f"{artifact['id']}: invalid {key}")
         if "video_duration_s" in artifact:
             value = artifact["video_duration_s"]
-            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+            require(finite_number(value) and value >= 0,
                     f"{artifact['id']}: invalid video_duration_s")
         if "at_s" in artifact:
             value = artifact["at_s"]
-            require(type(value) in (int, float) and math.isfinite(value) and value >= 0,
+            require(finite_number(value) and value >= 0,
                     f"{artifact['id']}: invalid at_s")
         for key in ("sheet", "at_s_estimated"):
             if key in artifact:

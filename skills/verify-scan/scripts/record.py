@@ -48,7 +48,7 @@ from vrecord import (  # noqa: E402
 )
 
 from validation import (  # noqa: E402
-    LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta,
+    LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta, validate_record,
 )
 
 PINNED_META = {"head", "base", "repo", "created"}
@@ -80,9 +80,11 @@ def init(args):
         if meta["base"] == meta["head"]:
             raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
                               "(pass the commit before the feature, such as the merge base with the target branch)")
-    out.mkdir(parents=True, exist_ok=True)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}
+    # Refused before anything is created: a lock or evidence/ left behind would make OUT not empty.
+    validate_record(record)
+    out.mkdir(parents=True, exist_ok=True)
     with locked(out):
         if any(path.name != LOCK for path in out.iterdir()):
             raise RecordError(f"{out} is not empty; another initializer may have written it")

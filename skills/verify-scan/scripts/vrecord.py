@@ -21,6 +21,7 @@ import shutil
 import statistics
 import struct
 import subprocess
+import sys
 import tempfile
 
 RECORD = "verification.json"
@@ -94,6 +95,14 @@ def json_float(value):
     if not math.isfinite(number):  # 1e999 parses as inf without reaching parse_constant
         raise ValueError(f"non-finite JSON number {value}")
     return number
+
+
+def finite_number(value):
+    """A JSON number every reader can compute with: not a bool, not NaN or infinite, and within a
+    float's range (math.isfinite raises OverflowError on a larger integer)."""
+    if type(value) is int:
+        return abs(value) <= sys.float_info.max
+    return type(value) is float and math.isfinite(value)
 
 
 def parse_json(text):
