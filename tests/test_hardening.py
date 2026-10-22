@@ -374,7 +374,7 @@ class EvidenceGate(unittest.TestCase):
                 (self.out / vrecord.RECORD).write_text(edited)
                 with self.assertRaises(vrecord.RecordError):
                     vrecord.load(self.out)
-        # Integers no reader computes with as floats (byte counts, picture sizes) are refused when read too.
+        # So are integers read only as counts or sizes (bytes, width), which render.py divides as floats.
         self.data["artifacts"][0]["bytes"] = 10 ** 400
         vrecord.save(self.out, self.data)
         with self.assertRaises(vrecord.RecordError):
