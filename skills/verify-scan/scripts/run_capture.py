@@ -284,7 +284,7 @@ def read_metrics(path, state_before, since, problems, label):
         return {}
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         problems.append(f"{label}: {path} is not readable JSON ({exc})")
         return {}
     if not isinstance(found, dict):

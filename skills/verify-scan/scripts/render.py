@@ -584,7 +584,8 @@ def read_texts(out, record, broken):
         raw = (out / artifact_path(art["path"])).read_bytes()[:256 * 1024].decode("utf-8", "replace")
         try:
             raw = json.dumps(json.loads(raw), indent=2, sort_keys=True, ensure_ascii=False)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # Not JSON, or nested too deep to parse: shown as written.
             pass
         texts[art["id"]] = raw.splitlines()
     return texts

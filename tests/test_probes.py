@@ -85,6 +85,15 @@ class Probes(unittest.TestCase):
             self.assertEqual(sample["metrics"], {"rows": 100})
         self.assertEqual(set(run["host"]), {"node", "system", "release", "machine", "cpus"})
 
+    def test_metrics_nested_past_the_recursion_limit_are_a_problem_not_a_crash(self):
+        self.probe.write_text("from pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
+                              "Path('out/metrics.json').write_text('[' * 100000 + ']' * 100000)\n")
+        code, text = self.timed("head")
+        self.assertEqual(code, 0, text)
+        run = fixtures.vrecord.load(self.out)["runs"][0]
+        self.assertEqual([s["metrics"] for s in run["samples"]], [{}] * 5)
+        self.assertIn("out/metrics.json is not readable JSON", text)
+
     def test_peak_memory_includes_a_grandchild(self):
         # The measurement the perf level rests on: a shell's child allocating 64 MB shows in the peak.
         allocate = f"{sys.executable} -c 'b = bytearray(64 * 1024 * 1024)'"
@@ -313,6 +322,23 @@ class Probes(unittest.TestCase):
         self.assertIn('href="#RUN-003">RUN-003</a>', page)                   # base runs named
         self.assertNotIn("<th>Before (base)</th><th>After (head)</th>", page)  # no test table for perf alone
         self.assertEqual(page.count("<script"), 1)
+
+    def test_an_output_nested_past_the_recursion_limit_is_shown_as_written(self):
+        # The code under test writes the file; JSON too deep to parse is shown as its text.
+        depth = 100000
+        self.probe.write_text("from pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
+                              f"Path('out/answer.json').write_text('[' * {depth} + '1200' + ']' * {depth})\n")
+        self.capture("output", "head", "--output", "out/answer.json")       # RUN-001: ART-002
+        self.capture("output", "base", "--output", "out/answer.json")       # RUN-002: ART-004
+        code, text = self.output_criterion([
+            {"artifact": "ART-002", "level": "output", "expected": "total is 1200", "observed": "total is 1200",
+             "matches": True},
+            {"artifact": "ART-004", "level": "output", "state": "before", "expected": "no total field",
+             "observed": "no total", "matches": True}])
+        self.assertEqual(code, 0, text)
+        code, text = fixtures.quiet(fixtures.render.main, str(self.out), "--lang", "en")
+        self.assertEqual(code, 0, text)
+        self.assertIn("[[[[1200]]]]", (self.out / "dashboard.html").read_text())
 
     def test_an_ignored_sigchld_does_not_change_the_exit_code(self):
         # A parent that ignores SIGCHLD passes that on through exec; the kernel then reaps the command
