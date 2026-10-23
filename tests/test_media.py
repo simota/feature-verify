@@ -277,6 +277,30 @@ class Keyframes(unittest.TestCase):
         frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
         self.assertEqual([(f["at_s"], f["at_s_estimated"]) for f in frames], [(0, True), (2, True)])
 
+    def test_frames_cut_off_by_max_keep_their_reported_times(self):
+        source = self.scratch / "clip.webm"
+        source.write_bytes(fixtures.WEBM)
+        fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(source))
+
+        def one_ahead(command, **kwargs):
+            # ffmpeg 6 decoding H.264 has filtered one frame past -frames:v when it stops: showinfo
+            # logs one time more than the frames written.
+            for index in (1, 2, 3):
+                (Path(command[-1]).parent / f"frame-{index:03d}.png").write_bytes(fixtures.PNG)
+            log = "Duration: 00:00:10.00, start\n" + "".join(f"n:{i} pts_time:{t}\n"
+                                                             for i, t in enumerate((0, 1.2, 2.5, 3.1)))
+            return subprocess.CompletedProcess(command, 0, "", log)
+
+        with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(keyframes.subprocess, "run", side_effect=one_ahead):
+            code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--scene", "0.02", "--max", "3",
+                                        "--no-sheet")
+        self.assertEqual(code, 0, text)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([(f.get("at_s"), f.get("at_s_estimated")) for f in frames],
+                         [(0, None), (1.2, None), (2.5, None)])
+        self.assertIn("frames stop at t=2.5s of a 10s video (--max 3 reached)", text)
+
     def test_scene_threshold_that_lets_almost_nothing_through_warns(self):
         source = self.scratch / "clip.webm"
         source.write_bytes(fixtures.WEBM)

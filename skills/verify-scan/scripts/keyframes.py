@@ -101,6 +101,10 @@ def extract(binary, source, scratch, args):
     match = DURATION.search(proc.stderr)
     duration = round(int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]), 3) if match else None
     times = [float(match) for match in PTS_TIME.findall(proc.stderr)]
+    if len(frames) == args.max and len(times) > len(frames):
+        # Stopped by -frames:v, ffmpeg may already have filtered a frame or more past the last one
+        # written (H.264 does); showinfo logs in output order, so the first times are the frames'.
+        times = times[:len(frames)]
     if len(times) == len(frames):
         return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True, duration
     # Without one timestamp per frame, an interval position is labelled as an estimate, never as exact.
