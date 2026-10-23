@@ -1192,7 +1192,9 @@ def metric_values(samples, name, rule):
     if rule.get("derive"):
         top, _, bottom = (part.strip() for part in rule["derive"].partition("/"))
         pairs = [(value(s, top), value(s, bottom)) for s in samples]
-        return [a / b if a is not None and b else None for a, b in pairs]
+        # A quotient past a float's range is inf, and inf / inf is NaN, which no comparison fails.
+        quotients = [a / b if a is not None and b else None for a, b in pairs]
+        return [q if q is not None and math.isfinite(q) else None for q in quotients]
     return [value(s, name) for s in samples]
 
 
@@ -1204,19 +1206,22 @@ def perf_metric(name, rule, head, base):
     detail = {"metric": name, "direction": "higher" if higher else "lower", "head": head, "base": base,
               "max_regression": rule["max_regression"], "limit": rule.get("limit")}
     if None in head or None in base:
-        return "weak", f"{name}: a sample has no value (the command must write it every repetition)", detail
+        return ("weak", f"{name}: a sample has no value (the command must write it every repetition, and a "
+                "derived one must divide to a finite number)", detail)
     mid_head, mid_base = statistics.median(head), statistics.median(base)
     detail.update(head_median=mid_head, base_median=mid_base)
-    if mid_base <= 0:
-        return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
-    change = mid_head / mid_base - 1
-    q1, _, q3 = statistics.quantiles(base, n=4, method="inclusive")
-    spread = (q3 - q1) / mid_base
-    detail.update(change=change, spread=spread)
-    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{rule['max_regression']:.0%})"
+    if mid_base > 0:
+        change = mid_head / mid_base - 1
+        q1, _, q3 = statistics.quantiles(base, n=4, method="inclusive")
+        spread = (q3 - q1) / mid_base
+        detail.update(change=change, spread=spread)
+    # An absolute limit needs no base: a head past it fails whatever the base measured, zero included.
     worst = min(head) if higher else max(head)
     if rule.get("limit") is not None and (worst < rule["limit"] if higher else worst > rule["limit"]):
         return "failed", f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}", detail
+    if mid_base <= 0:
+        return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
+    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{rule['max_regression']:.0%})"
     worse = -change if higher else change
     # A regression larger than the budget and the base's own spread together is one noise cannot explain.
     if worse > rule["max_regression"] + spread:

@@ -88,8 +88,8 @@ Cite a head run: `{"run": "RUN-007", "level": "perf"}` (no `test`, no `proof`).
 | Result | When |
 |---|---|
 | `missing` | No budget, or no usable base run of the same argv from the same place in the repository |
-| `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric; an unusable head run of that probe; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
-| `failed` | The worst head sample is past `limit`; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
+| `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric (or a derived one that does not divide to a finite number); an unusable head run of that probe; a base median of zero or less, which no relative change can be measured against; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
+| `failed` | The worst head sample is past `limit`, whatever the base measured; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
 | `ok` | Otherwise; the note reads `wall_s 1.20 → 1.25 (+4.2%, budget +10%)` |
 
 A perf level is its own before and after, so it needs no `proof`; a criterion
