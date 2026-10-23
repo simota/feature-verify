@@ -44,7 +44,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     LOCK, PERF_LEVEL, RecordError, failed_evidence, git, git_commit, load, locked, observation_key, parse_json, save,
-    utc_now,
+    utc_now, wait_for_own_children,
 )
 
 from validation import (  # noqa: E402
@@ -220,6 +220,7 @@ def merge_locked(out, fragments):
 
 
 def main(argv=None):
+    wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init")

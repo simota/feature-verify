@@ -74,6 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
+    one_line,
 )
 
 TEXT = {
@@ -584,7 +585,8 @@ def read_texts(out, record, broken):
         raw = (out / artifact_path(art["path"])).read_bytes()[:256 * 1024].decode("utf-8", "replace")
         try:
             raw = json.dumps(json.loads(raw), indent=2, sort_keys=True, ensure_ascii=False)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # Not JSON, or nested too deep to parse: shown as written.
             pass
         texts[art["id"]] = raw.splitlines()
     return texts
@@ -1171,16 +1173,6 @@ def run_details(run, arts, broken, cited_tests, t):
 def run_link(run_id, run_ids):
     """A link to the run's row, or the bare ID when the record has no such run."""
     return f'<a href="#{esc(run_id)}">{esc(run_id)}</a>' if run_id in run_ids else f"<code>{esc(run_id)}</code>"
-
-
-# Bidirectional overrides and isolates: text that renders in an order other than it reads.
-BIDI_CONTROLS = dict.fromkeys(list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
-
-
-def one_line(text):
-    """Record text in a printed summary line: one line, displayed as stored, so a rationale or test
-    name cannot add a line of its own or reorder what follows it."""
-    return " ".join(str(text).translate(BIDI_CONTROLS).split())
 
 
 def verdict_reason(c, result):

@@ -53,7 +53,7 @@ import wave
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from keyframes import VIDEO_FORMATS, ffmpeg, recorded_video  # noqa: E402
 from vrecord import (RecordError, artifact_problems, locked, register_artifact, registering,  # noqa: E402
-                     safe_artifact_path, save, sha256_file)
+                     safe_artifact_path, save, sha256_file, wait_for_own_children)
 
 # A last cue with no video length to end at stays on screen this long.
 CUE_SECONDS = 4.0
@@ -256,6 +256,7 @@ def mux(binary, source, track, captions, lang, target, timeout):
 
 
 def main(argv=None):
+    wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("video")

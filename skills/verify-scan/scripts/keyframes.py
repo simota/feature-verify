@@ -42,7 +42,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (RecordError, artifact_problems, load, locked, register_artifact,  # noqa: E402
-                     registering, safe_artifact_path, save, sha256_file)
+                     registering, safe_artifact_path, save, sha256_file, wait_for_own_children)
 
 PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
 DURATION = re.compile(r"\bDuration:\s*([0-9]+):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)")
@@ -101,6 +101,10 @@ def extract(binary, source, scratch, args):
     match = DURATION.search(proc.stderr)
     duration = round(int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]), 3) if match else None
     times = [float(match) for match in PTS_TIME.findall(proc.stderr)]
+    if len(frames) == args.max and len(times) > len(frames):
+        # Stopped by -frames:v, ffmpeg may already have filtered a frame or more past the last one
+        # written (H.264 does); showinfo logs in output order, so the first times are the frames'.
+        times = times[:len(frames)]
     if len(times) == len(frames):
         return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True, duration
     # Without one timestamp per frame, an interval position is labelled as an estimate, never as exact.
@@ -135,6 +139,7 @@ def contact_sheet(binary, scratch, count, timeout):
 
 
 def main(argv=None):
+    wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("video")

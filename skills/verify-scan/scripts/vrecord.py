@@ -18,6 +18,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import struct
 import subprocess
@@ -67,6 +68,27 @@ class RecordError(Exception):
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Bidirectional overrides and isolates: text that renders in an order other than it reads.
+BIDI_CONTROLS = dict.fromkeys(list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
+# C0 and C1 controls and DEL, read as a space: a terminal escape (ESC [ or the one-byte CSI) could
+# move the cursor up and overwrite a line printed before it.
+PRINTED_CONTROLS = {**BIDI_CONTROLS, **dict.fromkeys([*range(0x20), 0x7F, *range(0x80, 0xA0)], " ")}
+
+
+def one_line(text):
+    """Record text in a printed line (a summary, a violation): one line, displayed as stored, so a
+    rationale, a test name or a name the code under test reported cannot add a line of its own,
+    rewrite one printed before it, or reorder what follows it."""
+    return " ".join(str(text).translate(PRINTED_CONTROLS).split())
+
+
+def wait_for_own_children():
+    """Restore the default SIGCHLD and return the previous handler. An ignored SIGCHLD survives exec
+    from a parent that set it: the kernel then reaps each child itself, and every git, ffmpeg or test
+    command reports exit 0 whatever it returned (a perf run also loses its resource usage)."""
+    return signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 
 
 def sha256_file(path):

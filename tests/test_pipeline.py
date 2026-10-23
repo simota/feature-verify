@@ -253,6 +253,19 @@ class Pipeline(unittest.TestCase):
         self.assertIn("no --lang given", quiet(record.main, "init", str(self.tmp / "ja"), "--feature", "f",
                                                "--repo", str(self.repo), "--head", "HEAD")[1])
 
+    def test_an_ignored_sigchld_does_not_hide_a_failing_git(self):
+        # Inherited through exec, it would make every subprocess report exit 0: a missing ref resolved
+        # to an empty pin instead of git's own error.
+        import signal
+        previous = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+        try:
+            code, output = quiet(record.main, "init", str(self.tmp / "missing"), "--feature", "f",
+                                 "--repo", str(self.repo), "--head", "no-such-ref", "--lang", "en")
+        finally:
+            signal.signal(signal.SIGCHLD, previous)
+        self.assertEqual(code, 2, output)
+        self.assertIn("git rev-parse --verify --end-of-options no-such-ref^{commit} failed", output)
+
     def test_no_render_tolerates_existing_dashboard(self):
         self.full_run()
         self.merge_criterion()
