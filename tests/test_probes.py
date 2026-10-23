@@ -314,6 +314,34 @@ class Probes(unittest.TestCase):
         self.assertNotIn("<th>Before (base)</th><th>After (head)</th>", page)  # no test table for perf alone
         self.assertEqual(page.count("<script"), 1)
 
+    def test_an_ignored_sigchld_does_not_change_the_exit_code(self):
+        # A parent that ignores SIGCHLD passes that on through exec; the kernel then reaps the command
+        # itself and Popen would report exit 0 for a command that exited 7.
+        self.probe.write_text("import sys\nprint('answered')\nsys.exit(7)\n")
+        previous = fixtures.run_capture.signal.signal(fixtures.run_capture.signal.SIGCHLD,
+                                                      fixtures.run_capture.signal.SIG_IGN)
+        try:
+            code, text = self.capture("output", "head")
+            self.assertEqual(code, 0, text)
+            self.probe.write_text(PROBE)
+            code, text = self.timed("head")
+            self.assertEqual(code, 0, text)
+            self.assertIs(fixtures.run_capture.signal.getsignal(fixtures.run_capture.signal.SIGCHLD),
+                          fixtures.run_capture.signal.SIG_IGN)
+        finally:
+            fixtures.run_capture.signal.signal(fixtures.run_capture.signal.SIGCHLD, previous)
+        runs = fixtures.vrecord.load(self.out)["runs"]
+        self.assertEqual(runs[0]["exit_code"], 7)
+        self.assertEqual([s["exit_code"] for s in runs[1]["samples"]], [0] * 5)
+
+    def test_a_file_named_as_output_and_collected_is_registered_once(self):
+        self.probe.write_text("from pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
+                              "Path('out/shot.png').write_bytes(b'\\x89PNG')\n")
+        code, text = self.capture("output", "head", "--output", "out/shot.png", "--collect", "out")
+        self.assertEqual(code, 0, text)
+        self.assertEqual([(a["kind"], a.get("origin", "")[-12:]) for a in fixtures.vrecord.load(self.out)["artifacts"]],
+                         [("log", ""), ("output", "out/shot.png")])
+
     def test_an_output_file_left_from_before_is_not_collected(self):
         (self.repo / "out").mkdir()
         (self.repo / "out/stale.json").write_text("{}")

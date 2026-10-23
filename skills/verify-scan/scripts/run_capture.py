@@ -618,18 +618,19 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 results = parse_junit(captured_junit)
             except (RecordError, OSError) as exc:
                 junit_problem = str(exc)
-        media = []
+        media, seen = [], set()
         for index, path in enumerate(outputs):
             # Written by this run, as the JUnit file is: never a file left from before.
             state = file_state(path)
             if state is None or state == before_outputs[path] or not wall - 1 <= state[3] / 1e9 <= ended + 1:
                 capture_problems.append(f"{path} was not written by this run")
                 continue
+            # A file also under a --collect directory is registered once, as an output.
+            seen.add(path)
             try:
                 media.append((path, snapshot(path, scratch / "output" / str(index) / path.name)))
             except (RecordError, OSError) as exc:
                 capture_problems.append(str(exc))
-        seen = set()
         for directory in directories:
             try:
                 for path in fresh_files(directory, wall - 1, before_media, ended + 1):
@@ -761,6 +762,9 @@ def main(argv=None):
     # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's
     # process group is killed and nothing is half-registered.
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    # An ignored SIGCHLD survives exec from a parent that set it: the kernel would then reap the
+    # command itself, and its exit code (and a perf run's resource usage) would be lost.
+    previous[signal.SIGCHLD] = signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     try:
         code = capture(args)
     except RecordError as exc:
