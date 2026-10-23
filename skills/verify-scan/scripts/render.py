@@ -74,7 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
-    one_line,
+    one_line, percent,
 )
 
 TEXT = {
@@ -657,7 +657,7 @@ def dot_strip(detail):
 def perf_table(details, t):
     rows = []
     for d in details:
-        budget = (("−" if d["direction"] == "higher" else "+") + f'{d["max_regression"]:.0%}'
+        budget = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
                   + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
         change = f'{d["change"]:+.1%}' if d.get("change") is not None else "—"
         rows.append(f'<tr><td><code>{esc(d["metric"])}</code></td>'
@@ -1138,7 +1138,8 @@ def run_details(run, arts, broken, cited_tests, t):
     problems = run.get("capture_problems", []) + ([run["checkout_problem"]] if run.get("checkout_problem") else [])
     command = " ".join(shlex.quote(arg) for arg in run.get("command", []))
     cited_here = {test: ids for (rid, test), ids in cited_tests.items() if rid == run["id"]}
-    failing = sum(c["status"] != "passed" for c in cases)
+    # As case_bar counts them: a skipped case is neither a pass nor a failure.
+    failing = sum(c["status"] not in ("passed", "skipped") for c in cases)
     parts.append(f'<details{" open" if run.get("label") == "head" and failing else ""}>'
                  f'<summary>{esc(t["cases"])} {len(cases)}'
                  + (f' · <span class="failed">✕ {failing}</span>' if failing else "")

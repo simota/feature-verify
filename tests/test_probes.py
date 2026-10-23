@@ -431,3 +431,14 @@ class PerfArithmetic(unittest.TestCase):
         self.assertEqual(fixtures.vrecord.perf_metric("rows_per_s", rule, [5] * 5, [0] * 5)[0], "failed")
         status, _, detail = fixtures.vrecord.perf_metric("wall_s", {"max_regression": 1.0, "limit": 1}, [2] * 5, [1] * 5)
         self.assertEqual((status, detail["change"]), ("failed", 1.0))   # the change is still shown
+
+    def test_a_budget_under_a_whole_percent_is_shown_as_written(self):
+        # Rounded to a whole percent, a 0.4% budget read "+0%" beside a change of +0.3%.
+        rule = {"max_regression": 0.004}
+        status, note, detail = fixtures.vrecord.perf_metric("wall_s", rule, [1.003] * 5, [1.0] * 5)
+        self.assertEqual(status, "ok", note)
+        self.assertIn("(+0.3%, budget +0.4%)", note)
+        detail.update(status=status, note=note)
+        self.assertIn('<td class="num">+0.4%</td>', fixtures.render.perf_table([detail], fixtures.render.TEXT["en"]))
+        rule = {"max_regression": 0.025, "direction": "higher"}
+        self.assertIn("budget -2.5%", fixtures.vrecord.perf_metric("rows", rule, [1.0] * 5, [1.0] * 5)[1])

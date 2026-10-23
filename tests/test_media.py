@@ -462,6 +462,17 @@ class Narration(unittest.TestCase):
         self.assertIn("run narrate.py again", page)
         self.assertEqual(page.count("<track "), 1)                  # an outdated narration speaks alone
 
+    def test_a_lone_surrogate_in_observed_text_is_captioned_as_its_escape(self):
+        # A non-UTF-8 file name pasted into `observed` is kept by the record as \udcXX; the captions,
+        # their digest and the spoken text spell it as its escape instead of failing to encode it.
+        self.observed_video("file caf\udce9.png shown")
+        captions = narrate.webvtt(narrate.cues(self.record(), "ART-001"))
+        self.assertIn("file caf\\udce9.png shown", captions)
+        self.assertEqual(self.narrate()[0], 0)
+        code, text = fixtures.quiet(render.main, str(self.out), "--lang", "en")
+        self.assertEqual(code, 0, text)
+        self.assertIn(base64.b64encode(captions.encode()).decode(), (self.out / "dashboard.html").read_text())
+
     def test_a_keyframe_changed_since_capture_says_nothing(self):
         self.observed_video()
         self.assertEqual(self.narrate()[0], 0)
@@ -745,6 +756,17 @@ class Dashboard(unittest.TestCase):
         self.assertIn("suite.py", page)
         self.assertIn(".obs>*{min-width:0}", page)
         self.assertIn('href="#next_steps"', page)
+
+    def test_a_skipped_case_is_not_counted_as_failing_in_a_runs_details(self):
+        run = {"id": "RUN-001", "label": "head", "command": ["pytest"], "cwd": "/repo",
+               "junit": {"cases": [{"name": "a", "classname": "t", "status": "passed"},
+                                   {"name": "b", "classname": "t", "status": "skipped"}]}}
+        folded = render.run_details(run, {}, {}, {}, render.TEXT["en"])
+        self.assertTrue(folded.startswith("<details><summary>"), folded[:80])   # nothing failed: closed
+        self.assertNotIn("✕", folded.split("</summary>")[0])
+        run["junit"]["cases"][1]["status"] = "flaky"
+        folded = render.run_details(run, {}, {}, {}, render.TEXT["en"])
+        self.assertIn('<details open><summary>Test cases 2 · <span class="failed">✕ 1</span>', folded)
 
     def test_summary_names_each_criterion_that_is_not_verified(self):
         self.run_suite("unit", "head")

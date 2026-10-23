@@ -1178,6 +1178,11 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 
+def percent(fraction):
+    """A budget or spread as written, never rounded to a whole percent: 0.004 is 0.4%, not 0%."""
+    return f"{fraction * 100:.2f}".rstrip("0").rstrip(".") + "%"
+
+
 def same_probe(run, other):
     """Two perf runs time the same thing when they run the same argv from the same place in their
     repository: a head checkout and a base worktree differ only in the code under test."""
@@ -1221,13 +1226,13 @@ def perf_metric(name, rule, head, base):
         return "failed", f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}", detail
     if mid_base <= 0:
         return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
-    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{rule['max_regression']:.0%})"
+    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{percent(rule['max_regression'])})"
     worse = -change if higher else change
     # A regression larger than the budget and the base's own spread together is one noise cannot explain.
     if worse > rule["max_regression"] + spread:
         return "failed", f"{summary}: worse than the budget", detail
     if spread > rule["max_regression"]:
-        return ("weak", f"{summary}; the base varies by {spread:.0%} (IQR / median), more than the budget can "
+        return ("weak", f"{summary}; the base varies by {percent(spread)} (IQR / median), more than the budget can "
                 "tell apart: raise --repeat or measure on a quieter machine", detail)
     if worse > rule["max_regression"]:
         return "failed", f"{summary}: worse than the budget", detail

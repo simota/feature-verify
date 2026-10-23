@@ -125,7 +125,9 @@ def video_duration(record, video_id):
 
 
 def one_line(text):
-    return " ".join(str(text).split())
+    # A lone surrogate (a non-UTF-8 name, kept by the record as \udcXX) is spelled as its escape, as the
+    # page shows it: encoded strictly, it would crash the caption track, its digest and the speech.
+    return " ".join(str(text).split()).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def stamp(seconds):
