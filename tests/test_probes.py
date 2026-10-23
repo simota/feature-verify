@@ -368,6 +368,16 @@ class Probes(unittest.TestCase):
         self.assertEqual([(a["kind"], a.get("origin", "")[-12:]) for a in fixtures.vrecord.load(self.out)["artifacts"]],
                          [("log", ""), ("output", "out/shot.png")])
 
+    def test_a_collected_file_name_cannot_carry_terminal_escapes(self):
+        # The code under test names the files it writes; their names are printed after the run.
+        self.probe.write_text("from pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
+                              "Path('out/a\\x1b[1A\\x1b[2Kb.png').write_bytes(b'\\x89PNG')\n")
+        code, text = self.capture("output", "head", "--collect", "out")
+        self.assertEqual(code, 0, text)
+        self.assertIn("ART-002 screenshot ", text)
+        self.assertIn("out/a [1A [2Kb.png", text)
+        self.assertNotIn("\x1b", text)
+
     def test_an_output_file_left_from_before_is_not_collected(self):
         (self.repo / "out").mkdir()
         (self.repo / "out/stale.json").write_text("{}")

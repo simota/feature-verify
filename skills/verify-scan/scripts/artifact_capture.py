@@ -31,7 +31,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     MEDIA_KINDS, MEDIA_SUFFIXES, STATES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
-    registering, save,
+    registering, save, wait_for_own_children,
 )
 
 
@@ -109,6 +109,7 @@ def leftover_advice(repo, top, path, others):
 
 
 def main(argv=None):
+    wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("--kind", choices=MEDIA_KINDS, required=True)

@@ -90,7 +90,7 @@ from vrecord import (  # noqa: E402
     MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
     finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
-    tracked_diff, utc_now, workstation_file,
+    tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
 )
 from junit import parse_junit  # noqa: E402
 from validation import METRIC_NAME  # noqa: E402
@@ -697,21 +697,22 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     timed = [sample["wall_s"] for sample in run.get("samples", [])]
     # A dirty head run is already left out of every check, so it cannot block a level.
     unusable = run_problem(run, {}) if args.label == "head" and not run.get("dirty") else None
-    print(f"{run_id} {args.level}/{args.label} exit={exit_code} "
+    # File names, a dirty reason and a JUnit problem are the code under test's text: one line each.
+    print(one_line(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
              f"errors={summary['errors']} skipped={summary['skipped']}" if summary else
              f"samples={len(timed)} wall_s min={min(timed):.4g} max={max(timed):.4g}" if timed else
              "" if args.level in PROBE_LEVELS else f"no junit ({run.get('junit_problem', 'none given')})")
           + f" artifacts={len(collected)}"
           + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
-             if run.get("dirty") and args.label == "head" else ""))
+             if run.get("dirty") and args.label == "head" else "")))
     for entry in collected:
-        print(f"  {entry['id']} {entry['kind']} {entry.get('origin', '')}")
+        print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"))
     for problem in run.get("capture_problems", []):
-        print(f"  problem: {problem}")
+        print(f"  problem: {one_line(problem)}")
     if unusable:
         # Every clean head run of a level counts against that level's checks (record-schema.md).
-        print(f"UNUSABLE ({unusable}): no {args.level} check can be ok in this output directory; fix the "
+        print(f"UNUSABLE ({one_line(unusable)}): no {args.level} check can be ok in this output directory; fix the "
               "cause and start over in a new one (record-schema.md, Resolving violations)")
         return 3
     if args.label == "head" and run.get("dirty"):
@@ -719,7 +720,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     if args.level in PROBE_LEVELS:
         problem = run_problem(run, {}) if args.label != "head" else None
         if problem:
-            print(f"UNUSABLE ({problem}): this {args.label} run cannot be compared with head; fix the cause and "
+            print(f"UNUSABLE ({one_line(problem)}): this {args.label} run cannot be compared with head; fix the cause and "
                   "capture it again")
             return 3
         return 0
@@ -734,7 +735,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
               "change tests or their runner to make a test fail")
         return 3
     if problem:
-        print(f"NO COUNTEREXAMPLE ({problem}): this {args.label} run cannot show a test failing; fix the "
+        print(f"NO COUNTEREXAMPLE ({one_line(problem)}): this {args.label} run cannot show a test failing; fix the "
               "cause and capture it again")
         return 3
     return 0
@@ -762,16 +763,14 @@ def main(argv=None):
     # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's
     # process group is killed and nothing is half-registered.
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
-    # An ignored SIGCHLD survives exec from a parent that set it: the kernel would then reap the
-    # command itself, and its exit code (and a perf run's resource usage) would be lost.
-    previous[signal.SIGCHLD] = signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    previous[signal.SIGCHLD] = wait_for_own_children()
     try:
         code = capture(args)
     except RecordError as exc:
-        print(f"{'unreadable' if exc.code == 2 else 'refused'}: {exc}", file=sys.stderr)
+        print(f"{'unreadable' if exc.code == 2 else 'refused'}: {one_line(exc)}", file=sys.stderr)
         return exc.code
     except OSError as exc:
-        print(f"unreadable: {exc}", file=sys.stderr)
+        print(f"unreadable: {one_line(exc)}", file=sys.stderr)
         return 2
     finally:
         for sig, handler in previous.items():

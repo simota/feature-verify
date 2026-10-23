@@ -42,7 +42,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (RecordError, artifact_problems, load, locked, register_artifact,  # noqa: E402
-                     registering, safe_artifact_path, save, sha256_file)
+                     registering, safe_artifact_path, save, sha256_file, wait_for_own_children)
 
 PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
 DURATION = re.compile(r"\bDuration:\s*([0-9]+):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)")
@@ -139,6 +139,7 @@ def contact_sheet(binary, scratch, count, timeout):
 
 
 def main(argv=None):
+    wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("video")

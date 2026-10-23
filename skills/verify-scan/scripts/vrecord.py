@@ -18,6 +18,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import struct
 import subprocess
@@ -81,6 +82,13 @@ def one_line(text):
     rationale, a test name or a name the code under test reported cannot add a line of its own,
     rewrite one printed before it, or reorder what follows it."""
     return " ".join(str(text).translate(PRINTED_CONTROLS).split())
+
+
+def wait_for_own_children():
+    """Restore the default SIGCHLD and return the previous handler. An ignored SIGCHLD survives exec
+    from a parent that set it: the kernel then reaps each child itself, and every git, ffmpeg or test
+    command reports exit 0 whatever it returned (a perf run also loses its resource usage)."""
+    return signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 
 
 def sha256_file(path):
