@@ -405,10 +405,6 @@ class Probes(unittest.TestCase):
         self.assertEqual([a["kind"] for a in fixtures.vrecord.load(self.out)["artifacts"]], ["log"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PerfArithmetic(unittest.TestCase):
     def test_a_derived_quotient_past_a_floats_range_is_no_value(self):
         # rows / t overflows to inf on both sides; inf / inf is NaN, which no budget comparison fails.
@@ -442,3 +438,7 @@ class PerfArithmetic(unittest.TestCase):
         self.assertIn('<td class="num">+0.4%</td>', fixtures.render.perf_table([detail], fixtures.render.TEXT["en"]))
         rule = {"max_regression": 0.025, "direction": "higher"}
         self.assertIn("budget -2.5%", fixtures.vrecord.perf_metric("rows", rule, [1.0] * 5, [1.0] * 5)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
