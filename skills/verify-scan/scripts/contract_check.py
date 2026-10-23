@@ -37,7 +37,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
-                     STATES, RecordError, evaluate, load, locked)
+                     STATES, RecordError, evaluate, load, locked, one_line)
 
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -171,7 +171,7 @@ def main(argv=None):
         print(f"unreadable: {exc}", file=sys.stderr)
         return 2
     for line in found:
-        print(f"VIOLATION {line}")
+        print(f"VIOLATION {one_line(line)}")
     if found:
         return 1
     print("contract ok")

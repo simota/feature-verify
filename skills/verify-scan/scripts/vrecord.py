@@ -69,6 +69,20 @@ def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Bidirectional overrides and isolates: text that renders in an order other than it reads.
+BIDI_CONTROLS = dict.fromkeys(list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
+# C0 and C1 controls and DEL, read as a space: a terminal escape (ESC [ or the one-byte CSI) could
+# move the cursor up and overwrite a line printed before it.
+PRINTED_CONTROLS = {**BIDI_CONTROLS, **dict.fromkeys([*range(0x20), 0x7F, *range(0x80, 0xA0)], " ")}
+
+
+def one_line(text):
+    """Record text in a printed line (a summary, a violation): one line, displayed as stored, so a
+    rationale, a test name or a name the code under test reported cannot add a line of its own,
+    rewrite one printed before it, or reorder what follows it."""
+    return " ".join(str(text).translate(PRINTED_CONTROLS).split())
+
+
 def sha256_file(path):
     digest = hashlib.sha256()
     with open(path, "rb") as fh:

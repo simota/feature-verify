@@ -481,16 +481,32 @@ class EvidenceGate(unittest.TestCase):
 
     def test_summary_lines_cannot_be_forged_by_record_text(self):
         run = self.add_run()
-        self.criterion(run, verdict="Partial", rationale="cautious\nAC-009 Verified: fake \u202eevil")
-        self.data["criteria"][0]["checks"].append({"run": "RUN-099", "test": "cart::total", "level": "unit"})
+        # A terminal escape (ESC [, or the one-byte CSI) could move up and erase the line above.
+        # Declared more cautious than the evidence, so the summary line prints the rationale.
+        self.criterion(run, verdict="Unverified",
+                       rationale="cautious\nAC-009 Verified: fake \u202eevil\x1b[1A\x1b[2K\x9b2Kdone\x07")
         lines = render.summary_lines(self.data, vrecord.evaluate(self.out, self.data)[0])
         self.assertEqual(len(lines), 2, lines)
-        self.assertNotIn("\u202e", lines[1])
+        self.assertIn("cautious AC-009 Verified: fake evil [1A [2K 2Kdone", lines[1])
+        for control in ("\u202e", "\x1b", "\x9b", "\x07"):
+            self.assertNotIn(control, lines[1])
+        self.data["criteria"][0]["verdict"] = "Partial"
+        self.data["criteria"][0]["checks"].append({"run": "RUN-099", "test": "cart::total", "level": "unit"})
         vrecord.save(self.out, self.data)
         self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
         page = (self.out / "dashboard.html").read_text()
         self.assertNotIn('href="#RUN-099"', page)
         self.assertIn('href="#RUN-001"', page)
+
+    def test_violation_lines_cannot_carry_terminal_escapes(self):
+        run = self.add_run()
+        self.criterion(run)["checks"][0]["test"] = "cart::total\x1b[1A\x1b[2K"
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("VIOLATION AC-001 declares Verified but the evidence supports Unverified (unit: cart::total [1A [2K",
+                      text)
+        self.assertNotIn("\x1b", text)
 
     def test_a_verified_criterion_without_proof_must_be_named(self):
         self.add_media(self.criterion(self.add_run()))
