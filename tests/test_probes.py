@@ -156,6 +156,24 @@ class Probes(unittest.TestCase):
         self.assertEqual(result["levels"]["perf"][0], "failed")
         self.assertIn("past the limit 0.01", result["levels"]["perf"][1])
 
+    def test_a_head_past_the_limit_fails_when_the_base_measured_zero(self):
+        # The old code wrote no errors (base median 0): no relative change can be measured, but the
+        # absolute limit needs no base, and a head past it is a failure, not a weak level.
+        self.probe.write_text(textwrap.dedent("""\
+            import json
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            errors = 3 if Path("status.txt").read_text().strip() == "pass" else 0
+            Path("out/metrics.json").write_text(json.dumps({"errors": errors}))
+        """))
+        self.perf_criterion({"errors": {"max_regression": 0.1, "limit": 0}})
+        self.timed("base")
+        self.timed("head")
+        self.cite("RUN-002", "Failed")
+        status, note = self.evaluate()["levels"]["perf"]
+        self.assertEqual(status, "failed", note)
+        self.assertIn("past the limit 0", note)
+
     def test_without_base_or_with_few_samples_it_is_not_ok(self):
         self.perf_criterion()
         self.timed("head", repeat=3)
@@ -385,6 +403,41 @@ class Probes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("out/stale.json was not written by this run", text)
         self.assertEqual([a["kind"] for a in fixtures.vrecord.load(self.out)["artifacts"]], ["log"])
+
+
+class PerfArithmetic(unittest.TestCase):
+    def test_a_derived_quotient_past_a_floats_range_is_no_value(self):
+        # rows / t overflows to inf on both sides; inf / inf is NaN, which no budget comparison fails.
+        rule = {"max_regression": 0.05, "derive": "rows / t"}
+        samples = [{"metrics": {"rows": 1e308, "t": 1e-10}}] * 5
+        self.assertEqual(fixtures.vrecord.metric_values(samples, "rate", rule), [None] * 5)
+        values = fixtures.vrecord.metric_values(samples, "rate", rule)
+        status, note, _ = fixtures.vrecord.perf_metric("rate", rule, values, values)
+        self.assertEqual(status, "weak", note)
+        self.assertIn("finite number", note)
+
+    def test_a_limit_is_judged_before_a_zero_base_median(self):
+        rule = {"max_regression": 0.1, "limit": 0}
+        status, note, detail = fixtures.vrecord.perf_metric("errors", rule, [3] * 5, [0] * 5)
+        self.assertEqual(status, "failed", note)
+        self.assertNotIn("change", detail)                  # nothing to divide by: shown as "—"
+        status, note, _ = fixtures.vrecord.perf_metric("errors", rule, [0] * 5, [0] * 5)
+        self.assertEqual(status, "weak", note)              # within the limit, but no change to measure
+        rule = {"max_regression": 0.1, "limit": 100, "direction": "higher"}
+        self.assertEqual(fixtures.vrecord.perf_metric("rows_per_s", rule, [5] * 5, [0] * 5)[0], "failed")
+        status, _, detail = fixtures.vrecord.perf_metric("wall_s", {"max_regression": 1.0, "limit": 1}, [2] * 5, [1] * 5)
+        self.assertEqual((status, detail["change"]), ("failed", 1.0))   # the change is still shown
+
+    def test_a_budget_under_a_whole_percent_is_shown_as_written(self):
+        # Rounded to a whole percent, a 0.4% budget read "+0%" beside a change of +0.3%.
+        rule = {"max_regression": 0.004}
+        status, note, detail = fixtures.vrecord.perf_metric("wall_s", rule, [1.003] * 5, [1.0] * 5)
+        self.assertEqual(status, "ok", note)
+        self.assertIn("(+0.3%, budget +0.4%)", note)
+        detail.update(status=status, note=note)
+        self.assertIn('<td class="num">+0.4%</td>', fixtures.render.perf_table([detail], fixtures.render.TEXT["en"]))
+        rule = {"max_regression": 0.025, "direction": "higher"}
+        self.assertIn("budget -2.5%", fixtures.vrecord.perf_metric("rows", rule, [1.0] * 5, [1.0] * 5)[1])
 
 
 if __name__ == "__main__":
