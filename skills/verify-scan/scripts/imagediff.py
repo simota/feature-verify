@@ -154,6 +154,18 @@ def decode(path):
     return _cache[key]
 
 
+def _visible(row):
+    """RGBA for comparison: colour under zero alpha is invisible, without changing decoded data."""
+    alphas = row[3::4]
+    if 0 not in alphas:
+        return row
+    visible = bytearray(row)
+    for x, alpha in enumerate(alphas):
+        if alpha == 0:
+            visible[x * 4:x * 4 + 3] = b"\x00\x00\x00"
+    return bytes(visible)
+
+
 def compare(before, after):
     """What differs between two pictures, as a dict with `status`:
 
@@ -177,6 +189,9 @@ def compare(before, after):
     changed, left, top, right, bottom = 0, aw, ah, -1, -1
     cells = {}
     for y, (old, new) in enumerate(zip(brows, arows)):
+        if old == new:
+            continue
+        old, new = _visible(old), _visible(new)
         if old == new:
             continue
         # One grid cell's span of the row at a time: an unchanged span is skipped whole, and a changed
@@ -237,7 +252,7 @@ def _png(width, height, rows):
 
 
 def composite(before, after, result=None):
-    """PNG bytes of the after picture faded, its changed pixels and the box around them in MARK; None
+    """PNG bytes of the after picture on white and faded, its changed pixels and box in MARK; None
     when there is no same-size change to draw or the picture is too large to embed."""
     result = result or compare(before, after)
     if result["status"] != "changed" or result["total"] > COMPOSITE_LIMIT:
@@ -251,8 +266,16 @@ def composite(before, after, result=None):
         rgb = bytearray(width * 3)
         for c in range(3):
             rgb[c::3] = new[c::4]
+        # The composite is RGB: blend transparency onto its white background before fading it.
+        # Otherwise invisible colour channels would become visible in the difference view.
+        for x, alpha in enumerate(new[3::4]):
+            if alpha != 255:
+                start = x * 3
+                rgb[start:start + 3] = bytes((v * alpha + 255 * (255 - alpha) + 127) // 255
+                                           for v in rgb[start:start + 3])
         rgb = bytearray(rgb.translate(FADE))
         if old != new:
+            old, new = _visible(old), _visible(new)
             for x in range(width):
                 if old[x * 4:x * 4 + 4] != new[x * 4:x * 4 + 4]:
                     rgb[x * 3:x * 3 + 3] = mark

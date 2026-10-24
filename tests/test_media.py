@@ -173,6 +173,55 @@ class ImageDiff(unittest.TestCase):
                 self.assertEqual(result["status"], "changed")
                 self.assertEqual((result["changed"], result["box"]), (1, (0, 0, 1, 1)))
 
+    def test_invisible_colours_are_identical_without_changing_the_decoded_pixels(self):
+        reference = self.write("transparent-reference.png", png([bytes((0, 0, 0, 0))]))
+        variants = [(png([bytes((255, 0, 0, 0))]), bytes((255, 0, 0, 0))),
+                    (png([bytes((7, 0))], color=4), bytes((7, 7, 7, 0))),
+                    (png([b"\x00"], color=3, palette=bytes((0, 0, 255)), alphas=b"\x00"),
+                     bytes((0, 0, 255, 0))),
+                    (png([b"\x08"], color=0, alphas=struct.pack(">H", 8)), bytes((8, 8, 8, 0))),
+                    (png([bytes((0, 255, 0))], color=2, alphas=struct.pack(">HHH", 0, 255, 0)),
+                     bytes((0, 255, 0, 0)))]
+        for index, (encoded, rgba) in enumerate(variants):
+            with self.subTest(index=index):
+                image = self.write(f"transparent-{index}.png", encoded)
+                self.assertEqual(imagediff.decode(image)[2], [rgba])
+                self.assertEqual(imagediff.compare(reference, image), {"status": "identical", "total": 1})
+                self.assertIsNone(imagediff.composite(reference, image))
+                self.assertEqual(imagediff.decode(image)[2], [rgba])  # comparison never mutates the cache
+
+    def test_visible_colour_and_alpha_changes_are_still_counted(self):
+        cases = [((100, 0, 0, 1), (101, 0, 0, 1)),
+                 ((255, 0, 0, 0), (255, 0, 0, 1)),
+                 ((255, 0, 0, 128), (255, 0, 0, 129)),
+                 ((255, 0, 0, 255), (0, 0, 255, 255))]
+        for index, (old, new) in enumerate(cases):
+            with self.subTest(index=index):
+                before = self.write(f"visible-before-{index}.png", png([bytes(old)]))
+                after = self.write(f"visible-after-{index}.png", png([bytes(new)]))
+                result = imagediff.compare(before, after)
+                self.assertEqual(result["status"], "changed")
+                self.assertEqual((result["changed"], result["box"]), (1, (0, 0, 1, 1)))
+
+    def test_invisible_changes_do_not_enlarge_regions_or_show_in_the_composite(self):
+        old = [bytearray(bytes((128, 128, 128, 255)) * 64) for _ in range(3)]
+        old[0][50 * 4:51 * 4] = bytes((255, 0, 0, 0))
+        old[2][60 * 4:62 * 4] = bytes((255, 0, 0, 0, 0, 0, 255, 128))
+        new = [bytearray(row) for row in old]
+        new[0][50 * 4:51 * 4] = bytes((0, 0, 255, 0))  # invisible, far from the real change
+        new[1][4:8] = bytes((255, 0, 0, 255))
+        before = self.write("mixed-before.png", png(old))
+        after = self.write("mixed-after.png", png(new))
+        result = imagediff.compare(before, after)
+        self.assertEqual(result, {"status": "changed", "changed": 1, "total": 192, "size": (64, 3),
+                                  "box": (1, 1, 1, 1), "regions": [(1, 1, 1, 1, 1)], "unmarked": 0})
+        rows = imagediff.decode(self.write("mixed-diff.png", imagediff.composite(before, after, result)))[2]
+        self.assertEqual(rows[1][4:7], bytes(imagediff.MARK))
+        self.assertEqual(rows[0][50 * 4:50 * 4 + 3], b"\xff\xff\xff")
+        self.assertEqual(rows[2][60 * 4:60 * 4 + 3], b"\xff\xff\xff")
+        self.assertEqual(rows[2][61 * 4:61 * 4 + 3], bytes((204, 204, 255)))
+        self.assertEqual(rows[2][:3], bytes((imagediff.FADE[128],) * 3))
+
     def test_a_malformed_grey_or_rgb_transparency_key_is_unsupported(self):
         for color, pixels, key in ((0, b"\x07", b"\x07"),
                                    (2, bytes((255, 0, 0)), b"\x00\xff\x00\x00\x00")):
@@ -797,6 +846,23 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(result["levels"]["video"][0], "weak")
         page, _ = self.page()
         self.assertIn("Before and after have the same pixels: no change is shown", page)
+        code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out))
+        self.assertEqual(code, 1, text)
+        self.assertIn("declares Verified but the evidence supports Partial", text)
+
+    def test_invisible_colour_changes_cannot_make_visual_evidence_verified(self):
+        before = png([bytes((255, 0, 0, 0))])
+        after = png([bytes((0, 0, 255, 0))])
+        with mock.patch.object(fixtures, "PNG_BEFORE", before), mock.patch.object(fixtures, "PNG", after):
+            self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        result = vrecord.evaluate(self.out, vrecord.load(self.out))[0]["AC-001"]
+        self.assertEqual(result["computed"], "Partial")
+        self.assertEqual(result["levels"]["visual"][0], "weak")
+        self.assertEqual(result["levels"]["video"][0], "weak")
+        page, _ = self.page()
+        self.assertIn("Before and after have the same pixels: no change is shown", page)
+        self.assertNotIn('class="m-diff"', page)
         code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out))
         self.assertEqual(code, 1, text)
         self.assertIn("declares Verified but the evidence supports Partial", text)
