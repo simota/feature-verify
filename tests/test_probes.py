@@ -493,15 +493,26 @@ class PerfArithmetic(unittest.TestCase):
                 self.assertTrue(all(math.isfinite(float(tick.attrib[attr]))
                                     for tick in graph.findall("line") for attr in ("x1", "x2")))
 
-    def test_a_large_finite_change_is_not_rendered_as_infinite_percent(self):
-        for value, shown in ((1e306, "+1e+307 × 100%"), (-1e306, "-1e+307 × 100%")):
-            with self.subTest(value=value):
+    def test_the_performance_overview_and_table_agree_on_finite_and_missing_changes(self):
+        cases = [(1e306, 0.1, "+1e+307 × 100%"), (-1e306, 0.1, "-1e+307 × 100%"),
+                 (1.125, 1.0, "+12.5%"), (0.875, 1.0, "-12.5%"), (1.0, 1.0, "+0.0%"),
+                 (1.0, 0.0, None)]
+        for value, base, shown in cases:
+            with self.subTest(value=value, base=base):
                 status, note, detail = fixtures.vrecord.perf_metric(
-                    "cost", {"max_regression": 0.05}, [value] * 5, [0.1] * 5)
+                    "cost", {"max_regression": 0.05}, [value] * 5, [base] * 5)
                 detail.update(status=status, note=note)
+                verdict = {"ok": "Verified", "weak": "Unverified", "failed": "Failed"}[status]
+                record = {"criteria": [{"id": "AC-001", "statement": "The batch keeps its speed",
+                                         "levels": ["perf"], "checks": [{"level": "perf"}]}]}
+                evaluation = {"AC-001": {"effective": verdict, "computed": verdict, "checks": [(status, note)],
+                                           "perf": [[detail]], "observations": [], "levels": {"perf": (status, note)}}}
+                overview = fixtures.render.comparison(record, evaluation, {}, {}, fixtures.render.TEXT["en"])
                 table = fixtures.render.perf_table([detail], fixtures.render.TEXT["en"])
-                self.assertIn(f'<td class="num">{shown}</td>', table)
-                self.assertNotIn("inf%", table)
+                self.assertIn(f'<td class="num">{shown if shown is not None else "—"}</td>', table)
+                self.assertIn(f'<span class="lvl">perf · cost{" " + shown if shown is not None else ""}</span>',
+                              overview)
+                self.assertNotIn("inf%", table + overview)
 
     def test_mixed_large_numbers_with_a_rounded_zero_span_still_render(self):
         # These numbers compare as distinct, but float subtraction rounds their gap to zero.

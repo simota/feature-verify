@@ -100,7 +100,8 @@ Large finite samples keep these same rules: if an intermediate calculation
 overflows, it is repeated with exact arithmetic. A relative change or spread
 outside the report's numeric range is named as such and its numeric detail is
 omitted, while its exact value still decides the budget. A percentage too
-large to format directly keeps its scale explicit (for example, `1e+308 × 100%`).
+large to format directly keeps its scale explicit (for example, `1e+308 × 100%`)
+in both the before-and-after overview and the detailed metric table.
 
 A perf level is its own before and after, so it needs no `proof`; a criterion
 whose only automated level is perf still needs it in `levels`. Load, concurrency
