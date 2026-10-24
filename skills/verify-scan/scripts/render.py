@@ -678,14 +678,20 @@ def dot_strip(detail):
             f'{len(detail["base"])}, head {len(detail["head"])} samples">{"".join(rows)}</svg>')
 
 
+def change_percent(value):
+    """A signed change for both the overview and detail table, without overflowing its percent."""
+    if value is None:
+        return "—"
+    return (f"{value:+.1%}" if finite_number(value * 100)
+            else ("+" if value >= 0 else "") + percent(value))
+
+
 def perf_table(details, t):
     rows = []
     for d in details:
         budget = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
                   + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
-        value = d.get("change")
-        change = ("—" if value is None else f"{value:+.1%}" if finite_number(value * 100)
-                  else ("+" if value >= 0 else "") + percent(value))
+        change = change_percent(d.get("change"))
         rows.append(f'<tr><td><code>{esc(d["metric"])}</code></td>'
                     f'<td class="num">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
                     f'<td class="num">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'
@@ -930,7 +936,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
                 cells = [f'<div><span class="state {state}">{esc(t[state])}</span><p class="num">'
                          f'{esc(metric_value(d["metric"], d.get(f"{key}_median")))}<br><small>{esc(t["median"])} · '
                          f'n={len(d[key])}</small></p></div>' for state, key in (("before", "base"), ("after", "head"))]
-                change = f' {d["change"]:+.1%}' if d.get("change") is not None else ""
+                change = " " + change_percent(d["change"]) if d.get("change") is not None else ""
                 pairs.append(f'<div class="pair v-{esc(result["effective"])}"><div class="pair-head">'
                              f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">perf · {esc(d["metric"])}'
                              f'{esc(change)}</span>{chip(d["status"])}<span class="stmt" title="{esc(c.get("statement", ""))}">'

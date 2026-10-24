@@ -47,7 +47,10 @@ cites a reviewed observation of each; without the before one it is `weak`
   show the change. Capture the after picture at the moment the behaviour shows
   it. PNG comparisons include transparency, including the `tRNS` transparent
   colour in greyscale and RGB images: replacing a transparency key with an
-  equivalent alpha channel does not show a change
+  equivalent alpha channel does not show a change. RGB values hidden by zero
+  alpha do not count as changes either; changes to alpha or to a colour with
+  nonzero alpha still count. The difference view blends the after picture
+  onto white before fading it, so hidden colours do not become visible there
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears
