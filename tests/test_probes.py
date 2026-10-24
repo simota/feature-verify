@@ -57,6 +57,24 @@ class Probes(unittest.TestCase):
         return self.capture("perf", label, "--repeat", str(repeat), "--warmup", "1",
                             "--metrics", "out/metrics.json", *options, env=env)
 
+    def timed_walls(self, label, walls):
+        # Budget decisions require known medians and spread, which host scheduling cannot promise.
+        # Execute the real probe and collect its metrics/CPU/memory; fix only wall time before the
+        # samples are hashed and saved. The measurement tests continue to use timed() directly.
+        execute = fixtures.run_capture.execute
+        values = iter([walls[0], *walls])  # timed() has one discarded warm-up.
+
+        def fixed_wall(command, cwd, log, timeout, lock_fd=None, usage=None):
+            result = execute(command, cwd, log, timeout, lock_fd, usage)
+            self.assertIn("wall_s", usage)
+            usage["wall_s"] = next(values)
+            return result
+
+        with mock.patch.object(fixtures.run_capture, "execute", side_effect=fixed_wall):
+            result = self.timed(label, repeat=len(walls))
+        self.assertEqual(list(values), [])
+        return result
+
     def perf_criterion(self, budget=None):
         code, text = self.merge({"criteria": [{"id": "AC-001", "statement": "The batch keeps its speed",
                                                "levels": ["perf"], "budget": budget or BUDGET}]})
@@ -74,14 +92,15 @@ class Probes(unittest.TestCase):
 
     def test_samples_carry_time_cpu_memory_and_the_commands_numbers(self):
         self.perf_criterion()
-        code, text = self.timed("head")
+        # This exceeds the short-command bound below, so a constant reported duration cannot pass both.
+        code, text = self.timed("head", env={"PROBE_DELAY_PASS": "0.3"})
         self.assertEqual(code, 0, text)
         self.assertIn("samples=5", text)
         run = fixtures.vrecord.load(self.out)["runs"][0]
         self.assertEqual((run["level"], run["warmup"], len(run["samples"])), ("perf", 1, 5))
         for sample in run["samples"]:
             self.assertEqual(sample["exit_code"], 0)
-            self.assertGreaterEqual(sample["wall_s"], 0.05)
+            self.assertGreaterEqual(sample["wall_s"], 0.3)
             self.assertGreater(sample["peak_rss_bytes"], 1024 * 1024)   # a Python process, in bytes
             self.assertGreaterEqual(sample["cpu_s"], 0)
             self.assertEqual(sample["metrics"], {"rows": 100})
@@ -119,8 +138,8 @@ class Probes(unittest.TestCase):
 
     def test_head_within_budget_of_base_is_verified(self):
         self.perf_criterion()
-        self.assertEqual(self.timed("base")[0], 0)
-        self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.timed_walls("base", [0.1] * 5)[0], 0)
+        self.assertEqual(self.timed_walls("head", [0.11] * 5)[0], 0)
         self.assertEqual(self.cite("RUN-002")[0], 0)
         result = self.evaluate()
         self.assertEqual(result["levels"]["perf"][0], "ok", result["levels"])
@@ -128,6 +147,9 @@ class Probes(unittest.TestCase):
         details = {d["metric"]: d for d in result["perf"][0]}
         self.assertEqual(set(details), {"wall_s", "rows_per_s"})
         self.assertEqual((details["wall_s"]["base_runs"], details["wall_s"]["head_runs"]), (["RUN-001"], ["RUN-002"]))
+        self.assertEqual(details["wall_s"]["base"], [0.1] * 5)
+        self.assertEqual(details["wall_s"]["head"], [0.11] * 5)
+        self.assertAlmostEqual(details["rows_per_s"]["head_median"], 100 / 0.11)
         code, output = fixtures.quiet(fixtures.contract_check.main, str(self.out), "--no-render")
         self.assertNotIn("budget", output)
         self.assertNotIn("falsified", output)             # perf has no test to falsify
@@ -135,8 +157,8 @@ class Probes(unittest.TestCase):
 
     def test_a_regression_past_the_budget_fails(self):
         self.perf_criterion({"wall_s": {"max_regression": 0.2}})
-        self.timed("base", env={"PROBE_DELAY_FAIL": "0.05"})
-        self.timed("head", env={"PROBE_DELAY_PASS": "0.15"})
+        self.timed_walls("base", [0.05] * 5)
+        self.timed_walls("head", [0.15] * 5)
         self.cite("RUN-002", "Failed")
         result = self.evaluate()
         self.assertEqual(result["levels"]["perf"][0], "failed")
@@ -144,8 +166,8 @@ class Probes(unittest.TestCase):
 
     def test_a_faster_head_is_not_a_regression_of_a_higher_is_better_metric(self):
         self.perf_criterion({"rows_per_s": {"direction": "higher", "max_regression": 0.1, "derive": "rows / wall_s"}})
-        self.timed("base", env={"PROBE_DELAY_FAIL": "0.15"})
-        self.timed("head", env={"PROBE_DELAY_PASS": "0.05"})
+        self.timed_walls("base", [0.15] * 5)
+        self.timed_walls("head", [0.05] * 5)
         self.cite("RUN-002")
         self.assertEqual(self.evaluate()["levels"]["perf"][0], "ok")
 
@@ -194,12 +216,12 @@ class Probes(unittest.TestCase):
 
     def test_without_base_or_with_few_samples_it_is_not_ok(self):
         self.perf_criterion()
-        self.timed("head", repeat=3)
+        self.timed_walls("head", [0.1] * 3)
         self.cite("RUN-001", "Partial")
         self.assertEqual(self.evaluate()["levels"]["perf"][0], "missing")       # nothing to compare with
-        self.timed("base")
+        self.timed_walls("base", [0.1] * 5)
         self.assertEqual(self.evaluate()["levels"]["perf"], ("weak", "3 head sample(s); 5 are required on each side"))
-        self.timed("head", repeat=2)                                            # runs of one probe pool
+        self.timed_walls("head", [0.1] * 2)                                    # runs of one probe pool
         self.assertEqual(self.evaluate()["levels"]["perf"][0], "ok")
 
     def test_samples_from_another_machine_are_not_compared(self):
@@ -212,12 +234,12 @@ class Probes(unittest.TestCase):
 
     def test_a_noisy_base_cannot_tell_a_small_budget_apart(self):
         self.perf_criterion({"wall_s": {"max_regression": 0.05}})
-        with mock.patch("statistics.quantiles", return_value=[0.04, 0.05, 0.06]):
-            self.timed("base")
-            self.timed("head")
-            self.cite("RUN-002", "Partial")
-            result = self.evaluate()
+        self.timed_walls("base", [0.04, 0.04, 0.05, 0.06, 0.06])
+        self.timed_walls("head", [0.05] * 5)
+        self.cite("RUN-002", "Partial")
+        result = self.evaluate()
         self.assertEqual(result["levels"]["perf"][0], "weak")
+        self.assertAlmostEqual(result["perf"][0][0]["spread"], 0.4)
         self.assertIn("raise --repeat", result["levels"]["perf"][1])
 
     def test_edited_samples_do_not_count(self):
