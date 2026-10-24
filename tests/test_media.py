@@ -1,6 +1,7 @@
 """Image metadata, keyframe extraction and the media parts of the dashboard."""
 import base64
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -147,6 +148,39 @@ class ImageDiff(unittest.TestCase):
         self.assertEqual(rows[2][4:7], bytes(imagediff.MARK))      # the box's edge
         self.assertEqual(rows[0][0:3], bytes(imagediff.FADE[v] for v in self.RGBA[0][0:3]))  # outside: faded
 
+    def test_grey_and_rgb_transparency_keys_decode_to_the_same_rgba_pixels(self):
+        cases = [(0, b"\x07\x08", (7,), bytes((7, 7, 7, 0, 8, 8, 8, 255))),
+                 (2, bytes((255, 0, 0, 254, 0, 0, 255, 1, 0, 255, 0, 1)), (255, 0, 0),
+                  bytes((255, 0, 0, 0, 254, 0, 0, 255, 255, 1, 0, 255, 255, 0, 1, 255)))]
+        for color, pixels, key, rgba in cases:
+            reference = self.write(f"rgba-{color}.png", png([rgba]))
+            # PNG uses two bytes per tRNS sample even at depth 8; unused high bits are masked.
+            for high_bits in (0, 0xAB00):
+                with self.subTest(color=color, high_bits=high_bits):
+                    transparency = struct.pack(">" + "H" * len(key), *(v | high_bits for v in key))
+                    keyed = self.write(f"key-{color}-{high_bits}.png", png([pixels], color=color, alphas=transparency))
+                    self.assertEqual(imagediff.decode(keyed)[2], [rgba])
+                    self.assertEqual(imagediff.compare(reference, keyed)["status"], "identical")
+
+    def test_a_grey_or_rgb_transparency_change_is_a_pixel_change(self):
+        for color, pixels, key in ((0, b"\x07\x08", (7,)),
+                                   (2, bytes((255, 0, 0, 0, 255, 0)), (255, 0, 0))):
+            with self.subTest(color=color):
+                before = self.write(f"opaque-{color}.png", png([pixels], color=color))
+                after = self.write(f"transparent-{color}.png", png(
+                    [pixels], color=color, alphas=struct.pack(">" + "H" * len(key), *key)))
+                result = imagediff.compare(before, after)
+                self.assertEqual(result["status"], "changed")
+                self.assertEqual((result["changed"], result["box"]), (1, (0, 0, 1, 1)))
+
+    def test_a_malformed_grey_or_rgb_transparency_key_is_unsupported(self):
+        for color, pixels, key in ((0, b"\x07", b"\x07"),
+                                   (2, bytes((255, 0, 0)), b"\x00\xff\x00\x00\x00")):
+            with self.subTest(color=color):
+                plain = self.write(f"plain-{color}.png", png([pixels], color=color))
+                invalid = self.write(f"invalid-{color}.png", png([pixels], color=color, alphas=key))
+                self.assertEqual(imagediff.compare(plain, invalid)["status"], "unsupported")
+
     def test_changes_far_apart_are_separate_regions_and_specks_are_left_unmarked(self):
         width, height = 120, 60
         blank = [bytes(width * 4) for _ in range(height)]
@@ -181,6 +215,68 @@ class ImageDiff(unittest.TestCase):
                 self.assertEqual(imagediff.compare(small, self.write(f"cut-{cut}.png", whole[:cut]))["status"],
                                  "unsupported")
         self.assertIsNone(imagediff.composite(small, small))
+
+
+class OutputPreviews(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def record(self, *contents):
+        artifacts, observations = [], []
+        for i, content in enumerate(contents, 1):
+            art = {"id": f"ART-{i:03d}", "kind": "output", "path": f"evidence/output/{i}.txt"}
+            path = self.tmp / art["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            artifacts.append(art)
+            observations.append({"artifact": art["id"], "level": "output", "state": "before" if i == 1 else "after"})
+        return {"artifacts": artifacts, "criteria": [{"observations": observations}]}, [(o, None) for o in observations]
+
+    def test_reading_an_output_preview_has_a_byte_budget(self):
+        payload = b"x" * (256 * 1024) + b"TAIL"
+        record, items = self.record(payload)
+        test = self
+
+        class BudgetedReader(io.BytesIO):
+            def read(self, size=-1):
+                test.assertGreaterEqual(size, 0, "the preview must not read the whole file")
+                test.assertLessEqual(self.tell() + size, 256 * 1024 + 1,
+                                     "only one extra byte is needed to detect truncation")
+                return super().read(size)
+
+        with mock.patch.object(Path, "open", return_value=BudgetedReader(payload)):
+            texts = render.read_texts(self.tmp, record, {})
+        pane = render.output_panes(items, texts, render.TEXT["en"])[("before", "ART-001")]
+        self.assertNotIn("TAIL", pane)
+        self.assertIn("rest is not previewed or compared", pane)
+
+    def test_byte_truncation_is_reported_only_when_the_file_has_a_remainder(self):
+        for size in (256 * 1024 - 1, 256 * 1024, 256 * 1024 + 1):
+            with self.subTest(size=size):
+                record, items = self.record(b"x" * size)
+                texts = render.read_texts(self.tmp, record, {})
+                pane = render.output_panes(items, texts, render.TEXT["en"])[("before", "ART-001")]
+                self.assertEqual("rest is not previewed or compared" in pane, size > 256 * 1024)
+
+    def test_output_comparisons_only_process_the_visible_lines(self):
+        record, items = self.record(b"old\n" + b"repeat\n" * 4000,
+                                    b"new\n" + b"repeat\n" * 3999 + b"unseen change\n")
+        texts = render.read_texts(self.tmp, record, {})
+        matcher = render.difflib.SequenceMatcher
+        for limit in (200, 12):
+            with self.subTest(limit=limit):
+                def bounded_matcher(junk, before, after, **kwargs):
+                    self.assertLessEqual(len(before), limit, "hidden repeated lines must not enter the quadratic diff")
+                    self.assertLessEqual(len(after), limit, "hidden repeated lines must not enter the quadratic diff")
+                    return matcher(junk, before, after, **kwargs)
+
+                with mock.patch.object(render.difflib, "SequenceMatcher", side_effect=bounded_matcher):
+                    panes = render.output_panes(items, texts, render.TEXT["en"], limit=limit)
+                self.assertIn('<span class="del">old</span>', panes[("before", "ART-001")])
+                self.assertIn('<span class="add">new</span>', panes[("after", "ART-002")])
+                self.assertIn(f"{4001 - limit} more lines not shown or compared", panes[("after", "ART-002")])
+                self.assertNotIn("unseen change", panes[("after", "ART-002")])
 
 
 class Keyframes(unittest.TestCase):
@@ -689,6 +785,21 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn('class="marks"', page)
         self.assertIn("visual: the before and after visual pictures are the same (ART-012 = ART-006)", text)
         self.assertIn("video: the before and after video pictures are the same (ART-016 = ART-014)", text)
+
+    def test_a_transparency_key_and_an_alpha_channel_cannot_fake_a_visual_change(self):
+        before = png([bytes((255, 0, 0))], color=2, alphas=struct.pack(">HHH", 255, 0, 0))
+        after = png([bytes((255, 0, 0, 0))])
+        with mock.patch.object(fixtures, "PNG_BEFORE", before), mock.patch.object(fixtures, "PNG", after):
+            self.full_run()
+        self.merge_criterion()
+        result = vrecord.evaluate(self.out, vrecord.load(self.out))[0]["AC-001"]
+        self.assertEqual(result["levels"]["visual"][0], "weak")
+        self.assertEqual(result["levels"]["video"][0], "weak")
+        page, _ = self.page()
+        self.assertIn("Before and after have the same pixels: no change is shown", page)
+        code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out))
+        self.assertEqual(code, 1, text)
+        self.assertIn("declares Verified but the evidence supports Partial", text)
 
     def test_a_required_level_with_nothing_cited_shows_as_an_empty_pair(self):
         self.merge({"criteria": [{"id": "AC-001", "statement": "The cart shows the total",

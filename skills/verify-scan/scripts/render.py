@@ -61,6 +61,7 @@ Exit codes: 0 rendered, 2 unreadable record.
 import argparse
 import base64
 import difflib
+from fractions import Fraction
 import hashlib
 import html
 import json
@@ -74,7 +75,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
-    one_line, percent,
+    finite_number, one_line, percent,
 )
 
 TEXT = {
@@ -117,7 +118,8 @@ TEXT = {
            "state": "時点", "before": "変更前", "after": "変更後", "before_result": "変更前（base）",
            "after_result": "変更後（head）", "compare": "変更前後の比較", "no_capture": "引用なし", "perf": "性能",
            "metric": "指標", "median": "中央値", "change": "変化", "budget": "予算", "limit": "上限",
-           "samples": "サンプル", "timed": "計測 {n} 回・中央値 {wall}", "truncated": "以降 {n} 行を省略", "full": "全文",
+           "samples": "サンプル", "timed": "計測 {n} 回・中央値 {wall}", "truncated": "以降 {n} 行は表示・比較対象外", "full": "全文",
+           "truncated_bytes": "ファイルが {n} KiB を超えています。残りは表示・比較対象外です",
            "diff": "差分", "diff_changed": "画素の {share} が変化 · 範囲 x={x} y={y} {w}×{h}",
            "diff_same": "変更前後の画素が同一で、変化が写っていません", "diff_resized": "サイズが違うため画素を比較していません（{before} → {after}）",
            "diff_unsupported": "差分を計算できません: {reason}", "diff_large": "画像が大きいため差分画像は省略しています",
@@ -166,7 +168,8 @@ TEXT = {
            "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
            "after_result": "After (head)", "compare": "Before and after", "no_capture": "none cited", "perf": "Performance",
            "metric": "Metric", "median": "median", "change": "Change", "budget": "Budget", "limit": "limit",
-           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown", "full": "full text",
+           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown or compared", "full": "full text",
+           "truncated_bytes": "File exceeds {n} KiB; the rest is not previewed or compared",
            "diff": "Difference", "diff_changed": "{share} of pixels changed · box x={x} y={y} {w}×{h}",
            "diff_same": "Before and after have the same pixels: no change is shown",
            "diff_resized": "Sizes differ, so pixels are not compared ({before} → {after})",
@@ -571,32 +574,40 @@ def citations(record):
 
 
 TEXT_LINES = 200
+TEXT_BYTES = 256 * 1024
 
 
 def read_texts(out, record, broken):
     """The text of every intact file an output observation cites, JSON indented with sorted keys so
-    a before and an after compare line by line (the evidence keeps the captured bytes)."""
+    a before and an after compare line by line. Read a bounded prefix and retain its truncation state;
+    the evidence and its full-text link keep all captured bytes."""
     cited = {o["artifact"] for c in record["criteria"] for o in c.get("observations", []) if o["level"] == "output"}
     from validation import artifact_path
     texts = {}
     for art in record["artifacts"]:
         if art["id"] not in cited or art["id"] in broken or art["kind"] not in ("output", "log"):
             continue
-        raw = (out / artifact_path(art["path"])).read_bytes()[:256 * 1024].decode("utf-8", "replace")
-        try:
-            raw = json.dumps(json.loads(raw), indent=2, sort_keys=True, ensure_ascii=False)
-        except (ValueError, RecursionError):
-            # Not JSON, or nested too deep to parse: shown as written.
-            pass
-        texts[art["id"]] = raw.splitlines()
+        with (out / artifact_path(art["path"])).open("rb") as source:
+            data = source.read(TEXT_BYTES + 1)
+        truncated = len(data) > TEXT_BYTES
+        raw = data[:TEXT_BYTES].decode("utf-8", "replace")
+        if not truncated:
+            try:
+                raw = json.dumps(json.loads(raw), indent=2, sort_keys=True, ensure_ascii=False)
+            except (ValueError, RecursionError):
+                # Not JSON, or nested too deep to parse: shown as written.
+                pass
+        texts[art["id"]] = {"lines": raw.splitlines(), "truncated": truncated}
     return texts
 
 
-def text_pane(lines, marks, t, limit=TEXT_LINES):
+def text_pane(lines, marks, t, limit=TEXT_LINES, truncated=False):
     """A text file as lines, those that differ from the other side marked (del before, add after)."""
     shown = "".join(f'<span class="{marks.get(i, "")}">{esc(line) or " "}</span>' for i, line in enumerate(lines[:limit]))
     more = (f'<span class="note">… {esc(t["truncated"].format(n=len(lines) - limit))}</span>'
             if len(lines) > limit else "")
+    if truncated:
+        more += f'<span class="note">… {esc(t["truncated_bytes"].format(n=TEXT_BYTES // 1024))}</span>'
     return f'<pre class="txt">{shown}{more}</pre>'
 
 
@@ -613,17 +624,20 @@ def diff_marks(before, after):
 
 def output_panes(items, texts, t, limit=TEXT_LINES):
     """Each output observation's text by (state, artifact); the first before and the first after
-    are marked against each other."""
+    are marked against each other within the displayed prefix. Hidden repeated lines must not make
+    the quadratic sequence comparison stall the report."""
     first = {}
     for obs, _ in items:
         if obs["artifact"] in texts:
             first.setdefault(obs.get("state", "after"), obs["artifact"])
-    marks = (diff_marks(texts[first["before"]], texts[first["after"]]) if {"before", "after"} <= set(first)
+    marks = (diff_marks(texts[first["before"]]["lines"][:limit], texts[first["after"]]["lines"][:limit])
+             if {"before", "after"} <= set(first)
              else ({}, {}))
     return {(obs.get("state", "after"), obs["artifact"]):
-            text_pane(texts[obs["artifact"]],
+            text_pane(texts[obs["artifact"]]["lines"],
                       marks[0 if obs.get("state", "after") == "before" else 1]
-                      if first.get(obs.get("state", "after")) == obs["artifact"] else {}, t, limit)
+                      if first.get(obs.get("state", "after")) == obs["artifact"] else {}, t, limit,
+                      truncated=texts[obs["artifact"]]["truncated"])
             for obs, _ in items if obs["artifact"] in texts}
 
 
@@ -642,8 +656,18 @@ def dot_strip(detail):
     if not values:
         return ""
     low, high = min(values), max(values)
+    span = high - low
+    # A span can overflow, or round to zero when distinct large integers and floats mix.
+    # Only these cases need exact differences; the final position always lies within [0, 1].
+    exact = high > low and (not finite_number(span) or span == 0)
+    if exact:
+        low, high = Fraction(low), Fraction(high)
+        span = high - low
     def x(v):
-        return 8 + 204 * ((v - low) / (high - low) if high > low else 0.5)
+        if high <= low:
+            return 110
+        position = ((Fraction(v) - low) / span if exact else (v - low) / span)
+        return 8 + 204 * float(position)
     rows = []
     for key, y, cls in (("base", 10, "b"), ("head", 26, "h")):
         rows += [f'<circle class="{cls}" cx="{x(v):.1f}" cy="{y}" r="2.5"/>' for v in detail[key] if v is not None]
@@ -659,7 +683,9 @@ def perf_table(details, t):
     for d in details:
         budget = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
                   + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
-        change = f'{d["change"]:+.1%}' if d.get("change") is not None else "—"
+        value = d.get("change")
+        change = ("—" if value is None else f"{value:+.1%}" if finite_number(value * 100)
+                  else ("+" if value >= 0 else "") + percent(value))
         rows.append(f'<tr><td><code>{esc(d["metric"])}</code></td>'
                     f'<td class="num">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
                     f'<td class="num">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'

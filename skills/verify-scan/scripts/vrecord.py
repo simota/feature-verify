@@ -9,6 +9,7 @@ import datetime
 import errno
 import fnmatch
 import fcntl
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -421,11 +422,7 @@ def hidden_entry_change(repo, top, names):
         if file_mode and (mode == "100755") != bool(path.stat().st_mode & 0o100):
             return f"{name} changed its executable bit"
         files.append((name, blob))
-    for name, blob in files:
-        if "\n" in name and hashed_through_filters(top, [name])[0] != blob:
-            return f"{name} differs from the index"
-    batch = [(name, blob) for name, blob in files if "\n" not in name]
-    for (name, blob), digest in zip(batch, hashed_through_filters(top, [name for name, _ in batch])):
+    for (name, blob), digest in zip(files, hashed_through_filters(top, [name for name, _ in files])):
         if digest != blob:
             return f"{name} differs from the index"
     return None
@@ -434,15 +431,14 @@ def hidden_entry_change(repo, top, names):
 def hashed_through_filters(top, names):
     """Blob IDs of work-tree files as git would store them (clean filters, line endings).
 
-    `--stdin-paths` reads one name per line, so a name containing a newline is hashed on its
-    own, from its bytes on stdin; every name must yield exactly one digest."""
+    `--stdin-paths` reads one name per line and decodes a leading quote as Git's C-style quoting.
+    Quote those names and names containing newlines as octal bytes, preserving non-UTF-8 names
+    too. The batch still uses each file's own path for its filters and yields one digest per name."""
     if not names:
         return []
-    if len(names) == 1 and "\n" in names[0]:
-        content = (top / names[0]).read_bytes().decode("utf-8", "surrogateescape")
-        digests = git(top, "hash-object", f"--path={names[0]}", "--stdin", stdin=content).splitlines()
-    else:
-        digests = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name in names)).splitlines()
+    paths = ['"' + "".join(f"\\{byte:03o}" for byte in name.encode("utf-8", "surrogateescape")) + '"'
+             if name.startswith('"') or "\n" in name else name for name in names]
+    digests = git(top, "hash-object", "--stdin-paths", stdin="".join(f"{path}\n" for path in paths)).splitlines()
     if len(digests) != len(names):
         raise RecordError(f"git hash-object returned {len(digests)} digests for {len(names)} files", code=2)
     return digests
@@ -1180,7 +1176,12 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
 
 def percent(fraction):
     """A budget or spread as written, never rounded to a whole percent: 0.004 is 0.4%, not 0%."""
-    return f"{fraction * 100:.2f}".rstrip("0").rstrip(".") + "%"
+    value = fraction * 100
+    # Multiplying an allowed finite budget can overflow a float (or its fixed-point formatter for
+    # integers). Keep the scale explicit instead of crashing or printing an infinite budget.
+    if not finite_number(value):
+        return f"{fraction:g} × 100%"
+    return f"{value:.2f}".rstrip("0").rstrip(".") + "%"
 
 
 def same_probe(run, other):
@@ -1203,6 +1204,31 @@ def metric_values(samples, name, rule):
     return [value(s, name) for s in samples]
 
 
+def perf_statistics(head, base):
+    """Keep normal float arithmetic, retrying exactly if an intermediate sum or ratio overflows.
+
+    Finite samples can yield an infinite median or NaN IQR (statistics sums the middle values).
+    A common scaling factor would instead erase tiny values in a mixed-magnitude sample set.
+    Fractions preserve the original numbers and permit comparing even ratios beyond float range.
+    """
+    for exact in (False, True):
+        heads = list(map(Fraction, head)) if exact else head
+        bases = list(map(Fraction, base)) if exact else base
+        try:
+            mid_head, mid_base = statistics.median(heads), statistics.median(bases)
+            values = {"head_median": mid_head, "base_median": mid_base}
+            if mid_base > 0:
+                q1, _, q3 = statistics.quantiles(bases, n=4, method="inclusive")
+                values.update(change=mid_head / mid_base - 1, spread=(q3 - q1) / mid_base)
+        except OverflowError:
+            # A weighted integer sum mixed with floats can raise before returning inf.
+            if exact:
+                raise
+            continue
+        if exact or all(finite_number(value) for value in values.values()):
+            return values
+
+
 def perf_metric(name, rule, head, base):
     """(status, note, detail) for one budgeted metric: the head median against the base median within
     max_regression, and the worst head sample against an absolute limit. A base too noisy to tell
@@ -1210,31 +1236,47 @@ def perf_metric(name, rule, head, base):
     higher = rule.get("direction") == "higher"
     detail = {"metric": name, "direction": "higher" if higher else "lower", "head": head, "base": base,
               "max_regression": rule["max_regression"], "limit": rule.get("limit")}
+    # Any known head violation is conclusive even when another sample has no metric.
+    known_head = [value for value in head if value is not None]
+    worst = (min(known_head) if higher else max(known_head)) if known_head else None
+    past_limit = (worst is not None and rule.get("limit") is not None
+                  and (worst < rule["limit"] if higher else worst > rule["limit"]))
+    limit_note = (f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}"
+                  if past_limit else "")
     if None in head or None in base:
+        if past_limit:
+            return "failed", limit_note, detail
         return ("weak", f"{name}: a sample has no value (the command must write it every repetition, and a "
                 "derived one must divide to a finite number)", detail)
-    mid_head, mid_base = statistics.median(head), statistics.median(base)
-    detail.update(head_median=mid_head, base_median=mid_base)
-    if mid_base > 0:
-        change = mid_head / mid_base - 1
-        q1, _, q3 = statistics.quantiles(base, n=4, method="inclusive")
-        spread = (q3 - q1) / mid_base
-        detail.update(change=change, spread=spread)
+    values = perf_statistics(head, base)
+    for key, value in values.items():
+        # The report can show only finite floats; an out-of-range ratio is still compared exactly
+        # below, but omitted from the numeric detail instead of publishing inf or NaN.
+        try:
+            detail[key] = float(value) if isinstance(value, Fraction) else value
+        except OverflowError:
+            pass
+    mid_head, mid_base = detail["head_median"], detail["base_median"]
     # An absolute limit needs no base: a head past it fails whatever the base measured, zero included.
-    worst = min(head) if higher else max(head)
-    if rule.get("limit") is not None and (worst < rule["limit"] if higher else worst > rule["limit"]):
-        return "failed", f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}", detail
-    if mid_base <= 0:
+    if past_limit:
+        return "failed", limit_note, detail
+    if values["base_median"] <= 0:
         return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
-    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change:+.1%}, budget {'-' if higher else '+'}{percent(rule['max_regression'])})"
+    change, spread = values["change"], values["spread"]
+    budget = Fraction(rule["max_regression"]) if isinstance(change, Fraction) else rule["max_regression"]
+    change_note = (f"{detail['change']:+.1%}" if "change" in detail and finite_number(detail["change"] * 100)
+                   else "relative change exceeds the numeric range")
+    summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change_note}, budget {'-' if higher else '+'}{percent(rule['max_regression'])})"
     worse = -change if higher else change
     # A regression larger than the budget and the base's own spread together is one noise cannot explain.
-    if worse > rule["max_regression"] + spread:
+    if worse > budget + spread:
         return "failed", f"{summary}: worse than the budget", detail
-    if spread > rule["max_regression"]:
-        return ("weak", f"{summary}; the base varies by {percent(spread)} (IQR / median), more than the budget can "
+    if spread > budget:
+        spread_note = (percent(detail["spread"]) if "spread" in detail and finite_number(detail["spread"] * 100)
+                       else "more than the numeric range")
+        return ("weak", f"{summary}; the base varies by {spread_note} (IQR / median), more than the budget can "
                 "tell apart: raise --repeat or measure on a quieter machine", detail)
-    if worse > rule["max_regression"]:
+    if worse > budget:
         return "failed", f"{summary}: worse than the budget", detail
     return "ok", summary, detail
 

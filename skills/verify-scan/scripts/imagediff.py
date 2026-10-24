@@ -84,6 +84,13 @@ def _unfilter(raw, width, height, bpp):
 
 def _to_rgba(rows, color, palette, alphas):
     """Each row as RGBA bytes, so pictures of different PNG colour types compare by what they show."""
+    transparent = None
+    if alphas and color in (0, 2):
+        if len(alphas) != CHANNELS[color] * 2:
+            raise Unsupported("invalid PNG transparency key length")
+        # tRNS stores two bytes per sample even at depth 8. PNG requires unused high bits to be
+        # masked, so the low bytes name the one grey value or RGB triple whose alpha is zero.
+        transparent = alphas[1::2]
     out = []
     for line in rows:
         n = len(line) // CHANNELS[color]
@@ -105,6 +112,11 @@ def _to_rgba(rows, color, palette, alphas):
                     raise Unsupported("palette index out of range")
                 rgba[i * 4:i * 4 + 3] = palette[index * 3:index * 3 + 3]
                 rgba[i * 4 + 3] = alphas[index] if index < len(alphas) else 255
+        if transparent is not None:
+            bpp = CHANNELS[color]
+            for i in range(n):
+                if line[i * bpp:(i + 1) * bpp] == transparent:
+                    rgba[i * 4 + 3] = 0
         out.append(bytes(rgba))
     return out
 

@@ -45,6 +45,9 @@ cites a reviewed observation of each; without the before one it is `weak`
   one, the level stays `weak` (`the before and after visual pictures are the
   same`), whatever the observations say: a pair that differs nowhere does not
   show the change. Capture the after picture at the moment the behaviour shows
+  it. PNG comparisons include transparency, including the `tRNS` transparent
+  colour in greyscale and RGB images: replacing a transparency key with an
+  equivalent alpha channel does not show a change
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears
