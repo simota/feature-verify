@@ -410,6 +410,83 @@ class EvidenceGate(unittest.TestCase):
         with self.assertRaises(vrecord.RecordError):
             run_capture.parse_junit(source)
 
+    def test_junit_unrun_attributes_are_skipped(self):
+        source = self.out / "unrun.xml"
+        # GoogleTest's disabled cases have attributes, but no skipped child element.
+        cases = ("<testcase name='notrun' status='notrun'/>"
+                 "<testcase name='suppressed' result='suppressed'/>"
+                 "<testcase name='skipped' status='run' result='skipped'/>"
+                 "<testcase name='DISABLED_total' status='notrun' result='suppressed'/>"
+                 "<testcase name='ordinary_skip'><skipped/></testcase>"
+                 "<testcase name='completed' status='run' result='completed'/>"
+                 "<testcase name='ordinary_pass'/>"
+                 "<testcase name='DISABLED_but_explicitly_run' status='run' result='completed'/>")
+        for namespace in ("", " xmlns='urn:fixture'"):
+            with self.subTest(namespace=namespace):
+                source.write_text(f"<testsuites{namespace}><testsuite>{cases}</testsuite></testsuites>")
+                parsed = run_capture.parse_junit(source)
+                self.assertEqual([case["status"] for case in parsed["cases"]], ["skipped"] * 5 + ["passed"] * 3)
+                self.assertEqual((parsed["tests"], parsed["passed"], parsed["skipped"]), (8, 3, 5))
+
+    def test_unrun_attributes_do_not_hide_junit_failures(self):
+        source = self.out / "unrun-failure.xml"
+        failures = (("failure", "failed"), ("rerunFailure", "failed"), ("error", "error"),
+                    ("rerunError", "error"), ("flakyFailure", "flaky"), ("flakyError", "flaky"))
+        for tag, status in failures:
+            with self.subTest(tag=tag):
+                source.write_text("<testsuite xmlns='urn:fixture'><testcase name='total' status='notrun' "
+                                  f"result='suppressed'><{tag} message='boom'/></testcase></testsuite>")
+                parsed = run_capture.parse_junit(source)
+                self.assertEqual(parsed["cases"][0]["status"], status)
+                self.assertEqual(parsed["cases"][0]["message"], "boom")
+                self.assertEqual((parsed["passed"], parsed["skipped"]), (0, 0))
+
+    def test_a_notrun_head_case_cannot_pass_the_gate(self):
+        run = self.add_run(xml="<testsuite><testcase classname='cart' name='total' "
+                               "status='notrun' result='suppressed'/></testsuite>")
+        self.add_run(label="base", failed=True)
+        self.add_media(self.criterion(run, proof=True))
+        self.assertEqual(self.result()["levels"]["unit"][0], "weak")
+        vrecord.save(self.out, self.data)
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 0)
+        code, text = fixtures.quiet(contract_check.main, str(self.out))
+        self.assertEqual(code, 1, text)
+        self.assertIn("declares Verified but the evidence supports Partial", text)
+        self.assertIn("skipped is not a pass", text)
+
+    def test_a_suppressed_repeat_keeps_passing_head_checks_weak(self):
+        run = self.add_run(level="e2e")
+        self.add_run(level="e2e")
+        self.criterion(run)
+        self.assertEqual(self.result()["computed"], "Verified")
+        self.add_run(level="e2e", xml="<testsuite><testcase classname='cart' name='total' "
+                                      "status='notrun' result='suppressed'/></testsuite>")
+        self.assertEqual(self.result()["checks"][0][0], "weak")
+        self.assertIn("skipped is not a pass", self.result()["checks"][0][1])
+
+    def test_a_suppressed_base_case_is_not_a_counterexample(self):
+        run = self.add_run()
+        base = self.add_run(label="base", xml="<testsuite><testcase classname='cart' name='total' "
+                                              "status='notrun' result='suppressed'/></testsuite>")
+        self.criterion(run, proof=True)
+        result = self.result()
+        self.assertEqual(result["before"], [[(base["id"], "skipped")]])
+        self.assertEqual(result["falsified"], [False])
+        self.assertEqual(result["checks"][0][0], "weak")
+
+    def test_a_record_with_an_unrun_case_saved_as_passed_is_unusable(self):
+        run = self.add_run(xml="<testsuite><testcase classname='cart' name='total' "
+                               "status='notrun' result='suppressed'/></testsuite>")
+        # As an earlier parser stored it: valid counts, but not what the captured XML says.
+        run["junit"]["cases"][0]["status"] = "passed"
+        run["junit"].update(passed=1, skipped=0)
+        self.criterion(run)
+        vrecord.save(self.out, self.data)
+        loaded = vrecord.load(self.out)
+        evaluation, _, invalid = vrecord.evaluate_all(self.out, loaded)
+        self.assertIn("parsed results disagree", invalid.get(run["id"], ""))
+        self.assertEqual(evaluation["AC-001"]["checks"][0][0], "weak")
+
     def test_evidence_names_are_portable_and_bounded(self):
         for name, expected in (("cart\\total.png", "cart_total.png"), ("a b#c.png", "a_b_c.png"),
                                (".hidden.webm", "hidden.webm"), ("x" * 300 + ".png", "x" * 96 + ".png")):

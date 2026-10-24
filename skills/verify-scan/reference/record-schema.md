@@ -60,7 +60,12 @@ nothing.
 A JUnit case is `passed`, `failed`, `error`, `skipped` or `flaky` (Surefire's
 `flakyFailure`/`flakyError`: it failed, then passed on a rerun, so the build
 passed). A flaky case at head fails its check; it never counts as a
-counterexample. When a file repeats a case — Playwright writes it once per
+counterexample. Cases with `status="notrun"`, `result="suppressed"` or
+`result="skipped"` are skipped even without a `<skipped>` child, as in
+GoogleTest's disabled cases. Failure, error and flaky child elements still
+take precedence over those attributes.
+
+When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
 keeps its suite's hostname as `suite` instead (a blank hostname or `file` is
@@ -80,6 +85,8 @@ are compared with the hashed XML, and log/JUnit artifacts must belong to the
 run that cites them. Repeated and counterexample runs use the same integrity
 and completion checks as the directly cited run; counterexamples additionally
 match its level and case identity. Skipped or ambiguous results are not passes.
+If an older recorder saved an unrun case as passed, its cached results disagree
+with the XML and the run cannot count; capture again in a new output directory.
 
 An observation's `state` is `after` (the default: media at `meta.head`) or
 `before` (media at `meta.base`, from a usable base run or a manual capture

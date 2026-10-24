@@ -23,11 +23,14 @@ def parse_junit(path):
         if not case.get("name", "").strip():
             raise RecordError(f"{path}: not readable JUnit XML (testcase has no name)")
         tags = {local_name(child.tag) for child in case}
+        # GoogleTest emits disabled cases without a skipped child: they never ran.
+        skipped = ("skipped" in tags or case.get("status") == "notrun"
+                   or case.get("result") in ("suppressed", "skipped"))
         # Surefire's flakyFailure/flakyError: failed, then passed on a rerun, so the build passed.
         status = ("failed" if tags & {"failure", "rerunFailure"}
                   else "error" if tags & {"error", "rerunError"}
                   else "flaky" if tags & {"flakyFailure", "flakyError"}
-                  else "skipped" if "skipped" in tags else "passed")
+                  else "skipped" if skipped else "passed")
         entry = {"name": case.get("name"), "classname": case.get("classname", ""), "status": status}
         if status != "passed" and status != "skipped":
             # Why it failed, so a reader can tell an assertion from a missing symbol or a crash.
