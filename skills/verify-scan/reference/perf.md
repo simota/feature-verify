@@ -47,6 +47,10 @@ side by side, JSON indented with sorted keys, the lines that differ marked.
 Volatile values (timestamps, generated IDs) differ every run: say in
 `observed` whether a difference is the feature or noise.
 
+The dashboard reads at most 256 KiB of each text for its preview. Its comparison
+shows up to 200 lines (12 in the overview); omitted bytes and lines are not
+compared. Open the full artifact link to review the complete output.
+
 ## perf
 
 ```sh
@@ -89,8 +93,14 @@ Cite a head run: `{"run": "RUN-007", "level": "perf"}` (no `test`, no `proof`).
 |---|---|
 | `missing` | No budget, or no usable base run of the same argv from the same place in the repository |
 | `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric (or a derived one that does not divide to a finite number); an unusable head run of that probe; a base median of zero or less, which no relative change can be measured against; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
-| `failed` | The worst head sample is past `limit`, whatever the base measured; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
+| `failed` | A known head sample is past `limit`, whatever the base measured and even if another sample has no metric; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
 | `ok` | Otherwise; the note reads `wall_s 1.20 → 1.25 (+4.2%, budget +10%)` |
+
+Large finite samples keep these same rules: if an intermediate calculation
+overflows, it is repeated with exact arithmetic. A relative change or spread
+outside the report's numeric range is named as such and its numeric detail is
+omitted, while its exact value still decides the budget. A percentage too
+large to format directly keeps its scale explicit (for example, `1e+308 × 100%`).
 
 A perf level is its own before and after, so it needs no `proof`; a criterion
 whose only automated level is perf still needs it in `levels`. Load, concurrency

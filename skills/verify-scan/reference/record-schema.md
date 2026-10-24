@@ -140,7 +140,8 @@ an untracked file (`.git/info/exclude` and `core.excludesFile` do not), apart
 from operating-system and editor files (`.DS_Store`, `._*`, `Thumbs.db`,
 `desktop.ini`, swap files, `.idea/`, `.vscode/`, `.fleet/`). A non-empty
 `.git/info/attributes` is dirty; an index entry marked assume-unchanged or
-skip-worktree is dirty when its content differs; replacement objects,
+skip-worktree is dirty when its content differs, including when its literal name
+contains quotes, newlines or non-UTF-8 bytes; replacement objects,
 `core.fsmonitor`, `core.attributesFile` and `GIT_*` environment variables are
 ignored, as are a repository's external diff and textconv drivers. An
 untracked `.gitignore` or `.gitattributes` is dirty even when it ignores itself,

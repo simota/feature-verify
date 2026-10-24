@@ -1388,6 +1388,72 @@ class CaptureAndMerge(unittest.TestCase):
         (self.repo / "b.txt").unlink()
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_quoted_hidden_entry_cannot_borrow_another_files_hash(self):
+        # --stdin-paths interprets a leading quote as Git's C-style quoting, so sending this
+        # literal name without encoding would hash decoy.py instead of the marked source file.
+        name = '"decoy.py"'
+        source = self.repo / name
+        source.write_text("original\n")
+        (self.repo / "decoy.py").write_text("original\n")
+        fixtures.git(self.repo, "add", ".")
+        fixtures.git(self.repo, "commit", "-q", "-m", "quoted source")
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag=flag):
+                fixtures.git(self.repo, "update-index", flag, "--", name)
+                try:
+                    self.assertIsNone(vrecord.dirty_reason(self.repo))
+                    source.write_text("changed\n")
+                    self.assertIn(f"{name} differs from the index", vrecord.dirty_reason(self.repo) or "")
+                finally:
+                    source.write_text("original\n")
+                    fixtures.git(self.repo, "update-index", flag.replace("--", "--no-"), "--", name)
+
+    def test_batch_hashes_keep_literal_names_and_path_dependent_filters(self):
+        # The index is an independent oracle: git add knows the exact filename and runs its
+        # own clean filter with that path, including Unicode, a backslash and a newline.
+        names = ['"plain.txt"', '"non-ASCII-\u65e5\\line\nfile.txt"', "ordinary.txt"]
+        fixtures.git(self.repo, "config", "filter.pathy.clean", "sh -c 'cat; printf %s \"$1\"' - %f")
+        fixtures.git(self.repo, "config", "filter.pathy.smudge", "cat")
+        (self.repo / ".gitattributes").write_text("*.txt* filter=pathy\n")
+        for name in names:
+            (self.repo / name).write_bytes(b"source bytes\r\n")
+        fixtures.git(self.repo, "add", ".")
+        fixtures.git(self.repo, "commit", "-q", "-m", "filtered literal names")
+        expected = [vrecord.git(self.repo, "rev-parse", f"HEAD:{name}") for name in names]
+        with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
+            self.assertEqual(vrecord.hashed_through_filters(self.repo, names), expected)
+        self.assertEqual(sum("hash-object" in call.args[0] for call in calls.call_args_list), 1)
+
+    def test_quoted_non_utf8_name_is_hashed_as_its_original_bytes(self):
+        name = os.fsdecode(b'"not\xe9s.txt"')
+        try:
+            (self.repo / name).write_bytes(b"original\n")
+        except OSError as exc:
+            if exc.errno != errno.EILSEQ:
+                raise
+            self.skipTest("this file system only stores UTF-8 names (APFS)")
+        fixtures.git(self.repo, "add", "--", name)
+        fixtures.git(self.repo, "commit", "-q", "-m", "quoted non-UTF-8 name")
+        expected = vrecord.git(self.repo, "rev-parse", f"HEAD:{name}")
+        self.assertEqual(vrecord.hashed_through_filters(self.repo, [name]), [expected])
+
+    def test_head_capture_cannot_count_a_quoted_hidden_change(self):
+        source = self.repo / '"decoy.py"'
+        source.write_text("original\n")
+        (self.repo / "decoy.py").write_text("original\n")
+        fixtures.git(self.repo, "add", ".")
+        fixtures.git(self.repo, "commit", "-q", "-m", "quoted source")
+        self.out = self.tmp / "quoted-report"
+        code, text = fixtures.quiet(record.main, "init", str(self.out), "--feature", "f",
+                                    "--repo", str(self.repo), "--head", "HEAD")
+        self.assertEqual(code, 0, text)
+        fixtures.git(self.repo, "update-index", "--assume-unchanged", "--", source.name)
+        source.write_text("changed\n")
+        code, text = self.run_suite("unit", "head")
+        self.assertEqual(code, 3, text)
+        self.assertIn("DIRTY", text)
+        self.assertTrue(self.saved()["runs"][0]["dirty"])
+
     def test_ignore_stat_and_workstation_files_are_not_dirt(self):
         fixtures.git(self.repo, "config", "core.ignoreStat", "true")
         fixtures.git(self.repo, "update-index", "--assume-unchanged", "suite.py", "status.txt", ".gitignore")

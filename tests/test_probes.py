@@ -4,11 +4,13 @@ The probe is a script outside the checkout, so a base worktree stays the old cod
 the fixture's status.txt, which is `fail` at base and `pass` at head, to answer differently.
 """
 import json
+import math
 import os
 import sys
 import textwrap
 import unittest
 from unittest import mock
+from xml.etree import ElementTree
 
 import test_pipeline as fixtures
 
@@ -173,6 +175,22 @@ class Probes(unittest.TestCase):
         status, note = self.evaluate()["levels"]["perf"]
         self.assertEqual(status, "failed", note)
         self.assertIn("past the limit 0", note)
+
+    def test_large_finite_samples_cannot_turn_a_regression_into_verified(self):
+        self.probe.write_text(textwrap.dedent("""\
+            import json
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            cost = 1.1e308 if Path("status.txt").read_text().strip() == "pass" else 1e308
+            Path("out/metrics.json").write_text(json.dumps({"cost": cost}))
+        """))
+        self.perf_criterion({"cost": {"max_regression": 0.05}})
+        self.assertEqual(self.timed("base", repeat=6)[0], 0)
+        self.assertEqual(self.timed("head", repeat=6)[0], 0)
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        result = self.evaluate()
+        self.assertEqual(result["computed"], "Failed", result["levels"])
+        self.assertEqual(result["levels"]["perf"][0], "failed")
 
     def test_without_base_or_with_few_samples_it_is_not_ok(self):
         self.perf_criterion()
@@ -406,6 +424,92 @@ class Probes(unittest.TestCase):
 
 
 class PerfArithmetic(unittest.TestCase):
+    def test_finite_medians_and_quartiles_do_not_overflow_in_their_intermediate_sums(self):
+        rule = {"max_regression": 0.05}
+        for repeat in (5, 6):
+            with self.subTest(repeat=repeat):
+                status, note, detail = fixtures.vrecord.perf_metric("cost", rule, [1.1e308] * repeat,
+                                                                   [1e308] * repeat)
+                self.assertEqual(status, "failed", note)
+                self.assertEqual(detail["head_median"], 1.1e308)
+                self.assertEqual(detail["base_median"], 1e308)
+                self.assertEqual(detail["spread"], 0)
+                self.assertTrue(math.isfinite(detail["change"]))
+                self.assertAlmostEqual(detail["change"], 0.1)
+                self.assertEqual(fixtures.vrecord.perf_metric("cost", rule, [1e308] * repeat,
+                                                              [1e308] * repeat)[0], "ok")
+
+    def test_a_finite_spread_survives_an_overflowing_quartile_difference(self):
+        base = [-1e308, -1e308, 1e307, 1e308, 1e308]
+        status, note, detail = fixtures.vrecord.perf_metric("cost", {"max_regression": 30}, [1e307] * 5, base)
+        self.assertEqual(status, "ok", note)
+        self.assertEqual(detail["spread"], 20)
+
+    def test_mixed_large_integers_and_floats_do_not_overflow_before_the_fallback(self):
+        values = [10 ** 308, 1e308] * 3
+        status, note, detail = fixtures.vrecord.perf_metric("cost", {"max_regression": 0.1}, values, values)
+        self.assertEqual(status, "ok", note)
+        self.assertTrue(all(math.isfinite(detail[key])
+                            for key in ("head_median", "base_median", "change", "spread")))
+
+    def test_an_out_of_range_relative_change_is_judged_without_nonfinite_details(self):
+        status, note, detail = fixtures.vrecord.perf_metric("cost", {"max_regression": 0.05}, [1e308] * 5,
+                                                           [1e-308] * 5)
+        self.assertEqual(status, "failed", note)
+        self.assertNotIn("change", detail)
+        self.assertIn("exceeds the numeric range", note)
+        self.assertTrue(all(math.isfinite(detail[key]) for key in ("head_median", "base_median", "spread")))
+
+    def test_a_known_limit_failure_is_not_hidden_by_a_missing_metric(self):
+        for rule, head, base in (({"max_regression": 0.1, "limit": 0}, [3] * 5, [None] * 5),
+                                 ({"max_regression": 0.1, "limit": 0}, [3, None, 0, 0, 0], [0] * 5),
+                                 ({"max_regression": 0.1, "limit": 100, "direction": "higher"},
+                                  [5, None, 100, 100, 100], [None] * 5)):
+            with self.subTest(rule=rule, head=head, base=base):
+                status, note, _ = fixtures.vrecord.perf_metric("count", rule, head, base)
+                self.assertEqual(status, "failed", note)
+                self.assertIn("past the limit", note)
+        self.assertEqual(fixtures.vrecord.perf_metric("count", {"max_regression": 0.1, "limit": 0},
+                                                      [0, None, 0, 0, 0], [0] * 5)[0], "weak")
+
+    def test_an_extreme_finite_budget_is_reported_without_overflow(self):
+        for budget in (1e308, 10 ** 308):
+            with self.subTest(budget=budget):
+                status, note, _ = fixtures.vrecord.perf_metric("cost", {"max_regression": budget}, [1] * 5,
+                                                               [1] * 5)
+                self.assertEqual(status, "ok", note)
+                self.assertIn("1e+308 × 100%", note)
+                self.assertNotIn("inf", note)
+
+    def test_extreme_signed_samples_stay_on_the_graphs_shared_scale(self):
+        for magnitude in (1e308, 10 ** 308):
+            with self.subTest(magnitude=magnitude):
+                _, _, detail = fixtures.vrecord.perf_metric(
+                    "cost", {"max_regression": 0.1}, [0] * 5,
+                    [-magnitude, -magnitude, 0, magnitude, magnitude])
+                graph = ElementTree.fromstring(fixtures.render.dot_strip(detail))
+                positions = [float(dot.attrib["cx"]) for dot in graph.findall("circle")]
+                self.assertEqual(positions, [8, 8, 110, 212, 212] + [110] * 5)
+                self.assertTrue(all(math.isfinite(float(tick.attrib[attr]))
+                                    for tick in graph.findall("line") for attr in ("x1", "x2")))
+
+    def test_a_large_finite_change_is_not_rendered_as_infinite_percent(self):
+        for value, shown in ((1e306, "+1e+307 × 100%"), (-1e306, "-1e+307 × 100%")):
+            with self.subTest(value=value):
+                status, note, detail = fixtures.vrecord.perf_metric(
+                    "cost", {"max_regression": 0.05}, [value] * 5, [0.1] * 5)
+                detail.update(status=status, note=note)
+                table = fixtures.render.perf_table([detail], fixtures.render.TEXT["en"])
+                self.assertIn(f'<td class="num">{shown}</td>', table)
+                self.assertNotIn("inf%", table)
+
+    def test_mixed_large_numbers_with_a_rounded_zero_span_still_render(self):
+        # These numbers compare as distinct, but float subtraction rounds their gap to zero.
+        values = [10 ** 308, 1e308] * 3
+        _, _, detail = fixtures.vrecord.perf_metric("cost", {"max_regression": 0.1}, values, values)
+        graph = ElementTree.fromstring(fixtures.render.dot_strip(detail))
+        self.assertEqual([float(dot.attrib["cx"]) for dot in graph.findall("circle")], [8, 212] * 6)
+
     def test_a_derived_quotient_past_a_floats_range_is_no_value(self):
         # rows / t overflows to inf on both sides; inf / inf is NaN, which no budget comparison fails.
         rule = {"max_regression": 0.05, "derive": "rows / t"}
