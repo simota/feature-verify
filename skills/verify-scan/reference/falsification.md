@@ -76,6 +76,18 @@ limitation instead of manufacturing a counterexample. A regular base file whose
 bytes equal a head symlink's target text is not the same test, either; head test
 copies must be regular files.
 
+For a filtered test, the accepted copy is either head's stored blob or its
+checkout bytes using head's pinned `.gitattributes`, including nested rules.
+Base's old attributes cannot turn a different assertion into the same test.
+If `git checkout <meta.head> -- <test files>` applies base's different filter,
+copy the test from a clean head checkout instead; do not edit base's attributes
+or runner setup. Attribute checks use a private index and never rewrite the
+requester's index or files. Snapshots stay outside the source checkout; the
+check refuses to continue if no external temporary directory is writable.
+Filter commands/configuration are still the local
+trusted Git environment: their executable code and external inputs are not
+pinned or attested by this check.
+
 Older captures did not require an untouched base test to match head. Their
 records contain no snapshot of the base test files, so re-rendering or checking
 an old record cannot establish that the same tests ran. If tests or their support

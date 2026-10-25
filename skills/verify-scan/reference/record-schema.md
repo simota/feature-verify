@@ -48,6 +48,10 @@ A level takes `failed` if any item failed. Otherwise **all cited items** must be
 `ok`; a missing or weak item prevents that level from being `ok`. The computed
 verdict follows the table in `SKILL.md`. This deliberately replaces the former
 "any passing item" rule, which could hide missing checks or observations.
+An unknown cited run cannot hide a failure that the selector identifies uniquely
+across usable clean head runs of the same level. That check stays `failed`, and
+the diagnostic also names the unknown run; ambiguous or unusable results do not
+establish such a failure.
 
 The report counts each criterion's *effective* verdict: the computed one, or
 the declared one when it is more cautious (declared `Failed` always counts).
@@ -116,7 +120,8 @@ replaces the list, so it repeats every recorded level and adds the new one.
 `limitations`, `decisions` and `next_steps` are append-only: a fragment adds
 entries that are not there yet and never removes one, so a corrected entry is
 a new one. A cited run or artifact ID nothing has recorded is merged with a
-warning and counts as missing evidence. An observation must repeat
+warning and normally counts as missing evidence; a uniquely identified known
+head failure still takes precedence as described above. An observation must repeat
 `expected` text from an earlier merge call, even if several fragments are
 supplied together. Start a new output directory to correct a planned
 expectation rather than rewriting the evidence contract. A cited check or
@@ -125,7 +130,9 @@ later fragment — declare `Failed` instead. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
 `failed` — whether or not the cited run itself counts. A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied
-unchanged from `meta.head` (and the named overlay). A `mutant` run needs a change to tracked files, kept as its
+unchanged from `meta.head` (and the named overlay). A filtered copy must match
+head's stored bytes or the checkout conversion under head's pinned attributes,
+not base's different rules. A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
 changes no test code — nothing under a test directory (`tests/`, `spec/`,
@@ -175,6 +182,11 @@ speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkou
 media collection diagnostics, overlay hashes and original file locations.
 A case's absolute `file` attribute is compared relative to its run's `cwd`, so
 the same test in the head checkout and a base worktree is one identity.
+Relative `file` spellings with `./` or redundant `/` separators also name the
+same test when comparing runs. The stored JUnit and selector spelling are
+unchanged. Missing paths, different files and projects remain distinct; `..`
+is not collapsed because it may cross a symlink. No current checkout is needed
+to normalize relative spellings, and repeated aliases in one run stay ambiguous.
 `record.py init` refuses an output directory inside the repository and a
 `--base` that resolves to the head commit. A capture whose record write fails
 removes the evidence files it copied. The dashboard's run table states why a

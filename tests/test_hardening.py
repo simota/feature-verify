@@ -3,6 +3,7 @@ import copy
 import errno
 import json
 import os
+import shlex
 import signal
 from pathlib import Path
 import subprocess
@@ -288,6 +289,65 @@ class EvidenceGate(unittest.TestCase):
                 code, text = fixtures.quiet(keyframes.main, str(self.out), art["id"], flag, value)
                 self.assertEqual(code, 1, text)
                 execute.assert_not_called()
+
+    def test_relative_junit_path_spellings_cannot_hide_a_head_failure(self):
+        def xml(file, failed=False):
+            return (f"<testsuite><testcase classname='cart' name='total' file='{file}'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+        head = self.add_run(xml=xml("tests/cart.py"))
+        self.add_media(self.criterion(head, proof=True))
+        self.add_run(label="base", failed=True, xml=xml("tests/cart.py", True))
+        for file in ("./tests/cart.py", "tests//cart.py", "tests/./cart.py"):
+            with self.subTest(file=file):
+                failed = self.add_run(failed=True, xml=xml(file, True))
+                result = self.result()
+                self.assertEqual(result["computed"], "Failed", result)
+                self.assertIn(failed["id"], result["checks"][0][1])
+                # The record and hashed XML keep the reporter's spelling; only matching changes.
+                self.assertEqual(failed["junit"]["cases"][0]["file"], file)
+                vrecord.save(self.out, self.data)
+                code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+                self.assertEqual(code, 1, text)
+                self.assertIn("AC-001 declares Verified but its evidence shows a failure", text)
+
+    def test_relative_junit_path_spellings_match_base_proof_and_repeated_runs(self):
+        def xml(file, status="passed"):
+            child = {"passed": "", "failed": "<failure/>", "skipped": "<skipped/>"}[status]
+            return f"<testsuite><testcase classname='cart' name='total' file='{file}'>{child}</testcase></testsuite>"
+        head = self.add_run(level="e2e", xml=xml("tests/cart.py"))
+        self.criterion(head, proof=True)
+        repeated = self.add_run(level="e2e", xml=xml("./tests/cart.py"))
+        base = self.add_run(level="e2e", label="base", failed=True, xml=xml("tests//cart.py", "failed"))
+        result = self.result()
+        self.assertEqual(result["computed"], "Verified", result)
+        self.assertEqual(result["before"], [[(base["id"], "failed")]])
+        self.assertEqual(result["falsified"], [True])
+        self.assertIn(repeated["id"], result["checks"][0][1])
+        skipped = self.add_run(level="e2e", xml=xml("tests/./cart.py", "skipped"))
+        result = self.result()
+        self.assertEqual(result["checks"][0][0], "weak", result)
+        self.assertIn(skipped["id"], result["checks"][0][1])
+
+    def test_relative_junit_aliases_in_one_run_are_ambiguous(self):
+        head = self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='tests/cart.py'/></testsuite>")
+        self.criterion(head)
+        repeated = self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='tests/cart.py'/>"
+                                   "<testcase classname='cart' name='total' file='./tests/cart.py'/></testsuite>")
+        result = self.result()
+        self.assertEqual(result["checks"][0][0], "weak", result)
+        self.assertIn("ambiguous in " + repeated["id"], result["checks"][0][1])
+
+    def test_relative_junit_path_matching_preserves_meaningful_distinctions(self):
+        case = {"classname": "cart", "name": "total", "file": "tests/cart.py"}
+        # Dot segments and redundant separators need no checkout or symlink resolution.
+        with mock.patch.object(vrecord.os.path, "realpath", side_effect=AssertionError("filesystem lookup")):
+            self.assertTrue(vrecord.same_case(case, {**case, "file": "./tests//cart.py"}))
+            for file in ("other/cart.py", "tests/link/../cart.py", r"tests\cart.py", "/tests/cart.py"):
+                with self.subTest(file=file):
+                    self.assertFalse(vrecord.same_case(case, {**case, "file": file}))
+            self.assertFalse(vrecord.same_case({"name": "total"}, {"name": "total", "file": "."}))
+            self.assertFalse(vrecord.same_case({**case, "project": "chromium"},
+                                              {**case, "file": "./tests/cart.py", "project": "firefox"}))
 
     def test_absolute_junit_file_paths_match_across_checkouts(self):
         def xml(root, failed):
@@ -676,6 +736,56 @@ class EvidenceGate(unittest.TestCase):
         second["log"] = first["log"]
         self.assertIn("does not identify its own captured log",
                       vrecord.run_evidence_problems(self.out, self.data, {})[second["id"]])
+
+    def test_an_unknown_run_cannot_hide_a_unique_head_failure_or_drop_its_check(self):
+        failed = self.add_run(failed=True)
+        criterion = self.add_media(self.criterion(failed, verdict="NotApplicable", rationale="not applicable"))
+        criterion["checks"][0]["run"] = "RUN-999"
+        self.data["decisions"] = ["AC-001: declared out of scope"]
+        result = self.result()
+        self.assertEqual(result["computed"], "Failed", result)
+        self.assertIn(failed["id"], result["checks"][0][1])
+        vrecord.save(self.out, self.data)
+        code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 declares NotApplicable but its evidence shows a failure", text)
+        fragment = self.out / "drop.json"
+        fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "checks": []}]}))
+        before = (self.out / vrecord.RECORD).read_bytes()
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 1, text)
+        self.assertIn("shows a failure and stays cited", text)
+        self.assertEqual((self.out / vrecord.RECORD).read_bytes(), before)
+
+    def test_unknown_run_failure_lookup_requires_usable_evidence_at_the_same_level(self):
+        failed = self.add_run(failed=True)
+        criterion = self.criterion(failed)
+        criterion["checks"][0]["run"] = "RUN-999"
+        for fields in ({"level": "e2e"}, {"label": "base", "commit": self.data["meta"]["base"]},
+                       {"commit": "c" * 40}, {"dirty": True}, {"timed_out": True, "exit_code": None},
+                       {"exit_code": 0}):
+            with self.subTest(fields=fields):
+                original = copy.deepcopy(failed)
+                failed.update(fields)
+                self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
+                failed.clear()
+                failed.update(original)
+        log = next(a for a in self.data["artifacts"] if a["id"] == failed["log"])
+        (self.out / log["path"]).write_text("tampered")
+        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
+
+    def test_unknown_run_failure_lookup_never_guesses_between_tests(self):
+        failed = self.add_run(failed=True)
+        criterion = self.criterion(failed)
+        criterion["checks"][0].update(run="RUN-999", test="total")
+        self.add_run(xml="<testsuite><testcase classname='other' name='total'/></testsuite>")
+        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
+        criterion["checks"][0]["test"] = "cart::total"
+        self.assertEqual(self.result()["checks"][0][0], "failed")
+        # Even a qualified selector must not select one of two files in the same clean run.
+        self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='a.py'/>"
+                          "<testcase classname='cart' name='total' file='b.py'/></testsuite>")
+        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
 
     def test_check_statuses_for_wrong_citations(self):
         head = self.add_run()
@@ -1540,6 +1650,26 @@ class CaptureAndMerge(unittest.TestCase):
             path.write_text("x")
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_disabling_fsmonitor_preserves_the_index_and_detects_changes(self):
+        marker = self.scratch / "fsmonitor-called"
+        hook = self.scratch / "fsmonitor.sh"
+        hook.write_text("#!/bin/sh\n: > " + shlex.quote(str(marker)) + "\nprintf 'token\\0'\n")
+        hook.chmod(0o755)
+        fixtures.git(self.repo, "config", "core.fsmonitor", str(hook))
+        fixtures.git(self.repo, "status", "--porcelain")
+        self.assertTrue(marker.exists(), "the configured hook must actually be callable")
+        marker.unlink()
+        # Refresh once before measuring: the normal stat cache can change on the first status.
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        index = self.repo / ".git/index"
+        before = index.read_bytes()
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        self.assertEqual(index.read_bytes(), before)
+        self.assertFalse(marker.exists(), "evidence checks must not invoke the configured monitor")
+        (self.repo / "status.txt").write_text("edited\n")
+        self.assertIn("tracked change", vrecord.dirty_reason(self.repo))
+        self.assertFalse(marker.exists())
+
     def test_replacements_fsmonitor_attributes_and_git_environment_cannot_hide_a_change(self):
         (self.repo / "status.txt").write_text("edited\n")
         fixtures.git(self.repo, "add", "status.txt")
@@ -1554,7 +1684,8 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "reset", "-q")
         with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
             vrecord.dirty_reason(self.repo)
-        self.assertTrue(all("core.fsmonitor=false" in call.args[0] for call in calls.call_args_list))
+        self.assertTrue(calls.call_args_list)
+        self.assertTrue(all("core.fsmonitor=" in call.args[0] for call in calls.call_args_list))
         (self.repo / "status.txt").write_text("pass\n")
         (self.repo / ".git/info/attributes").write_text("*.txt filter=hide\n")
         self.assertIn("attributes outside the repository", vrecord.dirty_reason(self.repo))

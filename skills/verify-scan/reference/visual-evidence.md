@@ -80,6 +80,17 @@ repository as evidence of the running feature. Every registered screenshot and
 keyframe records its `width`/`height`; a picture far smaller than the viewport
 the test used is a cropped or failed capture, not evidence.
 
+Manual captures are checked against committed bytes and Git's filtered form
+under each compared pin's own `.gitattributes`. A before capture also checks
+media paths and nested attribute rules added at head, including paths absent
+from a sparse checkout. The checks use a private index and attribute snapshot,
+leaving both checkouts unchanged. The snapshot stays outside the source checkout;
+capture is refused before registration if no external temporary directory is
+writable. Local filter commands and their external
+inputs remain trusted; the snapshot fixes attribute selection, not the filter
+programs themselves. Recapture older evidence if a committed mock may have
+passed through different base/head attributes; existing records are not rewritten.
+
 ## Video → keyframes
 
 An agent cannot watch a video. Extract stills first, by scene change when the
