@@ -22,16 +22,25 @@ that returns it. This phase runs the head tests where the feature is absent.
 2. Install dependencies there the way the repository documents (`npm ci`,
    `uv sync`, …): a worktree has none of the ignored ones, and a run that fails
    on a missing module fails for the wrong reason
-3. Copy only the new or changed test files from head into the worktree,
+3. Copy every new or changed test and test-support file from head into the worktree,
    unchanged (`git -C <scratch>/base checkout <meta.head> -- <test files>`); for
    an e2e run, also copy the overlay config and name it with `--overlay` and
-   `--config` as at head. `run_capture.py` refuses a base run with any other
+   `--config` as at head. Remove test files deleted at head; a renamed test
+   needs both the old name removed and the new file copied. Unit/e2e captures
+   check the pinned change's test files, helpers, fixtures and snapshots before
+   and after execution, even outside the command's working directory. Keeping
+   an old test unchanged at base is not enough: head may have changed its
+   assertion. All such changed files are required because a command or a JUnit
+   case does not identify every helper it reads. `run_capture.py` refuses a base run with any other
    change: a file that is not test code, a test that differs from head's (in
    content or executable bit), a file head does not have, or anything that
    changes which files git sees (an untracked `.gitignore`). Manifests and
    runner configuration (`package.json`, `pyproject.toml`, `jest.config.js`,
    `.gitignore`, …) stay base's own: head's could break the run by itself. Tests inside a submodule cannot be overlaid:
-   use a mutant run for them
+   use a mutant run for them. Output/perf probes do not execute head's tests,
+   so they keep the original base checkout without requiring these test copies.
+   The recorder reports a missing or different copy; it never checks out,
+   overwrites or removes files for you
 4. Run the same command with `--label base --cwd <scratch>/base`; a relative
    `--junit` path is resolved against `--cwd`
 5. The cited test case must **fail or error** there. A pass means the test does
@@ -57,6 +66,21 @@ not exist at base shows the test depends on the feature, not that its
 assertion works — enough for a happy path, not for an unhappy path (an error,
 a rejection, a limit): for those, add a mutant run that keeps the API and
 breaks the check.
+
+A changed test or runner with an unconventional filename can also be identified
+by the command, a JUnit `file`, or a path/module `classname`. A base run using a
+different version is recorded with its actual results but cannot count. This
+does not allow copying arbitrary product code or runner setup from head: when
+the recorder cannot safely recognize an overlay as test code, record the
+limitation instead of manufacturing a counterexample. A regular base file whose
+bytes equal a head symlink's target text is not the same test, either; head test
+copies must be regular files.
+
+Older captures did not require an untouched base test to match head. Their
+records contain no snapshot of the base test files, so re-rendering or checking
+an old record cannot establish that the same tests ran. If tests or their support
+changed between the pins, recapture in a new output directory with the required
+head copies; do not rewrite the saved evidence.
 
 ## Mutant run (the base cannot run the new tests, or the test passes there)
 

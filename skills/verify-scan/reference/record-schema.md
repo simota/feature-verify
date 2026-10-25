@@ -90,11 +90,13 @@ with the XML and the run cannot count; capture again in a new output directory.
 
 An observation's `state` is `after` (the default: media at `meta.head`) or
 `before` (media at `meta.base`, from a usable base run or a manual capture
-there; it repeats `expected["before:<level>"]`). A visual/video level whose
-observations are all `ok` but include no `before` one is `weak`, and one with
-only `before` ones is `missing`. Each check's `before` results are the same
-case's statuses in usable base runs; the gate requires one for every criterion
-with checks.
+there; it repeats `expected["before:<level>"]`). A usable observation that does
+not match makes the level `failed`, even with no `after` observation yet; a
+missing after cannot hide a known mismatch behind `NotApplicable`. Otherwise,
+a level with only `before` observations is `missing`, and one whose observations
+are all `ok` but include no `before` one is `weak`. Each check's `before` results
+are the same case's statuses in usable base runs; the gate requires one for
+every criterion with checks.
 
 An `output` observation cites an `output` artifact or the log of an output
 run, under the same before/after rules. A perf check cites a head perf run and

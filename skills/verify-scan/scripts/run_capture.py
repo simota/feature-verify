@@ -89,7 +89,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
     finite_number, git_tree_digest, load, locked,
-    OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, next_id, runner_paths, register_artifact, registering, save, sha256_file,
+    OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
 )
 from junit import parse_junit  # noqa: E402
@@ -343,11 +343,14 @@ def mutation_outside_feature(cwd, meta, mutation):
     return None
 
 
-def base_changes_problem(cwd, meta, overlay, required=(), found=None):
+def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_head_tests=False):
     """Why a base checkout is more than the old code with the new tests overlaid, or None. Every
     change must be a test file (or test infrastructure) whose content is exactly its version at
     the pinned head: a runner rewritten to fail, or code edited by hand, shows nothing about the
-    feature."""
+    feature. For a test run, every test/support file changed by the pinned change must be
+    brought to head's version, including additions and removals. Looking only at work-tree
+    changes would accept an untouched old test whose assertion head has since weakened.
+    Probe runs do not execute head's tests and keep the base checkout rule alone."""
     top = Path(git(cwd, "rev-parse", "--show-toplevel"))
     # A submodule moved to another commit is listed; files inside one are left to dirty_reason below.
     changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=untracked",
@@ -356,15 +359,17 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None):
                                   "--full-name", "--", ":/").split("\0") if name and not workstation_file(name)]
     # A file the change adds or modifies that the base's own rules ignore is still a copy to check.
     tracked = set(git(cwd, "ls-files", "-z", "--full-name", "--", ":/").split("\0"))
-    hidden = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"], meta["head"],
-                                   "--").split("\0")
-              if name and name not in tracked and os.path.lexists(top / name)]
+    changes_at_head = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames",
+                                            meta["base"], meta["head"], "--").split("\0") if name]
+    hidden = [name for name in changes_at_head if name not in tracked and os.path.lexists(top / name)]
+    head_tests = [name for name in changes_at_head if require_head_tests and is_test_path(name)
+                  and not SETUP_NAME.match(PurePosixPath(name).name)]
     # The overlay is excused by its own name only (it is named without symlinks): never a copy
     # found before the run (REQUIRED, which must still be there, unchanged), nor a link to it.
     overlaid = {Path(os.path.abspath(path)) for path in overlay}
     names = [name for name in dict.fromkeys([*changed, *added, *hidden])
              if Path(os.path.abspath(top / name)) not in overlaid]
-    names = list(dict.fromkeys([*names, *required]))
+    names = list(dict.fromkeys([*names, *required, *head_tests]))
     if found is not None:
         found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
@@ -380,23 +385,74 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None):
         if SETUP_NAME.match(PurePosixPath(name).name):
             return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
                     "named with --overlay)")
-        if name not in head or head[name][1] != "blob":
-            return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
-        if path.is_symlink() or not path.is_file():
-            return f"{name} is removed or not a regular file"
-        # The executable bit is part of the copy too (a helper a test runs), where git tracks it.
-        if file_mode and (head[name][0] == "100755") != bool(path.stat().st_mode & 0o100):
-            return f"{name} differs from its version at the pinned head in its executable bit"
-        # Byte for byte as head's blob or as a checkout of it writes it here (core.autocrlf, eol
-        # attributes, smudge filters): the test reads these bytes, and a clean filter that drops
-        # some could make other bytes hash alike.
-        if not checked_out_copy(top, meta["head"], name):
-            return f"{name} differs from its version at the pinned head"
+        if name in head_tests and name not in head:
+            if os.path.lexists(path):
+                return f"{name} was deleted at the pinned head; remove the old test copy"
+            continue
+        problem = head_test_copy_problem(top, meta["head"], name, head.get(name), file_mode)
+        if problem:
+            return problem
     # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
     # inside a submodule) is judged as a head run's checkout is.
     besides = dirty_reason(cwd, [*overlay, *(top / name for name in names)], tracked=False)
     if besides:
         return besides
+    return None
+
+
+def head_test_copy_problem(top, head, name, entry, file_mode):
+    """A test copy is a regular head file with the same bytes and tracked executable bit."""
+    if not entry or entry[1] != "blob":
+        return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
+    if entry[0] not in ("100644", "100755"):
+        return f"{name} is not a regular file at the pinned head"
+    path = top / name
+    if path.is_symlink() or not path.is_file():
+        return f"{name} is removed or not a regular file"
+    if file_mode and (entry[0] == "100755") != bool(path.stat().st_mode & 0o100):
+        return f"{name} differs from its version at the pinned head in its executable bit"
+    # Compare the bytes actually read, allowing head's checkout conversion but not an arbitrary
+    # clean filter that drops changed bytes and makes them hash alike.
+    if not checked_out_copy(top, head, name):
+        return f"{name} differs from its version at the pinned head"
+    return None
+
+
+def reported_base_test_problem(cwd, meta, results, command, cwd_in_repo):
+    """JUnit or the command can identify a changed test outside filename conventions.
+
+    Such a source is not automatically allowed as an overlay: if base ran another version,
+    retain the run and its JUnit, but do not use that result as a before or counterexample."""
+    top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"],
+                                    meta["head"], "--").split("\0")
+               if name and not is_test_path(name) and not SETUP_NAME.match(PurePosixPath(name).name)]
+    named = set(runner_paths(changed, command, cwd_in_repo))
+    for case in results["cases"]:
+        classname = case.get("classname", "")
+        files = {case.get("file", "")}
+        if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname):
+            files.add(classname)
+        # Reporters use both repository-relative and command-relative file paths, or absolute
+        # paths. Normalize the latter two as well; keep the original for root-relative reporters.
+        for name in tuple(files):
+            if name:
+                with contextlib.suppress(ValueError, OSError, RuntimeError):
+                    files.add((cwd / name).resolve().relative_to(top).as_posix())
+        named.update(name for name in changed
+                     if any(mutates_test(file, classname, [name]) for file in files))
+    if not named:
+        return None
+    entries = {}
+    for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
+        info, _, name = entry.partition("\t")
+        if name in named:
+            entries[name] = info.split()
+    file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
+    for name in sorted(named):
+        problem = head_test_copy_problem(top, meta["head"], name, entries.get(name), file_mode)
+        if problem:
+            return f"the base run used a different reported test: {problem}"
     return None
 
 
@@ -522,7 +578,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
     copies = []
     if args.label == "base":
-        changes = base_changes_problem(cwd, meta, overlay, found=copies)
+        changes = base_changes_problem(cwd, meta, overlay, found=copies,
+                                       require_head_tests=args.level not in PROBE_LEVELS)
         if changes:
             raise RecordError(f"a base run is the old code with the new tests copied from the pinned head, but "
                               f"{changes}; copy the tests from head unchanged (git checkout {meta['head'][:12]} -- "
@@ -598,7 +655,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
                 checkout_problem = "checkout or overlay changed while the command ran"
             # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
-            changes = base_changes_problem(cwd, meta, overlay, copies) if args.label == "base" else None
+            changes = (base_changes_problem(cwd, meta, overlay, copies,
+                                            require_head_tests=args.level not in PROBE_LEVELS)
+                       if args.label == "base" else None)
             if changes and not checkout_problem:
                 checkout_problem = f"the base checkout changed while the command ran: {changes}"
         except (RecordError, OSError) as exc:
@@ -618,6 +677,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 results = parse_junit(captured_junit)
             except (RecordError, OSError) as exc:
                 junit_problem = str(exc)
+        if args.label == "base" and results is not None and not checkout_problem:
+            try:
+                checkout_problem = reported_base_test_problem(cwd, meta, results, args.command, cwd_in_repo)
+            except (RecordError, OSError) as exc:
+                checkout_problem = f"cannot verify reported base tests: {exc}"
         media, seen = [], set()
         for index, path in enumerate(outputs):
             # Written by this run, as the JUnit file is: never a file left from before.
