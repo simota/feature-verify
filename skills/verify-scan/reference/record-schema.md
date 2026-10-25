@@ -130,7 +130,10 @@ later fragment — declare `Failed` instead. While any captured artifact is miss
 or changed, existing checks and observations cannot be removed or edited: the
 damaged evidence may hide a recorded failure. Restore the captured bytes before
 changing those citations, or start a new output directory. Adding citations and
-appending explanations or limitations remain allowed. A case that is skipped in another
+appending explanations or limitations remain allowed. The same citation protection
+applies while a JUnit file identity cannot be established: an unknown path cannot
+exonerate a recorded failure. Restore its captured mapping, or recapture in a new
+output directory when the mapping was never recorded. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
 `failed` — whether or not the cited run itself counts. A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied
@@ -174,7 +177,8 @@ hashes still cannot prove the workspace was not prepared to deceive (README,
 *Evidence integrity and limits*).
 
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
-`overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
+`overlay_sha256`, `overlay_artifact` (a copy of the overlay), `junit_paths_artifact`
+(the path-identity snapshot described below) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header (both or neither); keyframes
 carry `at_s` (a reported time rounded to milliseconds, or an interval estimate
@@ -184,13 +188,33 @@ scene-mode frames then omit `at_s`), and a contact sheet carries
 carries `derived_from` (its video), `cues_sha256` (the digest of the captions it
 speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
-A case's absolute `file` attribute is compared relative to its run's `cwd`, so
-the same test in the head checkout and a base worktree is one identity.
+A case's absolute `file` attribute is compared relative to its recorded repository
+root (`cwd` for old records without `cwd_in_repo`), so the same test in the head
+checkout and a base worktree is one identity.
 Relative `file` spellings with `./` or redundant `/` separators also name the
 same test when comparing runs. The stored JUnit and selector spelling are
 unchanged. Missing paths, different files and projects remain distinct; `..`
 is not collapsed because it may cross a symlink. No current checkout is needed
 to normalize relative spellings, and repeated aliases in one run stay ambiguous.
+Absolute paths lexically inside the recorded checkout root are made relative
+without consulting the filesystem. Other absolute spellings, such as a symlinked
+checkout or `/var` versus `/private/var` on macOS, are resolved once during
+capture. Only those runs add `junit_paths_artifact`: an owned `other` artifact
+containing the checkout root, raw JUnit SHA-256 and the complete mapping from
+external absolute spellings to paths inside the checkout. Its ownership, hash,
+XML/root binding and mapping shape must all validate before any identity is used.
+Removing or retargeting an alias, or archiving the report after deleting the
+checkouts, cannot change the captured test identities, failures or proof.
+
+An external absolute path that cannot be resolved inside the checkout is recorded
+with the run, log and raw JUnit, but the capture exits 3 and that run cannot count.
+Old records with only relative or root-contained absolute paths continue to work.
+Old records with other absolute spellings have no captured mapping: their runs
+are unusable, and the reporter must emit checkout paths and be captured again in
+a new output directory. Re-evaluation never reconstructs a missing mapping from
+the current filesystem or rewrites the original JUnit. Use the updated capture,
+gate and renderer together: older evaluators do not understand this optional
+mapping and cannot provide its protection.
 `record.py init` refuses an output directory inside the repository and a
 `--base` that resolves to the head commit. A capture whose record write fails
 removes the evidence files it copied. The dashboard's run table states why a

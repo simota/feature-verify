@@ -6,7 +6,7 @@ artifact is a reportable evidence gap rather than an unreadable JSON document.
 from pathlib import PurePosixPath
 import re
 
-from vrecord import (ARTIFACT_KINDS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS, OBSERVED_LEVELS,
+from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS, OBSERVED_LEVELS,
                      PERF_LEVEL, PERF_METRICS, RUN_LABELS, RUN_LEVELS, STATES, VERDICTS, RecordError,
                      expectation_key, finite_number, observation_key)
 
@@ -236,9 +236,11 @@ def validate_record(record):
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
                 f"{run['id']}: invalid exit_code")
-        for key in ("log", "junit_artifact", "overlay_artifact", "mutation", "samples_artifact"):
+        for key in ("log", "junit_artifact", "junit_paths_artifact", "overlay_artifact", "mutation", "samples_artifact"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
+        if "junit_paths_artifact" in run:
+            require(run["level"] in AUTOMATED_LEVELS, f"{run['id']}: JUnit file identities belong to unit/e2e runs")
         for key in ("junit_problem", "checkout_problem", "dirty_reason"):
             if key in run:
                 text(run[key], f"{run['id']}.{key}")

@@ -980,7 +980,11 @@ class EvidenceGate(unittest.TestCase):
         alias = self.out / "alias"
         alias.symlink_to(real, target_is_directory=True)
         case = {"name": "t", "file": f"{alias}/tests/a.py"}
-        self.assertTrue(vrecord.same_case(case, {"name": "t", "file": "tests/a.py"}, str(real), None))
+        paths = vrecord.capture_junit_paths({"cases": [case]}, str(real))
+        alias.unlink()
+        with mock.patch.object(vrecord.os.path, "realpath", side_effect=AssertionError("filesystem lookup")):
+            self.assertTrue(vrecord.same_case(case, {"name": "t", "file": "tests/a.py"},
+                                             str(real), None, left_paths=paths))
 
     def test_a_record_written_before_failure_messages_still_verifies(self):
         self.criterion(self.add_run(), proof=True)
