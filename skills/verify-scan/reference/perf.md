@@ -40,6 +40,10 @@ run`). The run's log is its console output and may be cited too. The exit
 code is recorded, not judged: the old code may answer an error, and that is
 what the before shows.
 
+If a requested output becomes unreadable during collection, the run's log and
+other collected files are still saved, with the problem in `capture_problems`.
+An unreadable file supplies no output evidence.
+
 The level works like `visual`: merge `expected["output"]` and
 `expected["before:output"]` in PLAN, then cite one reviewed observation per
 state (`"state": "before"` for the base one). The dashboard shows the two texts
@@ -67,6 +71,13 @@ largest single process's peak, not a sum over parallel workers). With
 `--metrics PATH`, the JSON object of numbers the command wrote there that
 repetition is kept too (`{"rows": 100000}`). Any failing repetition makes the
 run unusable (exit 3). The samples and the machine are hashed as an artifact.
+
+An unreadable metrics path is reported in `capture_problems`; the completed
+repetitions and their built-in timing/resource measurements are still saved.
+If the path cannot be inspected before a repetition, that repetition's custom
+metrics remain empty even if the command repairs the path: freshness could not
+be established. A later repetition with a readable starting state can collect
+metrics normally. A missing budgeted metric never counts as `ok`.
 
 Alternate the labels (base, head, base, head) on an otherwise idle machine:
 every usable run of the same probe on one side is pooled, and head and base

@@ -145,7 +145,8 @@ video stream is copied, never re-encoded). A narration is never evidence:
 no observation cites it, and a frame is still reviewed through its keyframe.
 When observations change after it was made, the dashboard marks it out of date;
 run `narrate.py` again. Without a synthesizer or ffmpeg, or when the synthesizer
-writes no audio (a sandboxed `say` can; exit 3), the captions still show;
+writes no audio (a sandboxed `say` can), an unreadable WAV, an unsupported PCM
+format or an incomplete payload (exit 3), no narration is registered and the captions still show;
 record `narration not made: <reason>` in `limitations`.
 
 ## Review protocol

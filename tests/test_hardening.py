@@ -787,6 +787,123 @@ class EvidenceGate(unittest.TestCase):
                           "<testcase classname='cart' name='total' file='b.py'/></testsuite>")
         self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
 
+    def test_damaged_run_evidence_cannot_release_a_failed_check(self):
+        failed = self.add_run(failed=True)
+        passed = self.add_run(xml="<testsuite><testcase classname='cart' name='other'/></testsuite>")
+        self.add_run(label="base", failed=True,
+                     xml="<testsuite><testcase classname='cart' name='other'><failure/></testcase></testsuite>")
+        criterion = self.add_media(self.criterion(failed, verdict="Failed"))
+        criterion["checks"].append({"run": passed["id"], "test": "cart::other", "level": "unit", "proof": True})
+        self.data["limitations"] = ["AC-001: the first test failed"]
+        vrecord.save(self.out, self.data)
+        original = (self.out / vrecord.RECORD).read_bytes()
+        log = next(a for a in self.data["artifacts"] if a["id"] == failed["log"])
+        path = self.out / log["path"]
+        captured = path.read_bytes()
+        fragment = self.out / "change.json"
+        changes = (criterion["checks"][1:],
+                   [dict(criterion["checks"][0], proof=True), criterion["checks"][1]])
+        for damage in ("missing", "modified"):
+            try:
+                if damage == "missing":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"damaged log")
+                for checks in changes:
+                    with self.subTest(damage=damage, checks=checks):
+                        (self.out / vrecord.RECORD).write_bytes(original)
+                        fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "checks": checks,
+                                                                       "verdict": "Verified"}]}))
+                        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+                        self.assertEqual(code, 1, text)
+                        self.assertIn("captured evidence", text)
+                        self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+            finally:
+                path.write_bytes(captured)
+                (self.out / vrecord.RECORD).write_bytes(original)
+        fragment.unlink()
+        restored = vrecord.load(self.out)
+        self.assertEqual(vrecord.evaluate(self.out, restored)[0]["AC-001"]["computed"], "Failed")
+
+    def test_damaged_image_cannot_release_a_negative_observation(self):
+        criterion = self.add_media(self.criterion(self.add_run(), proof=True, verdict="Failed"))
+        self.add_run(label="base", failed=True)
+        source = self.out / "failure.png"
+        source.write_bytes(fixtures.PNG)
+        art = vrecord.register_artifact(self.out, self.data, source, "screenshot",
+                                        commit=self.data["meta"]["head"], manual=True)
+        source.unlink()
+        criterion["observations"].append({**criterion["observations"][0], "artifact": art["id"],
+                                           "matches": False, "observed": "the expected value is absent"})
+        self.data["limitations"] = ["AC-001: a captured image shows a failure"]
+        vrecord.save(self.out, self.data)
+        original = (self.out / vrecord.RECORD).read_bytes()
+        path, fragment = self.out / art["path"], self.out / "change.json"
+        captured = path.read_bytes()
+        changes = (criterion["observations"][:-1],
+                   [*criterion["observations"][:-1], dict(criterion["observations"][-1], matches=True)])
+        for damage in ("missing", "modified"):
+            try:
+                if damage == "missing":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"damaged image")
+                for observations in changes:
+                    with self.subTest(damage=damage, observations=observations):
+                        (self.out / vrecord.RECORD).write_bytes(original)
+                        fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "observations": observations,
+                                                                       "verdict": "Verified"}]}))
+                        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+                        self.assertEqual(code, 1, text)
+                        self.assertIn("captured evidence", text)
+                        self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+            finally:
+                path.write_bytes(captured)
+                (self.out / vrecord.RECORD).write_bytes(original)
+        fragment.unlink()
+        restored = vrecord.load(self.out)
+        self.assertEqual(vrecord.evaluate(self.out, restored)[0]["AC-001"]["computed"], "Failed")
+
+    def test_damaged_evidence_allows_additions_and_explanations_but_keeps_existing_citations(self):
+        criterion = self.add_media(self.criterion(self.add_run()))
+        vrecord.save(self.out, self.data)
+        path = self.out / self.data["artifacts"][0]["path"]
+        captured = path.read_bytes()
+        path.unlink()
+        added_check = {"run": "RUN-999", "test": "new", "level": "unit"}
+        added_observation = {**criterion["observations"][0], "artifact": "ART-999"}
+        fragment = self.out / "change.json"
+        fragment.write_text(json.dumps({
+            "criteria": [{"id": "AC-001", "checks": [*criterion["checks"], added_check],
+                          "observations": [*criterion["observations"], added_observation]}],
+            "meta": {"assessor": "reviewer"}, "limitations": ["AC-001: log is missing"],
+            "decisions": ["AC-001: restore the captured log"]}))
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 0, text)
+        saved = vrecord.load(self.out)
+        self.assertEqual(saved["criteria"][0]["checks"], [*criterion["checks"], added_check])
+        self.assertEqual(saved["criteria"][0]["observations"], [*criterion["observations"], added_observation])
+        self.assertEqual(saved["meta"]["assessor"], "reviewer")
+        self.assertEqual(saved["limitations"], ["AC-001: log is missing"])
+        self.assertEqual(saved["decisions"], ["AC-001: restore the captured log"])
+        fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "checks": []}]}))
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 1, text)
+        self.assertIn("captured evidence", text)
+        self.assertNotIn("shows a failure", text)
+        # After restoring the bytes, non-failing citations remain editable as before. An unknown
+        # future ID is not a damaged captured artifact and does not freeze otherwise sound records.
+        path.write_bytes(captured)
+        edited = dict(criterion["observations"][0], observed="corrected description")
+        fragment.write_text(json.dumps({"criteria": [{
+            "id": "AC-001", "checks": [dict(criterion["checks"][0], proof=True)],
+            "observations": [edited, *criterion["observations"][1:]]}]}))
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 0, text)
+        saved = vrecord.load(self.out)["criteria"][0]
+        self.assertEqual(saved["checks"], [dict(criterion["checks"][0], proof=True)])
+        self.assertEqual(saved["observations"], [edited, *criterion["observations"][1:]])
+
     def test_check_statuses_for_wrong_citations(self):
         head = self.add_run()
         base = self.add_run(label="base", failed=True)
