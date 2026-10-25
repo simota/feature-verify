@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import shlex
+import shutil
 import signal
 from pathlib import Path
 import subprocess
@@ -2522,6 +2523,103 @@ class CaptureAndMerge(unittest.TestCase):
         code, text = capture("from pathlib import Path; Path('test_removed.py').write_text('old'); " + FAILING_SUITE)
         self.assertEqual(code, 3, text)
         self.assertIn("checkout", self.saved_run(out)["checkout_problem"])
+
+    def test_a_base_test_file_can_become_a_directory_of_head_tests(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        replaced = tests / "helpers"
+        replaced.write_text("old test support\n")
+        (self.repo / "status.txt").write_text("fail\n")
+        fixtures.git(self.repo, "add", "tests", "status.txt")
+        fixtures.git(self.repo, "commit", "-q", "-m", "base test support file")
+        replaced.unlink()
+        replaced.mkdir()
+        script = ("from pathlib import Path\nimport sys\n"
+                  "failed = Path('status.txt').read_text().strip() != 'pass'\n"
+                  "Path('out').mkdir(exist_ok=True)\n"
+                  "Path('out/junit.xml').write_text('<testsuite><testcase classname=\"cart\" "
+                  "name=\"total\" file=\"tests/helpers/test_total.py\">' + "
+                  "('<failure/>' if failed else '') + '</testcase></testsuite>')\n"
+                  "sys.exit(int(failed))\n")
+        (replaced / "test_total.py").write_text(script)
+        (replaced / "fixture.json").write_text('{"total": 100}\n')
+        (self.repo / "status.txt").write_text("pass\n")
+        fixtures.git(self.repo, "add", "tests", "status.txt")
+        fixtures.git(self.repo, "commit", "-q", "-m", "feature with reorganized tests")
+        out, tree = self.tmp / "test-directory", self.tmp / "test-directory-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        (tree / "tests/helpers").unlink()
+        shutil.copytree(replaced, tree / "tests/helpers")
+
+        def capture(label="base", command=None):
+            return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", label,
+                                  "--cwd", str(tree if label == "base" else self.repo),
+                                  "--junit", "out/junit.xml", "--", sys.executable,
+                                  *(command or ["tests/helpers/test_total.py"]))
+
+        self.assertEqual(capture("head")[0], 0)
+        code, text = capture()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved_run(out)["junit"]["failures"], 1)
+        self.assertNotIn("checkout_problem", self.saved_run(out))
+        # A directory only excuses the removed parent file: every new test and support file
+        # must still be present, unchanged. No test command should run on an invalid copy.
+        for kind in ("edited", "missing", "symlink", "extra"):
+            with self.subTest(kind=kind):
+                target = tree / "tests/helpers/fixture.json"
+                if kind == "edited":
+                    target.write_text("wrong fixture\n")
+                elif kind == "missing":
+                    target.unlink()
+                elif kind == "symlink":
+                    target.unlink()
+                    target.symlink_to(replaced / "fixture.json")
+                else:
+                    target = tree / "tests/helpers/extra.py"
+                    target.write_text("extra test\n")
+                count = len(vrecord.load(out)["runs"])
+                code, text = capture()
+                self.assertEqual(code, 1, text)
+                self.assertEqual(len(vrecord.load(out)["runs"]), count)
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                if kind != "extra":
+                    target.write_text((replaced / "fixture.json").read_text())
+        # The directory itself must not be a symlink, even to identical head copies.
+        shutil.rmtree(tree / "tests/helpers")
+        (tree / "tests/helpers").symlink_to(replaced, target_is_directory=True)
+        self.assertEqual(capture()[0], 1)
+        (tree / "tests/helpers").unlink()
+        shutil.copytree(replaced, tree / "tests/helpers")
+        # The post-run check also keeps a completed run whose copied helper was changed.
+        code, text = capture(command=["-c", "from pathlib import Path; "
+                                    "Path('tests/helpers/fixture.json').write_text('changed'); " + FAILING_SUITE])
+        self.assertEqual(code, 3, text)
+        self.assertIn("checkout", self.saved_run(out)["checkout_problem"])
+
+    def test_an_unrelated_directory_cannot_replace_a_deleted_base_test(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        removed = tests / "old.py"
+        removed.write_text("old test\n")
+        fixtures.git(self.repo, "add", "tests")
+        fixtures.git(self.repo, "commit", "-q", "-m", "base test file")
+        fixtures.git(self.repo, "rm", "-q", "tests/old.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "remove old test")
+        out, tree = self.tmp / "removed-test-directory", self.tmp / "removed-test-directory-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        (tree / "tests/old.py").unlink()
+        (tree / "tests/old.py").mkdir()
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--",
+                                    sys.executable, "-c", FAILING_SUITE)
+        self.assertEqual(code, 1, text)
+        self.assertIn("tests/old.py was deleted at the pinned head", text)
+        self.assertEqual(vrecord.load(out)["runs"], [])
 
     def test_removing_head_deleted_tests_never_excuses_product_or_setup_deletions(self):
         for name in ("test_removed.py", "obsolete.py", "package.json"):

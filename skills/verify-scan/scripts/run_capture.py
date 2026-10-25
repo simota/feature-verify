@@ -383,7 +383,7 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
         found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
-    for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
+    for entry in git(cwd, "ls-tree", "-r", "-t", "-z", "--full-tree", meta["head"]).split("\0"):
         info, _, name = entry.partition("\t")
         if name in names:
             head[name] = info.split()
@@ -396,6 +396,13 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
             if SETUP_NAME.match(PurePosixPath(name).name):
                 return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
                         "named with --overlay)")
+            if name in head and head[name][1] == "tree":
+                # A removed test/support file may now be the parent of head's new tests.
+                # Only that pinned directory replaces it; each copied descendant is still
+                # checked separately, including hidden additions and required head tests.
+                if path.is_symlink() or not path.is_dir():
+                    return f"{name} is removed or not a directory at the pinned head"
+                continue
             if name in head_tests and name not in head:
                 if os.path.lexists(path):
                     return f"{name} was deleted at the pinned head; remove the old test copy"
