@@ -25,7 +25,8 @@ shell heredoc or a generated script). It may hold:
   and cannot change after (reference/perf.md).
   Likewise `statement` and `source` cannot change and `levels` cannot shrink once
   recorded, and a cited check or observation whose evidence shows a failure
-  cannot be removed or edited
+  cannot be removed or edited. Existing citations also stay while captured
+  evidence is damaged or JUnit file identities cannot be established
 - `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`, `created`
 - `limitations`, `decisions`, `next_steps`: appended without duplicates
 
@@ -43,7 +44,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, PERF_LEVEL, RecordError, evaluate, failed_evidence, git, git_commit, load, locked, observation_key, parse_json,
+    LOCK, PERF_LEVEL, RecordError, evaluate_all, failed_evidence, git, git_commit, load, locked, observation_key, parse_json,
     save, utc_now, wait_for_own_children,
 )
 
@@ -129,7 +130,7 @@ def check_budget_first(c, prior, runs):
                           "directory already has one, so start over in a new one")
 
 
-def check_scope_kept(c, prior, failed, broken=()):
+def check_scope_kept(c, prior, failed, broken=(), unbound=()):
     """What a criterion requires cannot be narrowed once recorded, and evidence of a failure
     cannot be dropped or rewritten: either would turn a computed Failed or Partial into Verified."""
     if not prior:
@@ -149,11 +150,14 @@ def check_scope_kept(c, prior, failed, broken=()):
     # A missing or changed artifact makes a previously failing item weak, not exonerated. Until
     # integrity is restored, keep all existing citations: their verdict may depend on another
     # run's log/JUnit or a keyframe's source video, not only the file named by the citation.
-    if broken:
+    # Unbound JUnit paths can likewise hide which test a recorded failure belongs to.
+    if broken or unbound:
         for section in ("checks", "observations"):
             if section in c and any(item not in c[section] for item in prior.get(section, [])):
-                raise RecordError(f"{c['id']}: {section} cannot be removed or edited while captured evidence "
-                                  "is missing or modified; restore it before changing existing citations")
+                reason = ("captured evidence is missing or modified" if broken
+                          else "captured JUnit file identities cannot be established")
+                raise RecordError(f"{c['id']}: {section} cannot be removed or edited while {reason}; "
+                                  "restore it before changing existing citations")
 
 
 def merge(args):
@@ -177,7 +181,8 @@ def merge(args):
 def merge_locked(out, fragments):
     record = load(out)
     earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
-    evaluation, broken = evaluate(out, record)
+    unbound = {}
+    evaluation, broken, _ = evaluate_all(out, record, unbound)
     failed = failed_evidence(out, record, evaluation)
     for path in fragments:
         try:
@@ -211,7 +216,7 @@ def merge_locked(out, fragments):
         for c in fragment.get("criteria", []):
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             check_budget_first(c, known.get(c["id"]), record["runs"])
-            check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []), broken)
+            check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []), broken, unbound)
             candidate = {**known.get(c["id"], {}), **c}
             validate_criterion(candidate)
             if c["id"] in known:

@@ -26,7 +26,11 @@ that returns it. This phase runs the head tests where the feature is absent.
    unchanged (`git -C <scratch>/base checkout <meta.head> -- <test files>`); for
    an e2e run, also copy the overlay config and name it with `--overlay` and
    `--config` as at head. Remove test files deleted at head; a renamed test
-   needs both the old name removed and the new file copied. Unit/e2e captures
+   needs both the old name removed and the new file copied. If a test/support
+   file became a directory at head, replace the old file with that directory
+   and copy its head test/support files unchanged; the directory must not be a
+   symlink. A directory not present at head cannot stand in for a deleted test.
+   Unit/e2e captures
    check the pinned change's test files, helpers, fixtures and snapshots before
    and after execution, even outside the command's working directory. Keeping
    an old test unchanged at base is not enough: head may have changed its

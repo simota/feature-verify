@@ -12,6 +12,11 @@ The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
 argv, exit code, duration, the combined stdout/stderr log, and the parsed
 JUnit XML at PATH. Results the agent types by hand are never evidence.
+An absolute JUnit file path outside the checkout's lexical root is resolved
+once here. Its mapping to a path inside the checkout is stored in a hashed
+`junit_paths_artifact`, bound to the raw XML and checkout root; later evaluation
+does not read checkout symlinks. Unresolvable paths keep the run but make it
+unusable. Ordinary relative and root-contained absolute paths need no mapping.
 
 Dirty: a changed tracked file, or an untracked file the repository does not
 ignore (a test or source file not committed yet), makes the run dirty, and a
@@ -88,7 +93,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
-    finite_number, git_tree_digest, load, locked,
+    capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
 )
@@ -383,7 +388,7 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
         found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
-    for entry in git(cwd, "ls-tree", "-r", "-z", "--full-tree", meta["head"]).split("\0"):
+    for entry in git(cwd, "ls-tree", "-r", "-t", "-z", "--full-tree", meta["head"]).split("\0"):
         info, _, name = entry.partition("\t")
         if name in names:
             head[name] = info.split()
@@ -396,6 +401,13 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
             if SETUP_NAME.match(PurePosixPath(name).name):
                 return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
                         "named with --overlay)")
+            if name in head and head[name][1] == "tree":
+                # A removed test/support file may now be the parent of head's new tests.
+                # Only that pinned directory replaces it; each copied descendant is still
+                # checked separately, including hidden additions and required head tests.
+                if path.is_symlink() or not path.is_dir():
+                    return f"{name} is removed or not a directory at the pinned head"
+                continue
             if name in head_tests and name not in head:
                 if os.path.lexists(path):
                     return f"{name} was deleted at the pinned head; remove the old test copy"
@@ -678,6 +690,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         except (RecordError, OSError) as exc:
             checkout_problem = f"cannot verify checkout after execution: {exc}"
         captured_junit, results, junit_problem = None, None, None
+        junit_paths, junit_path_problem = {}, None
         if junit:
             try:
                 state = file_state(junit)
@@ -690,6 +703,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                                       f"({wall:.1f}-{ended:.1f})")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
+                junit_paths = capture_junit_paths(results, str(own))
+                if any(path is None for path in junit_paths.values()):
+                    junit_path_problem = ("a JUnit file identity could not be bound to the checkout; "
+                                          "capture again with paths inside the checkout in a new output directory")
+                    capture_problems.append(junit_path_problem)
             except (RecordError, OSError) as exc:
                 junit_problem = str(exc)
         if args.label == "base" and results is not None and not checkout_problem:
@@ -752,6 +770,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 if captured_junit is not None:
                     run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
+                if junit_paths:
+                    kept = scratch / "junit-paths.json"
+                    kept.write_text(json.dumps({"root": str(own), "junit_sha256": sha256_file(captured_junit),
+                                                "paths": junit_paths}), encoding="utf-8")
+                    run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", run=run_id,
+                                                                    commit=commit, origin="junit-paths.json")["id"]
                 if args.level == PERF_LEVEL:
                     run.update(samples=samples, host=host(), warmup=args.warmup)
                     kept = scratch / "perf-samples.json"
@@ -775,7 +799,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     summary = run.get("junit")
     timed = [sample["wall_s"] for sample in run.get("samples", [])]
     # A dirty head run is already left out of every check, so it cannot block a level.
-    unusable = run_problem(run, {}) if args.label == "head" and not run.get("dirty") else None
+    unusable = (run_problem(run, {}) or junit_path_problem
+                if args.label == "head" and not run.get("dirty") else None)
     # File names, a dirty reason and a JUnit problem are the code under test's text: one line each.
     print(one_line(f"{run_id} {args.level}/{args.label} exit={exit_code} "
           + (f"tests={summary['tests']} passed={summary['passed']} failed={summary['failures']} "
@@ -803,7 +828,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                   "capture it again")
             return 3
         return 0
-    problem = run_problem(run, {}) if args.label != "head" else None
+    problem = (run_problem(run, {}) or junit_path_problem) if args.label != "head" else None
     if args.label != "head" and not problem and not run["junit"]["failures"] + run["junit"]["errors"]:
         problem = "every case passed"
     if problem == "every case passed":

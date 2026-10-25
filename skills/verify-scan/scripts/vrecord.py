@@ -657,7 +657,8 @@ def run_problem(run, broken):
         return f"{run['id']} {state} without readable JUnit; {run.get('junit_problem', 'no --junit given')}"
     if run.get("exit_code") is None or run["exit_code"] < 0:
         return f"{run['id']} did not finish with a normal exit code"
-    for key in ("log", "junit_artifact"):
+    keys = ("log", "junit_artifact") + (("junit_paths_artifact",) if "junit_paths_artifact" in run else ())
+    for key in keys:
         if not run.get(key):
             return f"{run['id']} has no captured {key}"
         if run[key] in broken:
@@ -704,8 +705,12 @@ def without_fields(junit, fields):
 LATER_CASE_FIELDS = (("suite",), ("message", "suite"))
 
 
-def run_evidence_problems(out, record, broken):
-    """Bind parsed results to the exact hashed XML and artifacts owned by this run."""
+def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_problems=None):
+    """Bind parsed results to the exact hashed XML and artifacts owned by this run.
+
+    Optional output dictionaries receive only validated path mappings, and the identity gaps
+    that require merge to retain existing citations even when their failure cannot be evaluated.
+    """
     from junit import parse_junit
     arts = {art["id"]: art for art in record["artifacts"]}
     problems = {}
@@ -745,6 +750,15 @@ def run_evidence_problems(out, record, broken):
                     problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
                     continue
                 run["junit"] = captured
+            try:
+                paths = read_junit_paths(out, run, arts, broken)
+            except RecordError as exc:
+                problems[run["id"]] = f"{run['id']}: {exc}"
+                if junit_path_problems is not None:
+                    junit_path_problems[run["id"]] = problems[run["id"]]
+                continue
+            if junit_paths is not None:
+                junit_paths[run["id"]] = paths
             if run.get("label") == "mutant":
                 art = arts.get(run.get("mutation", ""))
                 # The run's own captured diff: not another of its files (the overlay copy).
@@ -757,20 +771,87 @@ def run_evidence_problems(out, record, broken):
     return problems
 
 
-def case_identity(case, root=None, projects=frozenset()):
+def external_case_files(cases, root):
+    """Absolute JUnit spellings whose relation to the checkout is not lexical."""
+    result = set()
+    for case in cases:
+        file = case.get("file", "")
+        path = PurePosixPath(file)
+        if not file or not path.is_absolute():
+            continue
+        try:
+            path.relative_to(root)
+        except ValueError:
+            result.add(file)
+    return result
+
+
+def capture_junit_paths(junit, root):
+    """Resolve aliases once, while capturing. Evaluation never consults the source filesystem.
+
+    None records an absolute path that cannot be bound to this checkout, not a guessed identity.
+    Relative paths and absolute paths under ROOT need no snapshot or filesystem lookup.
+    """
+    paths = {}
+    for file in sorted(external_case_files(junit["cases"], root)):
+        try:
+            paths[file] = PurePosixPath(os.path.realpath(file)).relative_to(root).as_posix()
+        except (OSError, ValueError, RuntimeError):
+            paths[file] = None
+    return paths
+
+
+def read_junit_paths(out, run, arts, broken):
+    """Read only the run's intact snapshot, bound to its raw XML and recorded checkout root."""
+    root = run_root(run)
+    external = external_case_files(run["junit"]["cases"], root)
+    aid = run.get("junit_paths_artifact")
+    if aid is None:
+        if external:
+            raise RecordError("JUnit file identities outside the checkout were not captured; "
+                              "capture again in a new output directory")
+        return {}
+    art = arts.get(aid)
+    if (not art or art["kind"] != "other" or art.get("run") != run["id"]
+            or art.get("commit") != run["commit"]):
+        raise RecordError("junit_paths_artifact does not identify this run's own captured JUnit file identities")
+    if aid in broken:
+        raise RecordError(broken[aid])
+    try:
+        snapshot = parse_json(safe_artifact_path(out, art["path"]).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise RecordError(f"captured JUnit file identities are unreadable ({exc})") from exc
+    if not isinstance(snapshot, dict) or set(snapshot) != {"root", "junit_sha256", "paths"}:
+        raise RecordError("captured JUnit file identities have invalid fields")
+    if snapshot["root"] != root or snapshot["junit_sha256"] != arts[run["junit_artifact"]]["sha256"]:
+        raise RecordError("captured JUnit file identities do not match this run's root and JUnit XML")
+    paths = snapshot["paths"]
+    if not isinstance(paths, dict) or set(paths) != external:
+        raise RecordError("captured JUnit file identities do not cover exactly its external absolute paths")
+    for value in paths.values():
+        if value is None:
+            raise RecordError("a JUnit file identity could not be bound to the checkout; "
+                              "capture again with paths inside the checkout in a new output directory")
+        if (not isinstance(value, str) or not value or PurePosixPath(value).is_absolute()
+                or ".." in PurePosixPath(value).parts or PurePosixPath(value).as_posix() != value):
+            raise RecordError("captured JUnit file identities must be normalized paths inside the checkout")
+    return paths
+
+
+def case_identity(case, root=None, projects=frozenset(), paths=None):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
-    so the same test in a head checkout and a base worktree is still the same case. The run's cwd
-    is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
+    so the same test in a head checkout and a base worktree is still the same case. Aliases outside
+    that lexical root use only the validated capture-time PATHS, never current symlink targets."""
     file = case.get("file", "")
+    if paths and file in paths:
+        file = paths[file]
     if file and not PurePosixPath(file).is_absolute():
         # Reporters may spell the same relative file with ./ or redundant separators. Preserve
         # missing paths and .. (which may cross a symlink), without consulting a live checkout.
         file = PurePosixPath(file).as_posix()
     if root and PurePosixPath(file).is_absolute():
-        for candidate in (file, os.path.realpath(file)):
-            with contextlib.suppress(ValueError):
-                file = PurePosixPath(candidate).relative_to(root).as_posix()
-                break
+        with contextlib.suppress(ValueError):
+            file = PurePosixPath(file).relative_to(root).as_posix()
     # A suite's hostname is a Playwright project only when it is one of PROJECTS, the names some run
     # reports as projects; pytest and vitest write the machine's name there, which a container or a
     # remote worker may change from run to run.
@@ -793,8 +874,8 @@ def run_root(run):
     return str(path.parents[depth - 1])
 
 
-def same_case(left, right, left_root=None, right_root=None, projects=frozenset()):
-    return case_identity(left, left_root, projects) == case_identity(right, right_root, projects)
+def same_case(left, right, left_root=None, right_root=None, projects=frozenset(), left_paths=None, right_paths=None):
+    return case_identity(left, left_root, projects, left_paths) == case_identity(right, right_root, projects, right_paths)
 
 
 def known_projects(runs, level, meta, invalid=(), test=None):
@@ -1016,7 +1097,7 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
-def failure_named_by_selector(test, clean):
+def failure_named_by_selector(test, clean, paths=None):
     """The clean head runs in which TEST, read as a selector, names one failing case: only when it
     names one case in each run that holds it, the same test in all of them (sharded runs may each
     hold another case of that name)."""
@@ -1024,7 +1105,9 @@ def failure_named_by_selector(test, clean):
     # A suite the selector names (chromium::...) is that case's project, as for a cited case: a
     # single-project run writes it only as the suite.
     projects = frozenset(c["suite"] for c in named.values() if c and c.get("suite") and test.startswith(c["suite"] + "::"))
-    identities = {case_identity(c, run_root(r), projects) for r in clean for c in [named[r["id"]]] if c}
+    paths = paths or {}
+    identities = {case_identity(c, run_root(r), projects, paths.get(r["id"]))
+                  for r in clean for c in [named[r["id"]]] if c}
     if len(identities) != 1 or any(sum(case_matches(test, c) for c in r["junit"]["cases"]) > 1 for r in clean):
         return []
     return [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
@@ -1036,14 +1119,15 @@ def clean_head_runs(runs, level, meta):
             and r.get("commit") == meta["head"] and not r.get("dirty")]
 
 
-def _check_status(check, record, runs, invalid, mutated=None, shown=None):
+def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=None):
     """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
     usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
+    paths = paths or {}
     clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
     run = runs.get(check["run"])
     if run is None:
-        counted = failure_named_by_selector(check["test"], clean)
+        counted = failure_named_by_selector(check["test"], clean, paths)
         if counted:
             return "failed", (f"{check['test']} failed in {', '.join(counted)}; "
                               f"cites unknown run {check['run']}")
@@ -1064,7 +1148,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     # out across them names it, and that case's failure counts. (With a case, after the
     # counterexample below is known.)
     if case is None:
-        counted = failure_named_by_selector(check["test"], clean)
+        counted = failure_named_by_selector(check["test"], clean, paths)
         ambiguous_here = not problem and sum(case_matches(check["test"], c)
                                              for c in (run.get("junit") or {}).get("cases", [])) > 1
         if counted and not ambiguous_here:
@@ -1091,7 +1175,8 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
         return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run_root(run), run_root(other), projects)]
+                if same_case(case, c, run_root(run), run_root(other), projects,
+                             paths.get(run["id"]), paths.get(other["id"]))]
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
@@ -1100,19 +1185,19 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
                 and r.get("commit") == meta.get("base") and r["id"] not in invalid
                 for cases in [same_test(r)] if len(cases) == 1]
 
-    cited = case_identity(case, run_root(run))
+    cited = case_identity(case, run_root(run), paths=paths.get(run["id"]))
 
     def any_project(other, c):
         # The cited test in any project but one a run names explicitly as different.
-        return case_identity(c, run_root(other))[1:] == cited[1:]
+        return case_identity(c, run_root(other), paths=paths.get(other["id"]))[1:] == cited[1:]
 
     def may_be_this_test(other):
         # A failure is never hidden by a guess about projects: only a known project (a run's
         # repeated case, a suite a citation or a counting run names) tells a case apart from the
         # cited one, read the same way for both.
-        own = case_identity(case, run_root(run), projects)[0]
+        own = case_identity(case, run_root(run), projects, paths.get(run["id"]))[0]
         return [c for c in other["junit"]["cases"] if any_project(other, c)
-                and (not own or case_identity(c, run_root(other), projects)[0] in ("", own))]
+                and (not own or case_identity(c, run_root(other), projects, paths.get(other["id"]))[0] in ("", own))]
 
     projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
                 else frozenset())
@@ -1134,17 +1219,17 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
         failing = [(r, cases[0]) for r in counter for cases in [same_test(r)]
                    if len(cases) == 1 and cases[0]["status"] in FAILING]
         tampered = [r["id"] for r, _ in failing
-                    if r.get("label") == "mutant" and mutates_test(case_identity(case, run_root(run))[3],
-                                                                   case.get("classname", ""),
-                                                                   (mutated or {}).get(r["id"], ()),
-                                                                   r.get("command", ()), r.get("cwd_in_repo"))]
+                    if r.get("label") == "mutant" and mutates_test(cited[3],
+                                                                  case.get("classname", ""),
+                                                                  (mutated or {}).get(r["id"], ()),
+                                                                  r.get("command", ()), r.get("cwd_in_repo"))]
         red = [r["id"] + (f" ({failed['message']})" if failed.get("message") else "")
                for r, failed in failing if r["id"] not in tampered]
         if shown is not None:
             shown["falsified"] = bool(red)
 
     if problem:
-        counted = failure_named_by_selector(check["test"], clean)
+        counted = failure_named_by_selector(check["test"], clean, paths)
         if counted:
             return "failed", f"{check['test']} failed in {', '.join(counted)}"
     if not problem and case["status"] in HEAD_FAILING:
@@ -1459,7 +1544,7 @@ def evaluate(out, record):
     return evaluate_all(out, record)[:2]
 
 
-def evaluate_all(out, record):
+def evaluate_all(out, record, junit_path_problems=None):
     """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
     parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
@@ -1470,14 +1555,15 @@ def evaluate_all(out, record):
     runs = {r["id"]: r for r in record.get("runs", [])}
     arts = {a["id"]: a for a in record.get("artifacts", [])}
     broken = artifact_problems(out, record)
-    invalid = run_evidence_problems(out, record, broken)
+    paths = {}
+    invalid = run_evidence_problems(out, record, broken, paths, junit_path_problems)
     mutated = mutated_files(out, record, invalid)
     result = {}
     for c in record.get("criteria", []):
         shown = [{} for _ in c.get("checks", [])]
         perf = [[] for _ in c.get("checks", [])]
         checks = [_perf_status(ch, c, record, runs, invalid, details) if ch["level"] == PERF_LEVEL
-                  else _check_status(ch, record, runs, invalid, mutated, info)
+                  else _check_status(ch, record, runs, invalid, mutated, info, paths)
                   for ch, info, details in zip(c.get("checks", []), shown, perf)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]

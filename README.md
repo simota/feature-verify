@@ -46,7 +46,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | Script | Owns |
 |---|---|
 | `record.py` | Creating the record and pinning commits; merging criteria fragments |
-| `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
+| `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
