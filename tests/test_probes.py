@@ -115,6 +115,64 @@ class Probes(unittest.TestCase):
         self.assertEqual([s["metrics"] for s in run["samples"]], [{}] * 5)
         self.assertIn("out/metrics.json is not readable JSON", text)
 
+    def test_unreadable_metrics_keep_completed_repetitions_and_warmup_logs(self):
+        self.probe.write_text(textwrap.dedent("""\
+            import os
+            from pathlib import Path
+            print("probe ran")
+            Path("out").mkdir(exist_ok=True)
+            if not os.path.lexists("out/broken"):
+                Path("out/broken").symlink_to("broken")
+        """))
+        # The first execution makes stat fail; subsequent repetitions must keep its evidence.
+        for warmup in (0, 1):
+            with self.subTest(warmup=warmup):
+                code, text = self.capture("perf", "head", "--repeat", "2", "--warmup", str(warmup),
+                                          "--metrics", "out/broken/metrics.json")
+                self.assertEqual(code, 0, text)
+                record = fixtures.vrecord.load(self.out)
+                run = record["runs"][-1]
+                self.assertEqual([s["metrics"] for s in run["samples"]], [{}, {}])
+                self.assertEqual([s["exit_code"] for s in run["samples"]], [0, 0])
+                self.assertTrue(all(s["wall_s"] >= 0 and s["peak_rss_bytes"] > 0 for s in run["samples"]))
+                self.assertTrue(run["capture_problems"])
+                self.assertIn("out/broken/metrics.json", text)
+                arts = {a["id"]: a for a in record["artifacts"]}
+                self.assertEqual((self.out / arts[run["log"]]["path"]).read_text().count("probe ran"), 2 + warmup)
+                self.assertEqual(fixtures.vrecord.artifact_problems(self.out, record), {})
+
+    def test_metrics_repaired_during_a_repetition_need_a_readable_before_snapshot(self):
+        self.perf_criterion({"rows": {"max_regression": 0.5}})
+        self.probe.write_text(textwrap.dedent("""\
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            counter = Path("out/count")
+            count = int(counter.read_text()) + 1 if counter.exists() else 1
+            counter.write_text(str(count))
+            print("probe ran", count)
+            directory = Path("out/broken")
+            if Path("status.txt").read_text().strip() == "pass" and count == 1:
+                directory.symlink_to("broken")
+            else:
+                if directory.is_symlink():
+                    directory.unlink()
+                directory.mkdir(exist_ok=True)
+                (directory / "metrics.json").write_text('{"rows": 100}')
+        """))
+        for label in ("base", "head"):
+            code, text = self.capture("perf", label, "--repeat", "5", "--warmup", "0",
+                                      "--metrics", "out/broken/metrics.json")
+            self.assertEqual(code, 0, text)
+        record = fixtures.vrecord.load(self.out)
+        run = record["runs"][-1]
+        # The repaired second result has no comparable pre-run snapshot; later fresh results do.
+        self.assertEqual([s["metrics"] for s in run["samples"]], [{}, {}, *[{"rows": 100}] * 3])
+        self.assertTrue(run["capture_problems"])
+        self.assertEqual(self.cite(run["id"])[0], 0)
+        status, note = self.evaluate()["levels"]["perf"]
+        self.assertEqual(status, "weak", note)
+        self.assertIn("rows", note)
+
     def test_peak_memory_includes_a_grandchild(self):
         # The measurement the perf level rests on: a shell's child allocating 64 MB shows in the peak.
         allocate = f"{sys.executable} -c 'b = bytearray(64 * 1024 * 1024)'"
@@ -548,6 +606,31 @@ class Probes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("out/stale.json was not written by this run", text)
         self.assertEqual([a["kind"] for a in fixtures.vrecord.load(self.out)["artifacts"]], ["log"])
+
+    def test_unreadable_output_keeps_the_log_and_other_collected_output(self):
+        self.probe.write_text(textwrap.dedent("""\
+            from pathlib import Path
+            print("probe ran")
+            Path("out").mkdir(exist_ok=True)
+            Path("out/broken").symlink_to("broken")
+            Path("out/answer.json").write_text('{"total": 1200}')
+        """))
+        code, text = self.capture("output", "head", "--output", "out/broken/answer.json",
+                                  "--output", "out/answer.json")
+        self.assertEqual(code, 0, text)
+        record = fixtures.vrecord.load(self.out)
+        self.assertEqual(len(record["runs"]), 1)
+        run = record["runs"][0]
+        self.assertEqual(run["exit_code"], 0)
+        self.assertTrue(run["capture_problems"])
+        self.assertIn("out/broken/answer.json", text)
+        arts = {a["id"]: a for a in record["artifacts"]}
+        self.assertIn("probe ran", (self.out / arts[run["log"]]["path"]).read_text())
+        self.assertEqual(len(run["artifacts"]), 1)
+        answer = arts[run["artifacts"][0]]
+        self.assertEqual(answer["kind"], "output")
+        self.assertEqual((self.out / answer["path"]).read_text(), '{"total": 1200}')
+        self.assertEqual(fixtures.vrecord.artifact_problems(self.out, record), {})
 
 
 class PerfArithmetic(unittest.TestCase):

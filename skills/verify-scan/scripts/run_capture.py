@@ -279,11 +279,11 @@ def host():
 
 def read_metrics(path, state_before, since, problems, label):
     """The numbers the command wrote to PATH in this repetition, or {} with a problem noted."""
-    state = file_state(path)
-    if state is None or state == state_before or state[3] / 1e9 < since - 1:
-        problems.append(f"{label}: {path} was not written by this repetition")
-        return {}
     try:
+        state = file_state(path)
+        if state is None or state == state_before or state[3] / 1e9 < since - 1:
+            problems.append(f"{label}: {path} was not written by this repetition")
+            return {}
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as exc:
         problems.append(f"{label}: {path} is not readable JSON ({exc})")
@@ -307,7 +307,15 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
         label = f"repetition {index - args.warmup + 1}" if timed else f"warm-up {index + 1}"
         log.write(f"\n--- verify-scan {label} ---\n".encode())
         log.flush()
-        state_before = file_state(metrics) if metrics else None
+        state_known = True
+        try:
+            state_before = file_state(metrics) if metrics else None
+        except OSError as exc:
+            # A previous repetition may have made the metrics path unreadable. Keep its
+            # completed samples, but do not accept metrics without a before snapshot,
+            # even if the next execution repairs the path.
+            problems.append(f"{label}: cannot inspect {metrics} before execution ({exc})")
+            state_before, state_known = None, False
         since, usage = time.time(), {}
         exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd, usage)
         if timed_out:
@@ -315,7 +323,7 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
         if timed:
             sample = {"exit_code": exit_code, **usage}
             if metrics and exit_code == 0:
-                sample["metrics"] = read_metrics(metrics, state_before, since, problems, label)
+                sample["metrics"] = read_metrics(metrics, state_before, since, problems, label) if state_known else {}
             samples.append(sample)
         if exit_code != 0:
             break
@@ -692,13 +700,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         media, seen = [], set()
         for index, path in enumerate(outputs):
             # Written by this run, as the JUnit file is: never a file left from before.
-            state = file_state(path)
-            if state is None or state == before_outputs[path] or not wall - 1 <= state[3] / 1e9 <= ended + 1:
-                capture_problems.append(f"{path} was not written by this run")
-                continue
-            # A file also under a --collect directory is registered once, as an output.
-            seen.add(path)
             try:
+                state = file_state(path)
+                if state is None or state == before_outputs[path] or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    capture_problems.append(f"{path} was not written by this run")
+                    continue
+                # A file also under a --collect directory is registered once, as an output.
+                seen.add(path)
                 media.append((path, snapshot(path, scratch / "output" / str(index) / path.name)))
             except (RecordError, OSError) as exc:
                 capture_problems.append(str(exc))
