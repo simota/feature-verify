@@ -11,6 +11,8 @@ alone):
   with the counts behind it and the gate's record violations at render time
   (contract_check.record_violations: everything but the output set and the
   dashboard stamp), then each criterion and violation that needs attention
+- a folded "check it yourself" panel: the gate command, the record's SHA-256 and one cited
+  evidence file's to compare with `shasum`, and what a hash does not prove
 - a verdict bar and counts, then a criteria × levels matrix with the reason
   each level is not `ok`
 - a before-and-after overview: one pair per criterion and level, the before
@@ -20,7 +22,9 @@ alone):
   changed boxed and numbered over the pictures and listed as text
 - per criterion: every cited check with its status and reason, and every
   observation as a card in its level's before or after column — the image
-  above its expected and observed text, whether it matches, who reviewed it,
+  above its expected and observed text, whether it matches, who reviewed it
+  (a self-review when it names no one or the assessor; the conclusion counts the
+  observations another reviewer is declared to have made, never as evidence),
   and why it does or does not count
 - per perf check: each budgeted metric's base and head medians, the change, the
   budget, every sample on a shared scale (inline SVG) and the reason; per
@@ -128,7 +132,16 @@ TEXT = {
            "sections": "セクション", "mode_2up": "2-up", "mode_swipe": "スワイプ", "mode_onion": "オニオンスキン",
            "modes": "比較の表示方法", "swipe_pos": "スワイプ位置", "onion_op": "変更後の不透明度",
            "diff_legend": "変化した画素と、それを囲む範囲", "regions": "変化した箇所", "show_marks": "変化箇所の枠",
-           "region": "x={x} y={y} {w}×{h}（{n} 画素）", "unmarked": "ほか {n} 箇所は小さいか多すぎるため枠なし"},
+           "region": "x={x} y={y} {w}×{h}（{n} 画素）", "unmarked": "ほか {n} 箇所は小さいか多すぎるため枠なし",
+           "kpi_reviewers": "別のレビュー者による観察", "rv_self": "自己レビュー（検証者と同じ）",
+           "rv_other": "別のレビュー者（申告）", "rv_unknown": "検証者が未記録のため比較不可",
+           "recheck": "自分で確かめる",
+           "recheck_lead": "このページの隣、出力ディレクトリで実行します。<skill> は verify-scan を導入した場所です。",
+           "recheck_gate": "ゲート：終了コード 0 なら違反なし、1 なら違反を 1 行ずつ表示します",
+           "recheck_record": "このページの生成元の記録：SHA-256 が {sha} であること（Linux では sha256sum）",
+           "recheck_file": "証拠 {id}：SHA-256 が {sha} であること。ほかのファイルの値は証拠一覧にあります",
+           "recheck_limit": "ハッシュはファイルが記録と違うことを検出しますが、署名ではありません。記録とファイルの両方を"
+                            "編集できる人は整合した証拠の束を作れます。また、画像を実際に誰かが見たことは記録では証明できません。"},
     "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
@@ -180,7 +193,17 @@ TEXT = {
            "mode_onion": "Onion skin", "modes": "How to compare", "swipe_pos": "Swipe position",
            "onion_op": "Opacity of the after picture", "diff_legend": "Changed pixels and the box around them",
            "regions": "Changed regions", "show_marks": "Mark changes", "region": "x={x} y={y} {w}×{h} ({n} px)",
-           "unmarked": "{n} more regions too small or too many to mark"},
+           "unmarked": "{n} more regions too small or too many to mark",
+           "kpi_reviewers": "Observations by another reviewer", "rv_self": "self-review (the assessor)",
+           "rv_other": "another reviewer (declared)", "rv_unknown": "no assessor recorded to compare with",
+           "recheck": "Check it yourself",
+           "recheck_lead": "Run these in the output directory, beside this page. <skill> is where verify-scan is installed.",
+           "recheck_gate": "The gate: exit 0 means no violations, 1 lists each one",
+           "recheck_record": "The record this page was rendered from: its SHA-256 must be {sha} (sha256sum on Linux)",
+           "recheck_file": "Evidence {id}: its SHA-256 must be {sha}; every other file's is in the evidence index",
+           "recheck_limit": "A hash shows that a file differs from the record; it is not a signature. Someone who can edit "
+                            "both the record and the files can make a consistent bundle, and the record cannot prove "
+                            "that anyone actually looked at a picture."},
 }
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -246,7 +269,7 @@ border-radius:var(--radius);box-shadow:var(--shadow)}
 color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
 .eyebrow{margin:0;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .hero h1{font:700 1.6rem/1.25 var(--sans);margin:2px 0 6px;letter-spacing:-.01em}.lead{margin:0;font-size:.95rem;max-width:56em;color:var(--muted)}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0 16px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:20px 0 16px}
 .kpi{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
 .kpi dt{font-size:.75rem;color:var(--muted);font-weight:500}
 .kpi dd{margin:4px 0 0;font:650 1.45rem/1.2 var(--sans);font-variant-numeric:tabular-nums}
@@ -271,6 +294,10 @@ padding:10px 16px 10px 14px;border-top:1px solid var(--line);border-left:3px sol
 .attention li .what{flex:1 1 320px;min-width:0}.attention li .note{display:block}
 .vio{font:600 .72rem var(--mono);color:var(--weak);letter-spacing:.04em}
 #attention{margin-top:16px}
+.recheck{margin-top:16px;padding:12px 16px}.recheck details{border:0;padding:0}.recheck summary{font-weight:650}
+.recheck ol{margin:10px 0 8px;padding-left:20px}.recheck li{margin:8px 0}.recheck li code{display:inline-block;margin-top:2px}
+.rv{display:inline-block;margin-left:6px;font-size:.72rem;line-height:1.6;padding:0 8px;border-radius:999px;color:var(--muted);
+background:var(--surface-2);border:1px solid var(--line-strong)}
 .lists{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.lists>section{padding:14px 16px}
 .lists h3{font:600 .9rem/1.4 var(--sans);margin:0 0 8px;display:flex;align-items:center;gap:8px}
 .lists ul{margin:0;padding-left:18px}.lists li{margin:3px 0}
@@ -728,7 +755,7 @@ def perf_table(details, t):
             f'<th>{esc(t["status"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, captions_lang="ja"):
+def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, captions_lang="ja", assessor=""):
     # The headline is the verdict the report counts (a more cautious declaration wins); the alert
     # below says when the evidence alone would give another.
     parts = [f'<section class="crit v-{esc(result["effective"])}" id="{esc(c["id"])}"><div class="crit-head">'
@@ -783,7 +810,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
                      f'<span class="note">{esc(note)}</span></div>')
         for state in STATES:
             cards = [observation_card(obs, st, nt, arts, broken, videos, t,
-                                      panes.get((obs.get("state", "after"), obs["artifact"])))
+                                      panes.get((obs.get("state", "after"), obs["artifact"])), assessor)
                      for obs, (st, nt) in pairs if obs.get("state", "after") == state]
             parts.append(f'<div class="cmp-col {state}"><span class="state {state}">{esc(t[state])}</span>'
                          + ("".join(cards) or f'<p class="cmp-none">{esc(t["no_capture"])}</p>') + "</div>")
@@ -810,9 +837,20 @@ def by_level(c, result):
     return sorted(groups.items(), key=lambda item: LEVELS.index(item[0]))
 
 
-def observation_card(obs, status, note, arts, broken, videos, t, pane=None):
+def reviewer_kind(obs, assessor):
+    """Who reviewed an observation, as far as the record can tell: "self" when it names no one or the
+    assessor, "other" when it declares someone else, "unknown" when no assessor was recorded to compare
+    with. Both names are declared text, so this is shown and counted, never part of a verdict."""
+    reviewer, assessor = (obs.get("reviewer") or "").strip(), (assessor or "").strip()
+    if not reviewer or reviewer == assessor:
+        return "self"
+    return "other" if assessor else "unknown"
+
+
+def observation_card(obs, status, note, arts, broken, videos, t, pane=None, assessor=""):
     """One cited picture (or, for output, text) above what was expected and seen in it; its level and
     state are the column's."""
+    reviewer = reviewer_kind(obs, assessor)
     art = arts.get(obs["artifact"])
     source = arts.get(art.get("derived_from", "")) if art else None
     source = source if source and source["kind"] == "video" and source["id"] not in broken else None
@@ -834,7 +872,8 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None):
             f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'
             f'<dt>{esc(t["status"])}</dt><dd><span class="{"ok" if obs["matches"] else "failed"}">{esc(verdict)}</span> '
             f'{chip(status)}</dd>'
-            + (f'<dt>{esc(t["reviewer"])}</dt><dd>{esc(obs["reviewer"])}</dd>' if obs.get("reviewer") else "")
+            + f'<dt>{esc(t["reviewer"])}</dt><dd>{esc(obs.get("reviewer") or "—")}'
+            f'<span class="rv rv-{reviewer}">{esc(t["rv_" + reviewer])}</span></dd>'
             + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
 
 
@@ -1300,6 +1339,8 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     intact = len(record["artifacts"]) - len(broken)
     counting = len(record["runs"]) - len(invalid)
     meta = record["meta"]
+    observations = [obs for c in record["criteria"] for obs in c.get("observations", [])]
+    others = sum(reviewer_kind(obs, meta.get("assessor")) == "other" for obs in observations)
     # Red means what it means everywhere else on the page, a failure or changed evidence; a gap is amber.
     kpis = [(t["kpi_verified"], f'{tally["Verified"]}<small> / {applicable}</small>' + meter(tally["Verified"], applicable),
              "cool" if tally["Verified"] < applicable else ""),
@@ -1307,6 +1348,8 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
              "hot" if broken else ""),
             (t["kpi_runs"], f'{counting}<small> / {len(record["runs"])}</small>' + meter(counting, len(record["runs"])),
              "cool" if invalid else ""),
+            # Declared names, not evidence: no tone, so it never reads as a pass or a failure.
+            (t["kpi_reviewers"], f'{others}<small> / {len(observations)}</small>', ""),
             (t["gate"], esc(t["gate_n"].format(n=len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
     parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
@@ -1341,6 +1384,26 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
                      + (f'<p class="note">{esc(t["gate_note"])}</p>' if gate else "")
                      + "<ol>" + "".join(items) + "</ol></section>")
     return tone, "".join(parts)
+
+
+def recheck(record, arts, broken, cited_arts, digest, t):
+    """How a reader re-checks the page without trusting whoever made it: the gate, the record's digest
+    and one evidence file's, with what a hash does not prove. Folded, so the conclusion stays first."""
+    # The example file is one a criterion cites, a picture when there is one: what a reader doubts first.
+    intact = [a for a in record["artifacts"] if a["id"] not in broken]
+    sample = next((a for a in intact if a["id"] in cited_arts and a["kind"] in IMAGE_KINDS),
+                  next((a for a in intact if a["id"] in cited_arts), intact[0] if intact else None))
+    steps = [(t["recheck_gate"], "python3 <skill>/scripts/contract_check.py ."),
+             (t["recheck_record"].format(sha=digest), f"shasum -a 256 {RECORD}")]
+    if sample:
+        from validation import artifact_path
+        steps.append((t["recheck_file"].format(id=sample["id"], sha=sample["sha256"]),
+                      "shasum -a 256 " + shlex.quote(artifact_path(sample["path"]).as_posix())))
+    return (f'<section class="card recheck" id="recheck"><details><summary>{esc(t["recheck"])}</summary>'
+            f'<p class="note">{esc(t["recheck_lead"])}</p><ol>'
+            + "".join(f'<li>{esc(what)}<br><code class="cmd">{esc(command)}</code>{copy_button(command, t)}</li>'
+                      for what, command in steps)
+            + f'</ol><p class="note">{esc(t["recheck_limit"])}</p></details></section>')
 
 
 def action_lists(record, t):
@@ -1399,6 +1462,7 @@ def render_locked(out, lang):
     overview = comparison(record, evaluation, arts, broken, t, texts, out)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
+                ("recheck", t["recheck"], None),
                 *((k, t[k], len(record.get(k, []))) for k in ("decisions", "limitations", "next_steps")),
                 ("criteria", t["criteria"], len(record["criteria"])), ("compare", t["compare"], overview.count('<div class="pair ')),
                 ("details", t["details"], len(record["criteria"])), ("evidence", t["index"], len(record["artifacts"])),
@@ -1430,13 +1494,14 @@ def render_locked(out, lang):
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main>',
-             top, action_lists(record, t), criteria_matrix(record, evaluation, tally, t), overview]
+             top, recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
+             criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:
         parts.append(f'<h2 id="details">{esc(t["details"])} <span class="count">{len(record["criteria"])}</span></h2>')
     tracks = video_tracks(record, arts, broken)
     parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts, tracks,
-                                   record["meta"].get("lang", "ja"))
+                                   record["meta"].get("lang", "ja"), meta.get("assessor", ""))
                  for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))

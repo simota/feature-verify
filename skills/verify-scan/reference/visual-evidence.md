@@ -163,9 +163,9 @@ record `narration not made: <reason>` in `limitations`.
 ```json
 {"criteria": [{"id": "AC-001", "observations": [
   {"artifact": "ART-012", "level": "visual", "state": "before", "expected": "No total line under the item list",
-   "observed": "Item list with one row and no total line", "matches": true, "reviewer": "agent"},
+   "observed": "Item list with one row and no total line", "matches": true, "reviewer": "<assessor>"},
   {"artifact": "ART-006", "level": "visual", "expected": "Cart total shows ¥1,200 under the item list",
-   "observed": "Cart total ¥1,200 under one item row; no error banner", "matches": true, "reviewer": "agent"}
+   "observed": "Cart total ¥1,200 under one item row; no error banner", "matches": true, "reviewer": "<subagent>"}
 ]}]}
 ```
 
@@ -177,3 +177,10 @@ The agent that wrote the tests or the feature should not be the only reviewer
 of its screenshots. With subagents, give a fresh reviewer the criterion, the
 `expected` text and the image paths only, and record its result with
 `reviewer` set to it.
+
+`reviewer` names who looked at the image: exactly the text passed to `--assessor`
+when you reviewed it yourself, the fresh reviewer's name when it did. The
+dashboard labels each observation a self-review (no reviewer, or the assessor)
+or another reviewer's (declared), and counts the latter beside the conclusion.
+Both names are declared text: the label never changes a level or a verdict, so
+never name a reviewer that did not open the image.
