@@ -961,6 +961,132 @@ class Narration(unittest.TestCase):
         self.assertNotIn("ffmpeg", [c[0] for c in calls])
         self.assertNotIn("narration", [a["kind"] for a in self.record()["artifacts"]])
 
+    def test_missing_or_unreadable_speech_preserves_the_synthesis_error(self):
+        self.observed_video()
+        original = (self.out / vrecord.RECORD).read_bytes()
+        overrun_chunk = b"RIFF" + struct.pack("<I", 12) + b"WAVEJUNK" + struct.pack("<I", 100)
+        for payload in (None, b"not a WAV", b"RIFF", overrun_chunk):
+            for bad_cue in (0, 1):
+                with self.subTest(payload=payload, bad_cue=bad_cue):
+                    calls = []
+                    normal = self.fake_tools(calls)
+
+                    def execute(command, **kwargs):
+                        if "-o" in command and len(calls) == bad_cue:
+                            calls.append(command)
+                            if payload is not None:
+                                Path(command[command.index("-o") + 1]).write_bytes(payload)
+                            return subprocess.CompletedProcess(command, 0, "", "")
+                        return normal(command, **kwargs)
+
+                    with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name), \
+                            mock.patch.object(narrate.subprocess, "run", side_effect=execute):
+                        code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko")
+                    self.assertEqual(code, 3, text)
+                    self.assertIn("speech synthesis wrote no readable WAV", text)
+                    self.assertNotIn("ffmpeg", [c[0] for c in calls])
+                    self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+
+    def test_truncated_speech_is_refused_before_mux_or_registration(self):
+        self.observed_video()
+        original = (self.out / vrecord.RECORD).read_bytes()
+        for remaining in (0, 3, 4):
+            for bad_cue in (0, 1):
+                with self.subTest(remaining=remaining, bad_cue=bad_cue):
+                    calls = []
+                    normal = self.fake_tools(calls, speech=b"\x01\x00" * 80)
+
+                    def execute(command, **kwargs):
+                        index = len(calls)
+                        result = normal(command, **kwargs)
+                        if "-o" in command and index == bad_cue:
+                            clip = Path(command[command.index("-o") + 1])
+                            clip.write_bytes(clip.read_bytes()[:44 + remaining])
+                        return result
+
+                    with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name), \
+                            mock.patch.object(narrate.subprocess, "run", side_effect=execute):
+                        code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko")
+                    self.assertEqual(code, 3, text)
+                    self.assertIn("speech synthesis wrote incomplete audio", text)
+                    self.assertNotIn("ffmpeg", [c[0] for c in calls])
+                    self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+
+    def test_invalid_speech_frame_layout_or_sample_rate_is_refused(self):
+        self.observed_video()
+        original = (self.out / vrecord.RECORD).read_bytes()
+        for problem in ("partial frame", "zero sample rate"):
+            with self.subTest(problem=problem):
+                calls = []
+                normal = self.fake_tools(calls, speech=b"\x01\x00" * 80)
+
+                def execute(command, **kwargs):
+                    result = normal(command, **kwargs)
+                    if "-o" in command:
+                        clip = Path(command[command.index("-o") + 1])
+                        data = bytearray(clip.read_bytes())
+                        if problem == "partial frame":
+                            data.pop()
+                            struct.pack_into("<I", data, 4, len(data) - 8)
+                            struct.pack_into("<I", data, 40, 159)
+                        else:
+                            struct.pack_into("<I", data, 24, 0)
+                        clip.write_bytes(data)
+                    return result
+
+                with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name), \
+                        mock.patch.object(narrate.subprocess, "run", side_effect=execute):
+                    code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko")
+                self.assertEqual(code, 3, text)
+                self.assertIn("speech synthesis wrote", text)
+                self.assertNotIn("ffmpeg", [c[0] for c in calls])
+                self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+
+    def test_unwritable_pcm_formats_are_refused_before_joining(self):
+        self.observed_video()
+        original = (self.out / vrecord.RECORD).read_bytes()
+        for channels, width, rate in ((1, 5, 8000), (1, 8, 8000), (65535, 2, 8), (1, 2, 0xffffffff)):
+            with self.subTest(channels=channels, width=width, rate=rate):
+                calls = []
+                frame_bytes = channels * width
+                fmt = struct.pack("<HHIIHH", 1, channels, rate, min(rate * frame_bytes, 0xffffffff),
+                                  min(frame_bytes, 65535), width * 8)
+                body = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt
+                body += b"data" + struct.pack("<I", frame_bytes) + b"\x01" * frame_bytes
+                payload = b"RIFF" + struct.pack("<I", len(body)) + body
+
+                def execute(command, **kwargs):
+                    calls.append(command)
+                    Path(command[command.index("-o") + 1]).write_bytes(payload)
+                    return subprocess.CompletedProcess(command, 0, "", "")
+
+                with mock.patch.object(narrate.shutil, "which", side_effect=lambda name: name), \
+                        mock.patch.object(narrate.subprocess, "run", side_effect=execute):
+                    code, text = fixtures.quiet(narrate.main, str(self.out), "ART-001", "--voice", "Kyoko")
+                self.assertEqual(code, 3, text)
+                self.assertIn("speech synthesis wrote no readable WAV", text)
+                self.assertNotIn("ffmpeg", [c[0] for c in calls])
+                self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
+
+    def test_joined_speech_keeps_samples_and_does_not_overlap_cues(self):
+        scratch = self.scratch / "speech"
+        scratch.mkdir()
+        samples = [b"\x01\x00" * 4, b"\x02\x00" * 2, b"\x03\x00" * 2]
+
+        def execute(command, timeout, what):
+            with wave.open(command[0], "wb") as clip:
+                clip.setparams((1, 2, 8, 0, "NONE", "not compressed"))
+                clip.writeframes(samples.pop(0))
+
+        with mock.patch.object(narrate, "run", side_effect=execute):
+            track, until = narrate.speak_all([(0.0, 0.25, "one"), (0.25, 1.0, "two"), (1.0, 2.0, "three")],
+                                             lambda text, wav: [str(wav)], scratch, 5)
+        with wave.open(str(track), "rb") as reader:
+            self.assertEqual(reader.getparams()[:4], (1, 2, 8, 10))
+            self.assertEqual(reader.readframes(10), b"\x01\x00" * 4 + b"\x02\x00" * 2
+                             + b"\x00\x00" * 2 + b"\x03\x00" * 2)
+        self.assertEqual(until, 1.25)
+
     def test_a_voice_of_the_language_is_found_however_its_line_is_spaced(self):
         listing = ("Albert              en_US    # Hello! My name is Albert.\n"
                    "Eddy (日本語（日本）) ja_JP    # こんにちは！\n")

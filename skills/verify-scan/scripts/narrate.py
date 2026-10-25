@@ -36,10 +36,11 @@ record before and after.
 Exit codes: 0 narrated, 1 refused (nothing cites the video's keyframes yet,
 the video changed, a container other than .webm/.mp4/.mov, or an invalid
 --timeout), 2 unreadable record, 3 no synthesizer, a synthesizer that wrote no
-audio, ffmpeg missing or failed (record "narration not made: <reason>" in
+audio or an unreadable/incomplete WAV, ffmpeg missing or failed (record "narration not made: <reason>" in
 limitations; the dashboard still shows the captions).
 """
 import argparse
+import contextlib
 import hashlib
 import math
 from pathlib import Path
@@ -215,29 +216,42 @@ def speak_all(timed, speak, scratch, timeout):
         run(speak(text_file, wav), timeout, "speech synthesis")
         clips.append(wav)
     track, params, position = scratch / "narration.wav", None, 0
-    with wave.open(str(track), "wb") as joined:
+    with contextlib.ExitStack() as stack:
         for (start, _, _), clip in zip(timed, clips):
             try:
-                reader = wave.open(str(clip), "rb")
-            except (OSError, EOFError, wave.Error) as exc:
-                raise RecordError(f"speech synthesis wrote no readable WAV: {exc}", code=3) from exc
-            with reader:
-                shape = (reader.getnchannels(), reader.getsampwidth(), reader.getframerate())
-                if params is None:
-                    params = shape
-                    joined.setnchannels(shape[0])
-                    joined.setsampwidth(shape[1])
-                    joined.setframerate(shape[2])
-                elif shape != params:
-                    raise RecordError("speech synthesis wrote cues in different audio formats", code=3)
-                begin = max(position, round(start * shape[2]))
-                joined.writeframes(b"\x00" * (begin - position) * shape[0] * shape[1])
-                frames = reader.getnframes()
-                if not frames:
-                    # A sandboxed `say` exits 0 with an empty WAV: a silent narration would pass as made.
-                    raise RecordError("speech synthesis wrote no audio", code=3)
-                joined.writeframes(reader.readframes(frames))
-                position = begin + frames
+                with wave.open(str(clip), "rb") as reader:
+                    shape = (reader.getnchannels(), reader.getsampwidth(), reader.getframerate())
+                    frames = reader.getnframes()
+                    # The header is only a claim: read one more frame so a partial final frame
+                    # in the data chunk is detected as well as a truncated payload.
+                    audio = reader.readframes(frames + 1)
+            except (OSError, EOFError, wave.Error, RuntimeError) as exc:
+                raise RecordError(f"speech synthesis wrote no readable WAV: {str(exc) or type(exc).__name__}",
+                                  code=3) from exc
+            if shape[2] <= 0:
+                raise RecordError("speech synthesis wrote no readable WAV: sample rate must be positive", code=3)
+            frame_bytes = shape[0] * shape[1]
+            # wave's reader accepts widths and inconsistent format fields its writer cannot
+            # encode. Validate before opening joined, whose close() must not mask this error.
+            if not 1 <= shape[1] <= 4 or frame_bytes > 0xffff or shape[2] * frame_bytes > 0xffffffff:
+                raise RecordError("speech synthesis wrote no readable WAV: unsupported PCM format", code=3)
+            if not frames:
+                # A sandboxed `say` exits 0 with an empty WAV: a silent narration would pass as made.
+                raise RecordError("speech synthesis wrote no audio", code=3)
+            if len(audio) != frames * frame_bytes:
+                raise RecordError("speech synthesis wrote incomplete audio", code=3)
+            if params is None:
+                # Opening the writer before the first valid clip makes its close() raise
+                # '# channels not specified', hiding the actual synthesis error.
+                params = shape
+                joined = stack.enter_context(wave.open(str(track), "wb"))
+                joined.setparams((*shape, 0, "NONE", "not compressed"))
+            elif shape != params:
+                raise RecordError("speech synthesis wrote cues in different audio formats", code=3)
+            begin = max(position, round(start * shape[2]))
+            joined.writeframes(b"\x00" * (begin - position) * shape[0] * shape[1])
+            joined.writeframes(audio)
+            position = begin + frames
     return track, position / params[2]
 
 
