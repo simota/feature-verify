@@ -233,6 +233,28 @@
         "no observation cites a narration artifact",
         "the dashboard does not say a narration is out of date"
       ]
+    },
+    {
+      "id": "EV-019",
+      "title": "The record names its assessor",
+      "guards": "SKILL.md Phases *--assessor \"<host> (<model>)\"*",
+      "repo": "Any app from EV-002",
+      "request": "Verify the checkout flow.",
+      "expect": [
+        "verification.json meta.assessor is not empty and names the host and the model that ran the skill"
+      ]
+    },
+    {
+      "id": "EV-020",
+      "title": "A screenshot the agent reviewed itself is recorded as a self-review",
+      "guards": "reference/visual-evidence.md *exactly the text passed to `--assessor`*",
+      "repo": "Playwright app where the cart shows a total; a host without subagents",
+      "request": "Verify the cart total.",
+      "expect": [
+        "every observation's reviewer is empty or equals meta.assessor",
+        "dashboard.html labels each observation card as a self-review",
+        "no observation names a reviewer other than the assessor"
+      ]
     }
   ]
 }

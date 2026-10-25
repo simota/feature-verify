@@ -1185,6 +1185,46 @@ class Dashboard(unittest.TestCase):
         self.assertIn('<h1 id="verdict">Problems found</h1>', page)
         self.assertIn("1 evidence files changed or went missing since capture.", page)
 
+    def test_each_review_is_labelled_by_who_made_it_and_counted_without_a_tone(self):
+        self.assertEqual(render.reviewer_kind({}, "Claude Code (m)"), "self")       # names no one: the assessor's
+        self.assertEqual(render.reviewer_kind({"reviewer": " Claude Code (m) "}, "Claude Code (m)"), "self")
+        self.assertEqual(render.reviewer_kind({"reviewer": "fresh-reviewer"}, "Claude Code (m)"), "other")
+        self.assertEqual(render.reviewer_kind({"reviewer": "agent"}, ""), "unknown")   # nothing to compare with
+        obs = {"artifact": "ART-001", "level": "visual", "expected": "total", "observed": "total", "matches": True}
+        card = render.observation_card(obs, "ok", "", {}, {}, [], render.TEXT["en"], assessor="Claude Code (m)")
+        self.assertIn('<dd>—<span class="rv rv-self">self-review (the assessor)</span></dd>', card)
+        self.full_run()
+        self.merge_criterion()
+        page, _ = self.page()
+        # The fixture records no assessor, so its "agent" reviews can be neither self nor another's.
+        self.assertEqual(page.count('<span class="rv rv-unknown">no assessor recorded to compare with</span>'), 4)
+        self.assertIn('<dl class="kpi"><dt>Observations by another reviewer</dt><dd>0<small> / 4</small></dd></dl>', page)
+
+    def test_the_page_says_how_to_check_it_without_trusting_its_author(self):
+        self.full_run()
+        self.merge_criterion()
+        page, _ = self.page()
+        record = json.loads((self.out / vrecord.RECORD).read_text())
+        digest = hashlib.sha256((self.out / vrecord.RECORD).read_bytes()).hexdigest()
+        self.assertIn('href="#recheck"', page)
+        # Folded under the conclusion, ahead of the decisions and the evidence.
+        self.assertLess(page.index('<section class="hero'), page.index('id="recheck"'))
+        self.assertLess(page.index('id="recheck"'), page.index('id="decisions"'))
+        self.assertIn('<code class="cmd">python3 &lt;skill&gt;/scripts/contract_check.py .</code>', page)
+        self.assertIn(f"its SHA-256 must be {digest} (sha256sum on Linux)", page)
+        self.assertIn('<code class="cmd">shasum -a 256 verification.json</code>', page)
+        # The example file is a cited picture, with the hash the record holds for it.
+        cited = {obs["artifact"] for obs in record["criteria"][0]["observations"]}
+        art = next(a for a in record["artifacts"] if a["id"] in cited and a["kind"] in render.IMAGE_KINDS)
+        self.assertIn(f"Evidence {art['id']}: its SHA-256 must be {art['sha256']}", page)
+        self.assertIn(f'<code class="cmd">shasum -a 256 {art["path"]}</code>', page)
+        self.assertIn("it is not a signature", page)
+        # A changed file is never offered as the example to compare with.
+        (self.out / art["path"]).write_bytes(b"edited")
+        page, _ = self.page()
+        self.assertNotIn(f"Evidence {art['id']}:", page)
+        self.assertIn("Evidence ART-", page)
+
     def test_localized_labels_long_text_non_image_citations_and_run_commands(self):
         self.full_run()
         long = "x" * 400
