@@ -1229,10 +1229,11 @@ def perf_statistics(head, base):
             return values
 
 
-def perf_metric(name, rule, head, base):
+def perf_metric(name, rule, head, base, comparison_problem=None):
     """(status, note, detail) for one budgeted metric: the head median against the base median within
     max_regression, and the worst head sample against an absolute limit. A base too noisy to tell
-    the budget apart is weak, never ok."""
+    the budget apart is weak, never ok. COMPARISON_PROBLEM prevents relative comparison (missing
+    base, different machines or too few samples), never a known absolute limit failure."""
     higher = rule.get("direction") == "higher"
     detail = {"metric": name, "direction": "higher" if higher else "lower", "head": head, "base": base,
               "max_regression": rule["max_regression"], "limit": rule.get("limit")}
@@ -1243,6 +1244,8 @@ def perf_metric(name, rule, head, base):
                   and (worst < rule["limit"] if higher else worst > rule["limit"]))
     limit_note = (f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}"
                   if past_limit else "")
+    if comparison_problem:
+        return ("failed", limit_note, detail) if past_limit else (*comparison_problem, detail)
     if None in head or None in base:
         if past_limit:
             return "failed", limit_note, detail
@@ -1296,29 +1299,37 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         return "missing", "no budget declared; merge one in PLAN, before the first perf run"
     head = [r for r in clean_head_runs(runs, PERF_LEVEL, meta) if same_probe(run, r)]
     unusable = [invalid[r["id"]] for r in head if r["id"] in invalid]
-    if unusable:
+    # An unusable repetition prevents a pass, but cannot erase a failure the
+    # intact runs already prove. Its samples and host do not enter the comparison.
+    head = [r for r in head if r["id"] not in invalid]
+    if not head:
         return "weak", "; ".join(unusable)
     base = [r for r in runs.values() if r.get("label") == "base" and r.get("level") == PERF_LEVEL
             and r.get("commit") == meta.get("base") and same_probe(run, r) and r["id"] not in invalid]
-    if not base:
-        return "missing", f"no usable base perf run of {run['id']}'s command at the pinned base to compare with"
     hosts = {json.dumps(r.get("host"), sort_keys=True) for r in head + base}
-    if len(hosts) > 1:
-        return "weak", "head and base were timed on different machines; time both on one"
     head_samples = [s for r in head for s in r["samples"]]
     base_samples = [s for r in base for s in r["samples"]]
     few = [(label, len(samples)) for label, samples in (("head", head_samples), ("base", base_samples))
            if len(samples) < MIN_PERF_SAMPLES]
-    if few:
-        return "weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side"
+    comparison_problem = None
+    if not base:
+        comparison_problem = ("missing", f"no usable base perf run of {run['id']}'s command at the pinned base to compare with")
+    elif len(hosts) > 1:
+        comparison_problem = ("weak", "head and base were timed on different machines; time both on one")
+    elif few:
+        comparison_problem = ("weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side")
     results = []
     for name, rule in budget.items():
         status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
-                                           metric_values(base_samples, name, rule))
+                                           metric_values(base_samples, name, rule), comparison_problem)
         detail.update(status=status, note=note, head_runs=[r["id"] for r in head], base_runs=[r["id"] for r in base])
         details.append(detail)
         results.append((status, note))
     for wanted in ("failed", "weak"):
+        if wanted == "weak" and unusable:
+            return "weak", "; ".join(unusable)
+        if wanted == "weak" and comparison_problem:
+            return comparison_problem
         found = [note for status, note in results if status == wanted]
         if found:
             return wanted, "; ".join(found)
@@ -1467,10 +1478,10 @@ def evaluate_all(out, record):
                 items = [st for o, st in zip(c.get("observations", []), observations) if o["level"] == level]
             states = ([o.get("state", "after") for o in c.get("observations", []) if o["level"] == level]
                       if level in OBSERVED_LEVELS else [])
-            if not items or (states and "after" not in states):
-                levels[level] = ("missing", "no evidence cited")
-            elif any(s == "failed" for s, _ in items):
+            if any(s == "failed" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] == "failed")
+            elif not items or (states and "after" not in states):
+                levels[level] = ("missing", "no evidence cited")
             elif any(s != "ok" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] != "ok")
             elif states and "before" not in states:

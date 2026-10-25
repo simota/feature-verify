@@ -230,6 +230,76 @@ class ImageDiff(unittest.TestCase):
                 invalid = self.write(f"invalid-{color}.png", png([pixels], color=color, alphas=key))
                 self.assertEqual(imagediff.compare(plain, invalid)["status"], "unsupported")
 
+    def encoded(self, name, width, height, compressed):
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        return self.write(name, imagediff.SIGNATURE
+                          + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                          + chunk(b"IDAT", compressed) + chunk(b"IEND", b""))
+
+    def test_truncated_png_dimensions_are_checked_before_allocating_rows(self):
+        before = self.write("ordinary.png", png([bytes((0, 0, 0, 0))]))
+        imagediff.decode(before)
+        unfilter = imagediff._unfilter
+
+        def bounded_unfilter(raw, width, height, bpp):
+            self.assertLessEqual(width * bpp, len(raw), "a truncated image must not allocate its claimed row")
+            return unfilter(raw, width, height, bpp)
+
+        # The upper dimensions are legal PNG values; no real huge buffer is allocated in this test.
+        for index, (width, height) in enumerate(((100_000_000, 1), (2**31 - 1, 2**31 - 1), (0, 1), (1, 0))):
+            with self.subTest(width=width, height=height):
+                after = self.encoded(f"short-{index}.png", width, height, zlib.compress(b""))
+                with mock.patch.object(imagediff, "_unfilter", side_effect=bounded_unfilter):
+                    self.assertEqual(imagediff.compare(before, after)["status"], "unsupported")
+
+    def test_png_decompression_stops_at_the_declared_image_size(self):
+        before = self.write("one-pixel.png", png([bytes((0, 0, 0, 0))]))
+        imagediff.decode(before)
+        after = self.encoded("overfull.png", 1, 1, zlib.compress(bytes(1024 * 1024)))
+        decompressobj, sizes = zlib.decompressobj, []
+
+        class BoundedInflater:
+            def __init__(self):
+                self.reader = decompressobj()
+
+            def decompress(self, data, max_length=0):
+                self.assert_bound(max_length)
+                result = self.reader.decompress(data, max_length)
+                sizes.append(len(result))
+                return result
+
+            def assert_bound(self, maximum):
+                if not 0 < maximum <= 6:  # filter byte + RGBA pixel + one overflow-detection byte
+                    raise AssertionError(f"unbounded PNG expansion: {maximum}")
+
+            def __getattr__(self, name):
+                return getattr(self.reader, name)
+
+        with mock.patch.object(imagediff.zlib, "decompressobj", BoundedInflater):
+            self.assertEqual(imagediff.compare(before, after)["status"], "unsupported")
+        self.assertTrue(sizes)
+        self.assertLessEqual(sum(sizes), 6)
+
+    def test_png_image_data_must_complete_with_the_right_length(self):
+        raw = bytes((0, 10, 20, 30, 255))
+        before = self.write("complete.png", png([raw[1:]]))
+        compressed = zlib.compress(raw)
+        invalid = (compressed[:-1], zlib.compress(raw[:-1]), zlib.compress(raw + b"x"))
+        for i, data in enumerate(invalid):
+            with self.subTest(index=i):
+                after = self.encoded(f"invalid-stream-{i}.png", 1, 1, data)
+                self.assertEqual(imagediff.compare(before, after)["status"], "unsupported")
+
+    def test_unused_bytes_after_the_png_zlib_stream_are_ignored(self):
+        # PNG 3e 11.2.3 permits unused trailing bytes in the final IDAT chunk.
+        raw = bytes((0, 10, 20, 30, 255))
+        before = self.write("unpadded.png", png([raw[1:]]))
+        for i, padding in enumerate((b"\0\0", b"trailing", zlib.compress(raw))):
+            with self.subTest(padding=padding):
+                after = self.encoded(f"padded-{i}.png", 1, 1, zlib.compress(raw) + padding)
+                self.assertEqual(imagediff.compare(before, after)["status"], "identical")
+
     def test_changes_far_apart_are_separate_regions_and_specks_are_left_unmarked(self):
         width, height = 120, 60
         blank = [bytes(width * 4) for _ in range(height)]
@@ -299,6 +369,56 @@ class OutputPreviews(unittest.TestCase):
         pane = render.output_panes(items, texts, render.TEXT["en"])[("before", "ART-001")]
         self.assertNotIn("TAIL", pane)
         self.assertIn("rest is not previewed or compared", pane)
+
+    def test_json_preview_does_not_drop_duplicate_keys_or_change_numbers(self):
+        inputs = [b'{"status":"error","status":"ok"}', b'{"loss":1e400}',
+                  b'{"value":0.123456789012345678901}', b'{"value":1e-400}',
+                  b'{"value":NaN}', b'{"value":Infinity}']
+        for payload in inputs:
+            with self.subTest(payload=payload):
+                record, _ = self.record(payload)
+                text = render.read_texts(self.tmp, record, {})["ART-001"]
+                self.assertEqual(text["lines"], [payload.decode()])
+                self.assertFalse(text["truncated"])
+
+    def test_distinct_json_numbers_remain_distinct_in_the_before_after_diff(self):
+        before = b'{"value":0.123456789012345678901}'
+        after = b'{"value":0.12345678901234568}'
+        record, items = self.record(before, after)
+        texts = render.read_texts(self.tmp, record, {})
+        self.assertNotEqual(texts["ART-001"]["lines"], texts["ART-002"]["lines"])
+        for lang in ("en", "ja"):
+            panes = render.output_panes(items, texts, render.TEXT[lang])
+            self.assertIn('class="del"', panes[("before", "ART-001")])
+            self.assertIn("0.123456789012345678901", panes[("before", "ART-001")])
+            self.assertIn('class="add"', panes[("after", "ART-002")])
+            self.assertIn("0.12345678901234568", panes[("after", "ART-002")])
+
+    def test_json_integer_negative_zero_keeps_its_sign(self):
+        for negative in (b"-0", b'{"value":-0}', b'{"values":[1,-0]}'):
+            with self.subTest(payload=negative):
+                record, items = self.record(negative, negative.replace(b"-0", b"0"))
+                texts = render.read_texts(self.tmp, record, {})
+                self.assertEqual(texts["ART-001"]["lines"], [negative.decode()])
+                self.assertNotEqual(texts["ART-001"]["lines"], texts["ART-002"]["lines"])
+                panes = render.output_panes(items, texts, render.TEXT["en"])
+                self.assertIn('class="del"', panes[("before", "ART-001")])
+                self.assertIn('class="add"', panes[("after", "ART-002")])
+        # Ordinary string content is unrelated, and a float's negative zero already survives JSON encoding.
+        record, _ = self.record(b'{"text":"-0","number":-0.0}')
+        self.assertEqual(render.read_texts(self.tmp, record, {})["ART-001"]["lines"],
+                         ['{', '  "number": -0.0,', '  "text": "-0"', '}'])
+
+    def test_ordinary_json_is_still_indented_with_sorted_keys(self):
+        record, _ = self.record(b'{"z":[true,null,0.1,1e2],"a":"text"}')
+        lines = render.read_texts(self.tmp, record, {})["ART-001"]["lines"]
+        self.assertEqual(lines, ['{', '  "a": "text",', '  "z": [', '    true,', '    null,',
+                                 '    0.1,', '    100.0', '  ]', '}'])
+
+    def test_json_indentation_does_not_expand_the_preview_past_its_byte_budget(self):
+        payload = b"[" * 500 + b"0" + b"]" * 500
+        record, _ = self.record(payload)
+        self.assertEqual(render.read_texts(self.tmp, record, {})["ART-001"]["lines"], [payload.decode()])
 
     def test_byte_truncation_is_reported_only_when_the_file_has_a_remainder(self):
         for size in (256 * 1024 - 1, 256 * 1024, 256 * 1024 + 1):

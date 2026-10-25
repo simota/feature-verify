@@ -44,6 +44,9 @@ The level works like `visual`: merge `expected["output"]` and
 `expected["before:output"]` in PLAN, then cite one reviewed observation per
 state (`"state": "before"` for the base one). The dashboard shows the two texts
 side by side, JSON indented with sorted keys, the lines that differ marked.
+JSON is indented only when every key and numeric value can be preserved within
+the preview's byte budget. Duplicate keys, out-of-range or precision-losing
+numbers, and indentation that would exceed the budget are shown as written.
 Volatile values (timestamps, generated IDs) differ every run: say in
 `observed` whether a difference is the feature or noise.
 
@@ -95,6 +98,17 @@ Cite a head run: `{"run": "RUN-007", "level": "perf"}` (no `test`, no `proof`).
 | `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric (or a derived one that does not divide to a finite number); an unusable head run of that probe; a base median of zero or less, which no relative change can be measured against; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
 | `failed` | A known head sample is past `limit`, whatever the base measured and even if another sample has no metric; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
 | `ok` | Otherwise; the note reads `wall_s 1.20 → 1.25 (+4.2%, budget +10%)` |
+
+An unusable head run never contributes samples or machine information to the
+comparison. A limit or relative regression already proved by the usable runs
+stays `failed` when another head run is unusable, so its cited check cannot be
+removed. Without such a failure, that unusable run keeps the level `weak`,
+even if the usable samples are within budget.
+
+An absolute limit failure needs no base comparison: one usable head sample
+past the limit fails even if base is missing, either side has fewer than five
+samples, or the runs came from different machines. Those gaps still prevent
+relative comparison and never permit `ok`.
 
 Large finite samples keep these same rules: if an intermediate calculation
 overflows, it is repeated with exact arithmetic. A relative change or spread

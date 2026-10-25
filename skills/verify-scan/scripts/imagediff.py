@@ -12,6 +12,7 @@ is. The diff is derived from hashed evidence and never recorded as evidence
 itself: it is recomputed from the files each time.
 """
 import struct
+import sys
 import zlib
 from pathlib import Path
 
@@ -145,10 +146,20 @@ def decode(path):
         width, height, depth, color, _, _, interlace = header
         if depth != 8 or color not in CHANNELS or interlace:
             raise Unsupported(f"PNG with bit depth {depth}, colour type {color}, interlace {interlace}")
+        if not width or not height:
+            raise Unsupported("empty PNG dimensions")
+        expected = height * (1 + width * CHANNELS[color])
         try:
-            raw = zlib.decompress(b"".join(idat))
+            inflater = zlib.decompressobj()
+            # One overflow-detection byte bounds expansion by what these scanlines can hold. Very
+            # large dimensions need no allocation unless the stream really contains that much data.
+            raw = inflater.decompress(b"".join(idat), min(expected + 1, sys.maxsize))
         except zlib.error as exc:
             raise Unsupported(f"corrupt image data: {exc}") from None
+        if len(raw) != expected or not inflater.eof or inflater.unconsumed_tail:
+            raise Unsupported("PNG image data does not match its dimensions or is truncated")
+        # PNG permits unused bytes after the final zlib stream; they are not pixel data.
+        # Check the entire raw size before _unfilter allocates even its first full-width row.
         rows = _unfilter(raw, width, height, CHANNELS[color])
         _cache[key] = (width, height, _to_rgba(rows, color, palette, alphas))
     return _cache[key]

@@ -2113,6 +2113,214 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("it changes suite.py, which the command runs", text)
 
+    def test_old_base_tests_cannot_falsify_a_weakened_head_test(self):
+        # Only the assertion changes: the product still returns 100 at both commits.
+        (self.repo / "product.txt").write_text("100\n")
+        test = self.repo / "test_total.py"
+        script = ("from pathlib import Path\nimport sys\n"
+                  "try:\n    assert int(Path('product.txt').read_text()) == EXPECTED\n"
+                  "    failure = ''\nexcept AssertionError:\n"
+                  "    failure = '<failure message=\"wrong total\"/>'\n"
+                  "Path('out').mkdir(exist_ok=True)\n"
+                  "Path('out/junit.xml').write_text('<testsuite><testcase file=\"test_total.py\" "
+                  "classname=\"cart\" name=\"test_total\">' + failure + '</testcase></testsuite>')\n"
+                  "sys.exit(bool(failure))\n")
+        test.write_text(script.replace("EXPECTED", "1000"))
+        fixtures.git(self.repo, "add", "product.txt", "test_total.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "old assertion")
+        test.write_text(script.replace("EXPECTED", "100"))
+        fixtures.git(self.repo, "commit", "-q", "-am", "weaken only the assertion")
+        out, tree = self.tmp / "old-tests", self.tmp / "old-tests-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "total is 1000",
+                                        "--repo", str(self.repo), "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+
+        def capture(label, level="unit"):
+            return fixtures.quiet(run_capture.main, str(out), "--level", level, "--label", label,
+                                  "--cwd", str(tree if label == "base" else self.repo),
+                                  "--junit", "out/junit.xml", "--", sys.executable, "test_total.py")
+
+        self.assertEqual(capture("head")[0], 0)
+        for level in ("unit", "e2e"):
+            with self.subTest(level=level):
+                code, text = capture("base", level)
+                self.assertEqual(code, 1, text)
+                self.assertIn("test_total.py differs from its version at the pinned head", text)
+        self.assertFalse((tree / "out/junit.xml").exists(), "the old test must not run")
+        self.assertEqual(len(vrecord.load(out)["runs"]), 1)
+        fragment = self.scratch / "old-tests.json"
+        fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "statement": "total is 1000",
+                                                      "levels": ["unit"], "checks": [{"run": "RUN-001",
+                                                      "level": "unit", "test": "cart::test_total", "proof": True}]}]}))
+        self.assertEqual(fixtures.quiet(record.main, "merge", str(out), str(fragment))[0], 0)
+        self.assertEqual(vrecord.evaluate(out, vrecord.load(out))[0]["AC-001"]["levels"]["unit"][0], "weak")
+        # With head's actual test, the unchanged product passes at base as well: no counterexample.
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "test_total.py")
+        code, text = capture("base")
+        self.assertEqual(code, 3, text)
+        self.assertIn("NO COUNTEREXAMPLE (every case passed)", text)
+        self.assertFalse(vrecord.evaluate(out, vrecord.load(out))[0]["AC-001"]["falsified"][0])
+
+    def test_junit_identifies_old_base_tests_with_unusual_filenames(self):
+        package = self.repo / "pkg"
+        package.mkdir()
+        test = package / "verify_total.py"
+        script = ("from pathlib import Path\nimport sys\n"
+                  "try:\n    assert 100 == EXPECTED\n    failure = ''\n"
+                  "except AssertionError:\n    failure = '<failure message=\"wrong total\"/>'\n"
+                  "file = (' file=\"' + sys.argv[1] + '\"') if sys.argv[1] else ''\n"
+                  "Path('out').mkdir(exist_ok=True)\n"
+                  "Path('out/junit.xml').write_text('<testsuite><testcase' + file + ' classname=\"' "
+                  "+ sys.argv[2] + '\" name=\"test_total\">' + failure + '</testcase></testsuite>')\n"
+                  "sys.exit(bool(failure))\n")
+        test.write_text(script.replace("EXPECTED", "1000"))
+        fixtures.git(self.repo, "add", "pkg")
+        fixtures.git(self.repo, "commit", "-q", "-m", "unusual test name")
+        test.write_text(script.replace("EXPECTED", "100"))
+        fixtures.git(self.repo, "commit", "-q", "-am", "weaken unusual test")
+        out, tree = self.tmp / "reported-tests", self.tmp / "reported-tests-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        for file, classname in (("verify_total.py", "cart"), ("pkg/verify_total.py", "cart"),
+                                (str(tree / "pkg/verify_total.py"), "cart"), ("../pkg/verify_total.py", "cart"),
+                                ("", "pkg.verify_total.TestTotal"), ("", "pkg/verify_total.py"),
+                                ("", "cart")):
+            with self.subTest(file=file, classname=classname):
+                # The first six identify the source through JUnit alone; putting the source or
+                # its reported path in argv would let command matching mask a broken JUnit check.
+                command = [sys.executable, "verify_total.py", file, classname]
+                if file or classname != "cart":
+                    command = [sys.executable, "-c", "import os, runpy, sys; "
+                               "sys.argv = [os.environ[k] for k in ('VS002_SOURCE', 'VS002_FILE', 'VS002_CLASS')]; "
+                               "runpy.run_path(sys.argv[0], run_name='__main__')"]
+                with mock.patch.dict(os.environ, {"VS002_SOURCE": "verify_total.py", "VS002_FILE": file,
+                                                  "VS002_CLASS": classname}):
+                    code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                                "--cwd", str(tree / "pkg"), "--junit", "out/junit.xml", "--", *command)
+                self.assertEqual(code, 3, text)
+                run = self.saved_run(out)
+                self.assertIn("pkg/verify_total.py differs from its version at the pinned head", run["checkout_problem"])
+                self.assertEqual(run["junit"]["failures"], 1)  # Keep the actual failure, but never count it as proof.
+
+    def test_a_regular_base_test_cannot_stand_for_a_head_symlink(self):
+        test = self.repo / "test_total.py"
+        test.write_text("suite.py")
+        fixtures.git(self.repo, "add", "test_total.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "regular base test")
+        test.unlink()
+        test.symlink_to("suite.py")
+        fixtures.git(self.repo, "add", "test_total.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "head test is a link")
+        out, tree = self.tmp / "linked-test", self.tmp / "linked-test-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                    "--cwd", str(tree), "--junit", "out/junit.xml", "--",
+                                    sys.executable, "-c", FAILING_SUITE)
+        self.assertEqual(code, 1, text)
+        self.assertIn("test_total.py is not a regular file at the pinned head", text)
+
+    def test_base_test_changes_include_helpers_additions_removals_and_renames(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        for name, value in (("helper.json", "old"), ("test_removed.py", "removed"),
+                            ("test_old.py", "renamed"), (":odd[case].py", "old")):
+            (tests / name).write_text(value + "\n")
+        other = self.repo / "other/tests/helper.json"
+        other.parent.mkdir(parents=True)
+        other.write_text("old\n")
+        (self.repo / "package.json").write_text('{"old": true}\n')
+        fixtures.git(self.repo, "add", "tests", "other", "package.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "base test support")
+        (tests / "helper.json").write_text("new\n")
+        (tests / ":odd[case].py").write_text("new\n")
+        (tests / "test_added.py").write_text("added\n")
+        fixtures.git(self.repo, "rm", "-q", "tests/test_removed.py")
+        fixtures.git(self.repo, "mv", "tests/test_old.py", "tests/test_new.py")
+        other.write_text("new\n")
+        (self.repo / "package.json").write_text('{"new": true}\n')
+        fixtures.git(self.repo, "add", "tests", "other", "package.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "new tests and support")
+        out, tree = self.tmp / "test-changes", self.tmp / "test-changes-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+
+        def capture(script=FAILING_SUITE):
+            # Run from a subdirectory; changed tests outside it must still be checked.
+            return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                  "--cwd", str(tree / "tests"), "--junit", "out/junit.xml", "--",
+                                  sys.executable, "-c", script)
+
+        code, text = capture()
+        self.assertEqual(code, 1, text)
+        self.assertIn("differs from its version at the pinned head", text)
+        head = self.saved_head(out)
+        for name in (":odd[case].py", "helper.json", "test_added.py", "test_new.py"):
+            fixtures.git(tree, "checkout", head, "--", ":(literal)tests/" + name)
+        fixtures.git(tree, "checkout", head, "--", "other/tests/helper.json")
+        # Old names and removed tests must be gone; a head addition alone does not remove them.
+        for name in ("test_removed.py", "test_old.py"):
+            code, text = capture()
+            self.assertEqual(code, 1, text)
+            self.assertIn("deleted at the pinned head", text)
+            (tree / "tests" / name).unlink()
+        code, text = capture()
+        self.assertEqual(code, 0, text)
+        self.assertEqual((tree / "package.json").read_text(), '{"old": true}\n')
+        # Reintroducing a removed test while the command runs invalidates the recorded run.
+        code, text = capture("from pathlib import Path; Path('test_removed.py').write_text('old'); " + FAILING_SUITE)
+        self.assertEqual(code, 3, text)
+        self.assertIn("checkout", self.saved_run(out)["checkout_problem"])
+
+    def test_removing_head_deleted_tests_never_excuses_product_or_setup_deletions(self):
+        for name in ("test_removed.py", "obsolete.py", "package.json"):
+            (self.repo / name).write_text("old\n")
+        fixtures.git(self.repo, "add", "test_removed.py", "obsolete.py", "package.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "base files")
+        fixtures.git(self.repo, "rm", "-q", "test_removed.py", "obsolete.py", "package.json")
+        fixtures.git(self.repo, "commit", "-q", "-m", "deleted files")
+        out, tree = self.tmp / "test-deletions", self.tmp / "test-deletions-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        (tree / "test_removed.py").unlink()
+
+        def capture():
+            return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base",
+                                  "--cwd", str(tree), "--junit", "out/junit.xml", "--",
+                                  sys.executable, "-c", FAILING_SUITE)
+
+        self.assertEqual(capture()[0], 0)
+        for name, reason in (("obsolete.py", "is not test code"), ("package.json", "sets up how tests run")):
+            with self.subTest(path=name):
+                (tree / name).unlink()
+                code, text = capture()
+                self.assertEqual(code, 1, text)
+                self.assertIn(name + " " + reason, text)
+                fixtures.git(tree, "checkout", "HEAD", "--", name)
+
+    def test_base_probes_do_not_require_head_tests(self):
+        test = self.repo / "test_total.py"
+        test.write_text("old test\n")
+        fixtures.git(self.repo, "add", "test_total.py")
+        fixtures.git(self.repo, "commit", "-q", "-m", "base test")
+        test.write_text("new test\n")
+        fixtures.git(self.repo, "commit", "-q", "-am", "changed test")
+        out, tree = self.tmp / "probe-tests", self.tmp / "probe-tests-base"
+        self.assertEqual(fixtures.quiet(record.main, "init", str(out), "--feature", "f", "--repo", str(self.repo),
+                                        "--head", "HEAD", "--base", "HEAD~1")[0], 0)
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~1")
+        for level in ("output", "perf"):
+            with self.subTest(level=level):
+                options = ("--repeat", "1", "--warmup", "0") if level == "perf" else ()
+                code, text = fixtures.quiet(run_capture.main, str(out), "--level", level, "--label", "base",
+                                            "--cwd", str(tree), *options, "--", sys.executable, "-c", "print('probe')")
+                self.assertEqual(code, 0, text)
+                self.assertEqual((tree / "test_total.py").read_text(), "old test\n")
+
     def test_a_base_run_is_the_old_code_with_tests_copied_from_head(self):
         (self.repo / "tests").mkdir()
         (self.repo / "tests/test_cart.py").write_text("# the new test\n")
@@ -2127,6 +2335,8 @@ class CaptureAndMerge(unittest.TestCase):
                        "--head", "HEAD", "--base", "HEAD~2")
         tree = self.tmp / "base"
         fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "HEAD~2")
+        # Every added test, including one ignored by base, is part of head's required test copy.
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "out/tests/test_hidden.py")
 
         def capture():
             return fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
@@ -2174,6 +2384,7 @@ class CaptureAndMerge(unittest.TestCase):
                       or "")
         (tree / "out/tests/test_hidden.py").unlink()
         overlay.unlink()
+        fixtures.git(tree, "checkout", self.saved_head(out), "--", "out/tests/test_hidden.py")
         # A command that rewrites a copied test while it runs leaves a run that cannot count.
         code, text = fixtures.quiet(run_capture.main, str(out), "--level", "unit", "--label", "base", "--cwd", str(tree),
                                     "--junit", "out/junit.xml", "--", sys.executable, "-c",

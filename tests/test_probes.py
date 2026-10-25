@@ -265,6 +265,94 @@ class Probes(unittest.TestCase):
         self.assertEqual(run["exit_code"], 1)
         self.assertEqual(run["samples"], [])                # the warm-up failed, nothing was timed
 
+    def test_an_unusable_head_run_cannot_erase_a_known_limit_failure(self):
+        self.perf_criterion({"rows": {"max_regression": 0.1, "limit": 50}})
+        self.assertEqual(self.timed("base")[0], 0)
+        self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        self.assertEqual(self.evaluate()["computed"], "Failed")
+        # This later run has no usable samples or comparable host. Neither can
+        # erase what the earlier, intact head samples already prove.
+        with mock.patch.object(fixtures.run_capture, "host", return_value={"node": "elsewhere"}):
+            code, text = self.timed("head", env={"PROBE_EXIT": "1"})
+        self.assertEqual(code, 3, text)
+        result = self.evaluate()
+        self.assertEqual(result["computed"], "Failed")
+        self.assertIn("past the limit 50", result["levels"]["perf"][1])
+        self.assertEqual(result["perf"][0][0]["head_runs"], ["RUN-002"])
+        code, text = self.merge({"criteria": [{"id": "AC-001", "checks": []}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("RUN-002 shows a failure and stays cited", text)
+        self.assertEqual(self.cite("RUN-002")[0], 0)
+        code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 declares Verified but its evidence shows a failure", text)
+
+    def test_unusable_samples_cannot_dilute_a_known_relative_regression(self):
+        self.probe.write_text(textwrap.dedent("""\
+            import json, os, sys
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            status = Path("status.txt").read_text().strip()
+            attempt = 0
+            if os.environ.get("FAIL_LAST"):
+                counter = Path("out/attempt")
+                attempt = int(counter.read_text()) + 1 if counter.exists() else 1
+                counter.write_text(str(attempt))
+            rows = 0 if attempt else (100 if status == "pass" else 50)
+            Path("out/metrics.json").write_text(json.dumps({"rows": rows}))
+            sys.exit(int(attempt == 6))
+        """))
+        self.perf_criterion({"rows": {"max_regression": 0.1}})
+        self.assertEqual(self.timed("base")[0], 0)
+        self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        self.assertEqual(self.evaluate()["computed"], "Failed")
+        # Including this invalid batch's six zeros would turn the pooled head
+        # median from 100 into 0. None of its samples may count.
+        code, text = self.timed("head", 6, {"FAIL_LAST": "1"}, "--warmup", "0")
+        self.assertEqual(code, 3, text)
+        self.assertIn("repetition 6 exited 1", text)
+        result = self.evaluate()
+        self.assertEqual(result["computed"], "Failed")
+        self.assertIn("worse than the budget", result["levels"]["perf"][1])
+        detail = result["perf"][0][0]
+        self.assertEqual((detail["head"], detail["base"], detail["head_runs"]),
+                         ([100] * 5, [50] * 5, ["RUN-002"]))
+        code, text = self.merge({"criteria": [{"id": "AC-001", "checks": []}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("shows a failure and stays cited", text)
+
+    def test_an_unusable_head_run_still_prevents_a_passing_perf_verdict(self):
+        self.perf_criterion({"rows": {"max_regression": 0.1, "limit": 150}})
+        self.assertEqual(self.timed("base")[0], 0)
+        self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.cite("RUN-002")[0], 0)
+        self.assertEqual(self.evaluate()["computed"], "Verified")
+        self.assertEqual(self.timed("head", env={"PROBE_EXIT": "1"})[0], 3)
+        result = self.evaluate()
+        self.assertEqual(result["levels"]["perf"][0], "weak")
+        self.assertIn("RUN-003 exited 1 in a warm-up", result["levels"]["perf"][1])
+
+    def test_a_known_limit_failure_does_not_need_comparable_base_samples(self):
+        self.perf_criterion({"rows": {"max_regression": 0.1, "limit": 50}})
+        self.assertEqual(self.timed("head", repeat=1)[0], 0)
+        self.assertEqual(self.cite("RUN-001", "Failed")[0], 0)
+        with self.subTest(base="absent"):
+            self.assertEqual(self.evaluate()["computed"], "Failed")
+        self.assertEqual(self.timed("base", repeat=1)[0], 0)
+        with self.subTest(base="too few samples"):
+            self.assertEqual(self.evaluate()["computed"], "Failed")
+        with mock.patch.object(fixtures.run_capture, "host", return_value={"node": "elsewhere"}):
+            self.assertEqual(self.timed("head")[0], 0)
+        with self.subTest(head="different machine"):
+            result = self.evaluate()
+            self.assertEqual(result["computed"], "Failed")
+            self.assertIn("past the limit 50", result["levels"]["perf"][1])
+        code, text = self.merge({"criteria": [{"id": "AC-001", "checks": []}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("shows a failure and stays cited", text)
+
     def test_a_repetition_that_times_out_ends_the_run(self):
         self.perf_criterion()
         code, text = self.timed("head", 5, {"PROBE_DELAY_PASS": "5"}, "--timeout", "0.5")
@@ -329,6 +417,23 @@ class Probes(unittest.TestCase):
         self.assertEqual(result["levels"]["output"][0], "ok", result["levels"])
         _, output = fixtures.quiet(fixtures.contract_check.main, str(self.out), "--no-render")
         self.assertNotIn("output evidence", output)
+
+    def test_before_only_output_mismatch_is_failed_and_cannot_be_removed(self):
+        self.assertEqual(self.capture("output", "base", "--output", "out/answer.json")[0], 0)
+        observation = {"artifact": "ART-002", "level": "output", "state": "before",
+                       "expected": "no total field", "observed": "no total field", "matches": True}
+        self.assertEqual(self.output_criterion([observation])[0], 0)
+        self.assertEqual(self.evaluate()["levels"]["output"][0], "missing")
+        observation.update(observed="the old output violates its expectation", matches=False)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "observations": [observation],
+            "verdict": "NotApplicable", "rationale": "Claimed out of scope"}],
+            "decisions": ["AC-001 claimed out of scope"]})[0], 0)
+        result = self.evaluate()
+        self.assertEqual(result["computed"], "Failed")
+        self.assertEqual(result["levels"]["output"][0], "failed")
+        code, text = self.merge({"criteria": [{"id": "AC-001", "observations": []}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("shows a failure and stays cited", text)
 
     def test_output_needs_its_before_and_a_file_from_an_output_run(self):
         self.capture("output", "head", "--output", "out/answer.json")

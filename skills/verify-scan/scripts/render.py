@@ -61,6 +61,7 @@ Exit codes: 0 rendered, 2 unreadable record.
 import argparse
 import base64
 import difflib
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 import hashlib
 import html
@@ -75,7 +76,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
-    finite_number, one_line, percent,
+    finite_number, one_line, parse_json, percent,
 )
 
 TEXT = {
@@ -577,6 +578,34 @@ TEXT_LINES = 200
 TEXT_BYTES = 256 * 1024
 
 
+def preview_json(raw):
+    """Indent ordinary JSON only when doing so preserves every key and numeric value, within the
+    preview's byte budget. Other output stays as written rather than losing evidence to decoding."""
+    try:
+        value = parse_json(raw)
+        chunks, size = [], 0
+        for chunk in json.JSONEncoder(indent=2, sort_keys=True, ensure_ascii=False).iterencode(value):
+            size += len(chunk.encode("utf-8", "backslashreplace"))
+            if size > TEXT_BYTES:
+                return raw
+            chunks.append(chunk)
+        formatted = "".join(chunks)
+        # Comparing floats after decoding twice would miss precision loss and underflow in both.
+        # Decimal reads the source and rendered number spellings without rounding them to floats.
+        def integer(token):
+            # Python integers lose this sign, while JSON consumers such as JavaScript preserve it.
+            # Decimal equality alone also treats signed zeros as equal.
+            if token == "-0":
+                raise ValueError("integer negative zero would lose its sign")
+            return Decimal(token)
+        exact = {"parse_float": Decimal, "parse_int": integer}
+        if json.loads(raw, **exact) == json.loads(formatted, **exact):
+            return formatted
+    except (ValueError, RecursionError, InvalidOperation):
+        pass
+    return raw
+
+
 def read_texts(out, record, broken):
     """The text of every intact file an output observation cites, JSON indented with sorted keys so
     a before and an after compare line by line. Read a bounded prefix and retain its truncation state;
@@ -592,11 +621,7 @@ def read_texts(out, record, broken):
         truncated = len(data) > TEXT_BYTES
         raw = data[:TEXT_BYTES].decode("utf-8", "replace")
         if not truncated:
-            try:
-                raw = json.dumps(json.loads(raw), indent=2, sort_keys=True, ensure_ascii=False)
-            except (ValueError, RecursionError):
-                # Not JSON, or nested too deep to parse: shown as written.
-                pass
+            raw = preview_json(raw)
         texts[art["id"]] = {"lines": raw.splitlines(), "truncated": truncated}
     return texts
 

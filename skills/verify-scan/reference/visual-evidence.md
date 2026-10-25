@@ -50,7 +50,11 @@ cites a reviewed observation of each; without the before one it is `weak`
   equivalent alpha channel does not show a change. RGB values hidden by zero
   alpha do not count as changes either; changes to alpha or to a colour with
   nonzero alpha still count. The difference view blends the after picture
-  onto white before fading it, so hidden colours do not become visible there
+  onto white before fading it, so hidden colours do not become visible there.
+  PNG decompression is bounded by the scanline size its dimensions require,
+  and truncated or overfull image data is reported as unsupported before any
+  full-width rows are allocated. This does not impose a new pixel-count limit
+  on valid captures
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears

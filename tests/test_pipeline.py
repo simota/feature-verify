@@ -491,6 +491,84 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not the pinned head", output)
 
+    def test_before_only_mismatches_cannot_be_hidden_by_not_applicable(self):
+        self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        self.assertEqual(self.gate()[0], 0)
+        # AC-001 supplies the bundle's complete media; a failure in another criterion
+        # must still fail even while its after observation has not been recorded.
+        for number, level, artifact in ((2, "visual", "ART-012"), (3, "video", "ART-016")):
+            with self.subTest(level=level):
+                cid = f"AC-{number:03d}"
+                expected = EXPECTED[f"before:{level}"]
+                self.assertEqual(self.merge({"criteria": [{"id": cid, "statement": "The old view is correct",
+                    "levels": [level], "expected": {f"before:{level}": expected}}]})[0], 0)
+                obs = {"artifact": artifact, "level": level, "state": "before", "expected": expected,
+                       "observed": expected, "matches": True}
+                self.assertEqual(self.merge({"criteria": [{"id": cid, "observations": [obs],
+                    "verdict": "NotApplicable", "rationale": "Claimed out of scope"}],
+                    "decisions": [f"{cid} claimed out of scope"]})[0], 0)
+                data = vrecord.load(self.out)
+                self.assertEqual(vrecord.evaluate(self.out, data)[0][cid]["levels"][level][0], "missing")
+                obs.update(observed="The old view differs from the expectation", matches=False)
+                self.assertEqual(self.merge({"criteria": [{"id": cid, "observations": [obs]}]})[0], 0)
+                result = vrecord.evaluate(self.out, vrecord.load(self.out))[0][cid]
+                self.assertEqual(result["observations"][0][0], "failed")
+                self.assertEqual(result["computed"], "Failed")
+                self.assertEqual(result["effective"], "Failed")
+                code, text = self.gate()
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"{cid} declares NotApplicable but its evidence shows a failure", text)
+                code, text = self.merge({"criteria": [{"id": cid, "observations": []}]})
+                self.assertEqual(code, 1, text)
+                self.assertIn("shows a failure and stays cited", text)
+
+    def test_before_only_mismatch_still_needs_usable_evidence(self):
+        self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        for number, artifact, status in ((2, "ART-006", "weak"), (3, "ART-999", "missing")):
+            with self.subTest(artifact=artifact):
+                cid = f"AC-{number:03d}"
+                self.assertEqual(self.merge({"criteria": [{"id": cid, "statement": "The old view is correct",
+                    "levels": ["visual"], "expected": {"before:visual": "no total"}}]})[0], 0)
+                self.assertEqual(self.merge({"criteria": [{"id": cid, "verdict": "Unverified",
+                    "observations": [{"artifact": artifact, "level": "visual", "state": "before",
+                        "expected": "no total", "observed": "wrong total", "matches": False}]}]})[0], 0)
+                result = vrecord.evaluate(self.out, vrecord.load(self.out))[0][cid]
+                self.assertEqual(result["observations"][0][0], status)
+                self.assertEqual(result["levels"]["visual"][0], "missing")
+                self.assertEqual(result["computed"], "Unverified")
+
+    def test_known_perf_failure_blocks_the_complete_gate_without_a_base_probe(self):
+        self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        self.assertEqual(self.gate()[0], 0)
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-002", "statement": "The batch stays within its limit",
+            "levels": ["perf"], "budget": {"rows": {"max_regression": 0.1, "limit": 50}}}]})[0], 0)
+        probe = self.scratch / "probe.py"
+        fail = self.scratch / "fail-probe"
+        probe.write_text("from pathlib import Path\nimport sys\nPath('out').mkdir(exist_ok=True)\n"
+                         "Path('out/metrics.json').write_text('{\"rows\": 100}')\n"
+                         "raise SystemExit(int(Path(sys.argv[1]).exists()))\n")
+        args = [str(self.out), "--level", "perf", "--label", "head", "--repeat", "1", "--warmup", "0",
+                "--metrics", "out/metrics.json", "--", sys.executable, str(probe), str(fail)]
+        code, text = quiet(run_capture.main, *args)
+        self.assertEqual(code, 0, text)    # RUN-005: one known violation, no base perf run.
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-002", "checks": [{"run": "RUN-005", "level": "perf"}],
+            "verdict": "NotApplicable", "rationale": "Claimed out of scope"}],
+            "decisions": ["AC-002 claimed out of scope"]})[0], 0)
+        for broken_repeat in (False, True):
+            with self.subTest(broken_repeat=broken_repeat):
+                if broken_repeat:
+                    fail.write_text("fail the next run")
+                    self.assertEqual(quiet(run_capture.main, *args)[0], 3)
+                code, text = self.gate()
+                self.assertEqual(code, 1, text)
+                self.assertIn("AC-002 declares NotApplicable but its evidence shows a failure", text)
+                code, text = self.merge({"criteria": [{"id": "AC-002", "checks": []}]})
+                self.assertEqual(code, 1, text)
+                self.assertIn("RUN-005 shows a failure and stays cited", text)
+
 
 class Vocabulary(unittest.TestCase):
     def test_levels_labels_and_kinds_are_spelled_only_in_vrecord(self):
