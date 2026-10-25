@@ -166,7 +166,9 @@ Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
 `overlay_sha256`, `overlay_artifact` (a copy of the overlay) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header (both or neither); keyframes
-carry `at_s` (and `at_s_estimated` when ffmpeg reported no time), and a contact sheet carries
+carry `at_s` (a reported time rounded to milliseconds, or an interval estimate
+marked `at_s_estimated` when ffmpeg's frame times are missing or invalid;
+scene-mode frames then omit `at_s`), and a contact sheet carries
 `sheet: true` with `frames`, the IDs it tiles. A `narration` (`narrate.py`)
 carries `derived_from` (its video), `cues_sha256` (the digest of the captions it
 speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkout changes,

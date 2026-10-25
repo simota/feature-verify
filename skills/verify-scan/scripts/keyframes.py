@@ -16,8 +16,9 @@ cites frames whose origin is checkable.
   score about 0.01-0.05 (full-screen cuts near 1); start at 0.02. Fewer than
   three frames prints a warning
 
-Each frame records `at_s`, its presentation time read from ffmpeg (not
-inferred from its index), its `width`/`height`, and `video_duration_s`. When
+Each frame records `at_s`, its presentation time read from ffmpeg and rounded
+to milliseconds (not inferred from its index), its `width`/`height`, and
+`video_duration_s`. When
 --max is reached well before the end of the video, a warning says so: the
 state after may be missing, so raise --max or --every. Unless `--no-sheet` is
 given, a contact sheet (all frames tiled in order, `sheet: true`, `frames`
@@ -33,6 +34,7 @@ failed (record "keyframes not extracted: <reason>" in limitations).
 """
 import argparse
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -44,8 +46,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (RecordError, artifact_problems, load, locked, register_artifact,  # noqa: E402
                      registering, safe_artifact_path, save, sha256_file, wait_for_own_children)
 
-PTS_TIME = re.compile(r"\bpts_time:\s*(-?[0-9.]+)")
-DURATION = re.compile(r"\bDuration:\s*([0-9]+):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)")
+# Metadata and decoder messages may contain these field names too. Only read the
+# showinfo frame records and the input's own Duration header, never substrings.
+PTS_TIME = re.compile(r"^\[Parsed_showinfo_[0-9]+ @ [^\]\r\n]+\][ \t]+n:[ \t]*([0-9]+)"
+                      r"[ \t]+pts:[ \t]*\S+[ \t]+pts_time:[ \t]*(\S+)", re.MULTILINE)
+TIME_VALUE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+DURATION_HEADERS = re.compile(r"^  Duration:[^\r\n]*", re.MULTILINE)
+DURATION = re.compile(r"^  Duration:[ \t]*([0-9]+):([0-5][0-9]):([0-5][0-9](?:\.[0-9]+)?),",
+                      re.MULTILINE)
 # Containers a recorded video can be. ffmpeg picks the demuxer from the content, not the suffix:
 # without this, a playlist or manifest saved as .webm (DASH, HLS, concat) would make it read
 # other local files and register their frames as this video's keyframes.
@@ -68,7 +76,8 @@ def recorded_video(out, video_id):
 def ffmpeg(binary, arguments, timeout):
     try:
         return subprocess.run([binary, "-nostdin", "-hide_banner", "-nostats", *arguments],
-                              capture_output=True, text=True, errors="replace", timeout=timeout)
+                              capture_output=True, text=True, errors="replace", timeout=timeout,
+                              env={**os.environ, "AV_LOG_FORCE_NOCOLOR": "1"})
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RecordError(f"ffmpeg failed: {exc}", code=3) from exc
 
@@ -76,7 +85,7 @@ def ffmpeg(binary, arguments, timeout):
 def extract(binary, source, scratch, args):
     """Frames in presentation order with their timestamps, read from ffmpeg's showinfo.
 
-    Returns (frames, exact, duration): `exact` is False when ffmpeg did not report one time per
+    Returns (frames, exact, duration): `exact` is False without a valid reported time for each
     frame and interval positions stand in for them; `duration` is the video's length in seconds
     as ffmpeg reports it, or None."""
     if args.scene is not None:
@@ -98,15 +107,34 @@ def extract(binary, source, scratch, args):
     if proc.returncode != 0 or not frames:
         errors = [line for line in proc.stderr.splitlines() if "error" in line.lower()]
         raise RecordError(f"ffmpeg failed: {' '.join(errors)[:300] or 'no frames'}", code=3)
-    match = DURATION.search(proc.stderr)
+    # A metadata key can contain newlines and mimic complete log lines. The input
+    # always has one Duration header (N/A when unknown); duplicates are ambiguous.
+    headers = DURATION_HEADERS.findall(proc.stderr)
+    match = DURATION.match(headers[0]) if len(headers) == 1 else None
     duration = round(int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]), 3) if match else None
-    times = [float(match) for match in PTS_TIME.findall(proc.stderr)]
-    if len(frames) == args.max and len(times) > len(frames):
+    reported = PTS_TIME.findall(proc.stderr)
+    # Check the whole sequence before dropping lookahead: forged records in input
+    # or output metadata otherwise hide the genuine showinfo sequence's reset to 0.
+    # Comparing strings also avoids converting untrusted, arbitrarily large integers.
+    if any(number != str(index) for index, (number, _) in enumerate(reported)):
+        reported = []
+    if len(frames) == args.max and len(reported) > len(frames):
         # Stopped by -frames:v, ffmpeg may already have filtered a frame or more past the last one
         # written (H.264 does); showinfo logs in output order, so the first times are the frames'.
-        times = times[:len(frames)]
-    if len(times) == len(frames):
-        return [(frame, round(at, 3)) for frame, at in zip(frames, times)], True, duration
+        reported = reported[:len(frames)]
+    times = []
+    if len(reported) == len(frames):
+        for _, token in reported:
+            # Do not discard an invalid/missing timestamp and shift later times forward,
+            # including a lookahead record logged past --max. showinfo starts n at zero.
+            if not TIME_VALUE.fullmatch(token):
+                break
+            at = float(token)
+            if not math.isfinite(at) or at < 0:
+                break
+            times.append(round(at, 3))
+        if len(times) == len(frames):
+            return list(zip(frames, times)), True, duration
     # Without one timestamp per frame, an interval position is labelled as an estimate, never as exact.
     return [(frame, round(index * args.every, 2) if args.scene is None else None)
             for index, frame in enumerate(frames)], False, duration

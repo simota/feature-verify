@@ -3,12 +3,14 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import wave
@@ -448,6 +450,88 @@ class OutputPreviews(unittest.TestCase):
                 self.assertNotIn("unseen change", panes[("after", "ART-002")])
 
 
+def showinfo_log(times):
+    return "".join(f"[Parsed_showinfo_1 @ 0x1234] n:{index:4d} pts:{index:7d} pts_time:{value} fmt:rgb24\n"
+                   for index, value in enumerate(times))
+
+
+class KeyframeLogParsing(unittest.TestCase):
+    def extract(self, log, count=3, maximum=3, scene=None):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            for index in range(1, count + 1):
+                (scratch / f"frame-{index:03d}.png").write_bytes(fixtures.PNG)
+            args = SimpleNamespace(scene=scene, every=2.0, max=maximum, timeout=10)
+            with mock.patch.object(keyframes, "ffmpeg", return_value=subprocess.CompletedProcess([], 0, "", log)):
+                frames, exact, duration = keyframes.extract("ffmpeg", scratch / "source.mp4", scratch, args)
+            return [at for _, at in frames], exact, duration
+
+    def test_decimal_and_exponent_times_keep_millisecond_precision(self):
+        tokens = ("0", "1e-05", "2E-05", "+1.25e+1", "2.5E+02", "1e+06", ".25", "1.")
+        times, exact, _ = self.extract(showinfo_log(tokens), count=len(tokens), maximum=len(tokens))
+        self.assertEqual(times, [0, 0, 0, 12.5, 250, 1000000, .25, 1])
+        self.assertTrue(exact)
+
+    def test_metadata_cannot_supply_frame_times_or_video_duration(self):
+        metadata = ("Input #0, mov, from 'source.mp4':\n  Metadata:\n"
+                    "    title           : pts_time:1234 Duration: 99:00:00.00\n"
+                    "    comment         : [Parsed_showinfo_1 @ 0x1234] n:0 pts:0 pts_time:999\n")
+        for maximum in (2, 5):
+            with self.subTest(maximum=maximum):
+                times = (0, 1, 2) if maximum == 2 else (0, 1)
+                log = metadata + "  Duration: 00:00:03.00, start: 0.000000, bitrate: 1 kb/s\n"
+                log += showinfo_log(times) + "    title           : pts_time:4321\n"
+                self.assertEqual(self.extract(log, count=2, maximum=maximum), ([0, 1], True, 3))
+
+    def test_metadata_without_measurements_leaves_times_estimated_and_duration_unknown(self):
+        log = "    title : pts_time:9 Duration: 00:02:03.00\n    comment : pts_time:11\n"
+        self.assertEqual(self.extract(log, count=2, maximum=2), ([0, 2], False, None))
+        self.assertEqual(self.extract(log, count=2, maximum=2, scene=.02), ([None, None], False, None))
+
+    def test_invalid_time_tokens_cannot_shift_later_frames_into_their_place(self):
+        for token in ("N/A", "NOPTS", "nan", "inf", "-inf", "1e999", "-0.1", ".", "1.2.3",
+                      "1e", "1e+", "1e-03junk", "1_000"):
+            for scene in (None, .02):
+                with self.subTest(token=token, scene=scene):
+                    log = showinfo_log((token, 1, 2, 3))
+                    expected = [0, 2, 4] if scene is None else [None] * 3
+                    self.assertEqual(self.extract(log, scene=scene), (expected, False, None))
+
+    def test_missing_repeated_and_out_of_order_frame_records_are_not_exact(self):
+        log = showinfo_log((0, 1, 2, 3))
+        broken = (log.replace("pts_time:0", "missing_time:0"),
+                  log.replace("n:   1", "n:   2"),
+                  log.replace("n:   1", "n:   0"),
+                  "".join(log.splitlines(keepends=True)[1:]))
+        for text in broken:
+            with self.subTest(log=text):
+                self.assertEqual(self.extract(text), ([0, 2, 4], False, None))
+
+    def test_only_maximum_frame_limit_allows_unused_lookahead_records(self):
+        log = showinfo_log((0, 1.2, 2.5, "N/A"))
+        self.assertEqual(self.extract(log), ([0, 1.2, 2.5], True, None))
+        self.assertEqual(self.extract(log, maximum=5), ([0, 2, 4], False, None))
+
+    def test_numbering_is_checked_before_discarding_lookahead_records(self):
+        genuine = showinfo_log((0, 1, 2))
+        forged = showinfo_log((900, 901, 902))
+        for log in (forged + genuine, genuine + forged):
+            with self.subTest(log=log):
+                self.assertEqual(self.extract(log), ([0, 2, 4], False, None))
+
+    def test_oversized_frame_number_is_rejected_without_integer_conversion(self):
+        log = showinfo_log((0, 1, 2)).replace("n:   0", "n:" + "9" * 5000)
+        self.assertEqual(self.extract(log), ([0, 2, 4], False, None))
+
+    def test_multiple_duration_headers_are_ambiguous_even_if_one_is_unknown(self):
+        forged = "  Duration: 99:00:00.00, start: 0\n"
+        for genuine in ("  Duration: 00:00:03.00, start: 0\n", "  Duration: N/A, start: 0\n",
+                        "  Duration: unreadable\n"):
+            for log in (forged + genuine, genuine + forged):
+                with self.subTest(log=log):
+                    self.assertEqual(self.extract(log + showinfo_log((0, 1, 2))), ([0, 1, 2], True, None))
+
+
 class Keyframes(unittest.TestCase):
     setUp = fixtures.Pipeline.setUp
     merge = fixtures.Pipeline.merge
@@ -487,6 +571,18 @@ class Keyframes(unittest.TestCase):
         self.assertEqual([a.get("at_s") for a in self.artifacts() if a["kind"] == "keyframe"], [0.0, 3.0])
 
     @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_forced_log_colors_do_not_hide_recorded_scene_times(self):
+        video = self.video()
+        with mock.patch.dict(os.environ, {"AV_LOG_FORCE_COLOR": "1"}):
+            os.environ.pop("AV_LOG_FORCE_NOCOLOR", None)
+            code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--scene", "0.3", "--no-sheet")
+            self.assertEqual(code, 0, text)
+            self.assertNotIn("AV_LOG_FORCE_NOCOLOR", os.environ)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([a.get("at_s") for a in frames], [0, 3])
+        self.assertTrue(all(not a.get("at_s_estimated") for a in frames))
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
     def test_frames_that_stop_before_the_end_are_reported(self):
         video = self.video()                                 # 5 s
         code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "2", "--no-sheet")
@@ -495,6 +591,62 @@ class Keyframes(unittest.TestCase):
         self.assertTrue(all(a.get("video_duration_s") == 5 for a in self.artifacts() if a["kind"] == "keyframe"))
         code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--every", "1", "--max", "12", "--no-sheet")
         self.assertNotIn("frames stop", text)
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_real_scientific_times_keep_their_scale_when_registered(self):
+        clip = self.scratch / "fast.mp4"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=16x16:rate=100000", "-frames:v", "3", "-c:v", "libx264",
+                        "-threads", "1", "-video_track_timescale", "100000", str(clip)], check=True)
+        code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(code, 0, text)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", ".00001",
+                                    "--max", "3", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([a.get("at_s") for a in frames], [0, 0, 0])  # Existing millisecond precision.
+        self.assertTrue(all(not a.get("at_s_estimated") for a in frames))
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_real_metadata_cannot_move_registered_frames_or_captions(self):
+        clip = self.scratch / "metadata.mp4"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=duration=3:size=32x32:rate=2", "-c:v", "libx264", "-threads", "1",
+                        "-metadata", "title=pts_time:1234 Duration: 99:00:00.00", str(clip)], check=True)
+        code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(code, 0, text)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1",
+                                    "--max", "2", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        record = vrecord.load(self.out)
+        frames = [a for a in record["artifacts"] if a["kind"] == "keyframe"]
+        self.assertEqual([(a.get("at_s"), a.get("video_duration_s")) for a in frames], [(0, 3), (1, 3)])
+        self.assertTrue(all(not a.get("at_s_estimated") for a in frames))
+        record["criteria"] = [{"id": "AC-001", "statement": "A transition is visible", "observations":
+                               [{"artifact": frames[-1]["id"], "observed": "The view changes"}]}]
+        self.assertEqual([(start, end) for start, end, _ in narrate.cues(record, "ART-001")], [(0, 1), (1, 3)])
+        arts = {a["id"]: a for a in record["artifacts"]}
+        page = render.filmstrip(arts["ART-001"], arts, {}, set(), render.TEXT["en"])
+        self.assertIn("#t=1", page)
+        self.assertNotIn("#t=1234", page)
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_real_metadata_keys_with_newlines_make_log_times_ambiguous(self):
+        clip = self.scratch / "ambiguous.mp4"
+        key = ("custom\n  Duration: 99:00:00.00, start: 0\n"
+               "[Parsed_showinfo_1 @ 0x1234] n:0 pts:0 pts_time:999\n"
+               "[Parsed_showinfo_1 @ 0x1234] n:1 pts:1 pts_time:1000\n")
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=duration=3:size=16x16:rate=3", "-c:v", "libx264", "-threads", "1",
+                        "-metadata", key + "=injected", "-movflags", "use_metadata_tags", str(clip)], check=True)
+        code, text = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))
+        self.assertEqual(code, 0, text)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1",
+                                    "--max", "2", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        frames = [a for a in self.artifacts() if a["kind"] == "keyframe"]
+        self.assertEqual([(a.get("at_s"), a.get("at_s_estimated"), a.get("video_duration_s"))
+                          for a in frames], [(0, True, None), (1, True, None)])
 
     @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
     def test_a_manifest_disguised_as_a_video_cannot_pull_in_other_files(self):
@@ -552,8 +704,7 @@ class Keyframes(unittest.TestCase):
             # logs one time more than the frames written.
             for index in (1, 2, 3):
                 (Path(command[-1]).parent / f"frame-{index:03d}.png").write_bytes(fixtures.PNG)
-            log = "Duration: 00:00:10.00, start\n" + "".join(f"n:{i} pts_time:{t}\n"
-                                                             for i, t in enumerate((0, 1.2, 2.5, 3.1)))
+            log = "  Duration: 00:00:10.00, start\n" + showinfo_log((0, 1.2, 2.5, 3.1))
             return subprocess.CompletedProcess(command, 0, "", log)
 
         with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
@@ -573,7 +724,7 @@ class Keyframes(unittest.TestCase):
 
         def one_frame(command, **kwargs):
             (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
-            return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+            return subprocess.CompletedProcess(command, 0, "", showinfo_log((0,)))
 
         with mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
                 mock.patch.object(keyframes.subprocess, "run", side_effect=one_frame):
@@ -595,7 +746,7 @@ class Keyframes(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 1, "", f"Unrecognized option '{unknown}'.\n"
                                                                        "Error splitting the argument list")
                 (Path(command[-1]).parent / "frame-001.png").write_bytes(fixtures.PNG)
-                return subprocess.CompletedProcess(command, 0, "", "pts_time:0")
+                return subprocess.CompletedProcess(command, 0, "", showinfo_log((0,)))
 
             with self.subTest(option=known), mock.patch.object(keyframes.shutil, "which", return_value="ffmpeg"), \
                     mock.patch.object(keyframes.subprocess, "run", side_effect=ffmpeg):

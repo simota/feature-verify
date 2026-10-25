@@ -96,8 +96,17 @@ python3 <skill>/scripts/keyframes.py <out> ART-012 --every 0.5 --max 16
 ```
 
 Each frame is a `keyframe` artifact with `derived_from` set to the video,
-`at_s` (its presentation time as ffmpeg reports it; `at_s_estimated` marks an
-interval position used when ffmpeg reported none) and `width`/`height`. A
+`at_s` (its presentation time from ffmpeg's numbered `showinfo` frame records,
+rounded to milliseconds) and `width`/`height`. Decimal and scientific notation
+are accepted; video metadata is not a source of timestamps or duration.
+Missing, malformed, non-finite, negative or misaligned frame times fall back
+to interval positions marked `at_s_estimated`, or unknown times in scene mode.
+Repeated frame numbers make the times ambiguous even past `--max`; multiple
+duration headers (including `N/A`) leave the duration unknown. This also
+rejects log lines imitated by metadata keys containing newlines.
+The flag distinguishes a reported time from an estimate; it does not promise
+sub-millisecond precision. Distinct frames within one millisecond can share a
+recorded time and be grouped in the filmstrip or captions. A
 contact sheet of all frames in order (`sheet: true`) is registered too: open it
 first to see the whole sequence in one image read, then open the single frames
 that show the state before, the transition and the state after, and cite each
