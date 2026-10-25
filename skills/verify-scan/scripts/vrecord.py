@@ -760,6 +760,10 @@ def case_identity(case, root=None, projects=frozenset()):
     so the same test in a head checkout and a base worktree is still the same case. The run's cwd
     is resolved, so a reporter's unresolved spelling (/var vs /private/var on macOS) is resolved too."""
     file = case.get("file", "")
+    if file and not PurePosixPath(file).is_absolute():
+        # Reporters may spell the same relative file with ./ or redundant separators. Preserve
+        # missing paths and .. (which may cross a symlink), without consulting a live checkout.
+        file = PurePosixPath(file).as_posix()
     if root and PurePosixPath(file).is_absolute():
         for candidate in (file, os.path.realpath(file)):
             with contextlib.suppress(ValueError):
@@ -1034,8 +1038,13 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
     usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
+    clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
     run = runs.get(check["run"])
     if run is None:
+        counted = failure_named_by_selector(check["test"], clean)
+        if counted:
+            return "failed", (f"{check['test']} failed in {', '.join(counted)}; "
+                              f"cites unknown run {check['run']}")
         return "missing", f"cites unknown run {check['run']}"
     # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
     # a bad head run never reads as a missing falsification.
@@ -1048,7 +1057,6 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None):
     else:
         problem = None
     case = find_case(run, check["test"])
-    clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
     # Without the cited case, or with a cited run that cannot count (which then says nothing about
     # the selector either), the clean head runs alone name the test: a selector that picks one case
     # out across them names it, and that case's failure counts. (With a case, after the
