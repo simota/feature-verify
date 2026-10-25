@@ -126,7 +126,11 @@ head failure still takes precedence as described above. An observation must repe
 supplied together. Start a new output directory to correct a planned
 expectation rather than rewriting the evidence contract. A cited check or
 observation whose evidence shows a failure cannot be dropped or edited by a
-later fragment — declare `Failed` instead. A case that is skipped in another
+later fragment — declare `Failed` instead. While any captured artifact is missing
+or changed, existing checks and observations cannot be removed or edited: the
+damaged evidence may hide a recorded failure. Restore the captured bytes before
+changing those citations, or start a new output directory. Adding citations and
+appending explanations or limitations remain allowed. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
 `failed` — whether or not the cited run itself counts. A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied

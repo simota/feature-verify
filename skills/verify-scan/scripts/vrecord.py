@@ -1433,9 +1433,10 @@ def unchanged_pictures(out, level, criterion, arts):
             "they do not show a change" if pairs else None)
 
 
-def failed_evidence(out, record):
+def failed_evidence(out, record, evaluation=None):
     """Each criterion's cited checks and observations whose evidence shows a failure."""
-    evaluation = evaluate(out, record)[0]
+    if evaluation is None:
+        evaluation = evaluate(out, record)[0]
     return {c["id"]: [item for section in ("checks", "observations")
                       for item, (status, _) in zip(c.get(section, []), evaluation[c["id"]][section])
                       if status == "failed"]

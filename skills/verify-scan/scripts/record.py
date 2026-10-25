@@ -43,8 +43,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, PERF_LEVEL, RecordError, failed_evidence, git, git_commit, load, locked, observation_key, parse_json, save,
-    utc_now, wait_for_own_children,
+    LOCK, PERF_LEVEL, RecordError, evaluate, failed_evidence, git, git_commit, load, locked, observation_key, parse_json,
+    save, utc_now, wait_for_own_children,
 )
 
 from validation import (  # noqa: E402
@@ -129,7 +129,7 @@ def check_budget_first(c, prior, runs):
                           "directory already has one, so start over in a new one")
 
 
-def check_scope_kept(c, prior, failed):
+def check_scope_kept(c, prior, failed, broken=()):
     """What a criterion requires cannot be narrowed once recorded, and evidence of a failure
     cannot be dropped or rewritten: either would turn a computed Failed or Partial into Verified."""
     if not prior:
@@ -146,6 +146,14 @@ def check_scope_kept(c, prior, failed):
         if section in c and item not in c[section]:
             cited = item.get("test") or item.get("artifact") or item["run"]
             raise RecordError(f"{c['id']}: {cited} shows a failure and stays cited; declare Failed instead")
+    # A missing or changed artifact makes a previously failing item weak, not exonerated. Until
+    # integrity is restored, keep all existing citations: their verdict may depend on another
+    # run's log/JUnit or a keyframe's source video, not only the file named by the citation.
+    if broken:
+        for section in ("checks", "observations"):
+            if section in c and any(item not in c[section] for item in prior.get(section, [])):
+                raise RecordError(f"{c['id']}: {section} cannot be removed or edited while captured evidence "
+                                  "is missing or modified; restore it before changing existing citations")
 
 
 def merge(args):
@@ -169,7 +177,8 @@ def merge(args):
 def merge_locked(out, fragments):
     record = load(out)
     earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
-    failed = failed_evidence(out, record)
+    evaluation, broken = evaluate(out, record)
+    failed = failed_evidence(out, record, evaluation)
     for path in fragments:
         try:
             fragment = parse_json(Path(path).read_text(encoding="utf-8"))
@@ -202,7 +211,7 @@ def merge_locked(out, fragments):
         for c in fragment.get("criteria", []):
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             check_budget_first(c, known.get(c["id"]), record["runs"])
-            check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []))
+            check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []), broken)
             candidate = {**known.get(c["id"], {}), **c}
             validate_criterion(candidate)
             if c["id"] in known:

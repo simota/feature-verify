@@ -69,6 +69,9 @@ Expectations, statements and sources are immutable after their first merge,
 levels can only grow, and a check or observation that shows a failure cannot be
 dropped. Correcting an expectation requires a new output directory. This
 prevents clearing observations and retroactively rewriting what was expected.
+Missing or changed artifacts also prevent deleting or editing existing evidence
+citations until their integrity is restored; new citations and explanations can
+still be added.
 
 Hashes detect changed evidence relative to the record; they are not signatures
 or an independent attestation. A party that can edit both the record and the
