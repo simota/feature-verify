@@ -3,6 +3,7 @@ import copy
 import errno
 import json
 import os
+import shlex
 import signal
 from pathlib import Path
 import subprocess
@@ -1649,6 +1650,26 @@ class CaptureAndMerge(unittest.TestCase):
             path.write_text("x")
         self.assertIsNone(vrecord.dirty_reason(self.repo))
 
+    def test_disabling_fsmonitor_preserves_the_index_and_detects_changes(self):
+        marker = self.scratch / "fsmonitor-called"
+        hook = self.scratch / "fsmonitor.sh"
+        hook.write_text("#!/bin/sh\n: > " + shlex.quote(str(marker)) + "\nprintf 'token\\0'\n")
+        hook.chmod(0o755)
+        fixtures.git(self.repo, "config", "core.fsmonitor", str(hook))
+        fixtures.git(self.repo, "status", "--porcelain")
+        self.assertTrue(marker.exists(), "the configured hook must actually be callable")
+        marker.unlink()
+        # Refresh once before measuring: the normal stat cache can change on the first status.
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        index = self.repo / ".git/index"
+        before = index.read_bytes()
+        self.assertIsNone(vrecord.dirty_reason(self.repo))
+        self.assertEqual(index.read_bytes(), before)
+        self.assertFalse(marker.exists(), "evidence checks must not invoke the configured monitor")
+        (self.repo / "status.txt").write_text("edited\n")
+        self.assertIn("tracked change", vrecord.dirty_reason(self.repo))
+        self.assertFalse(marker.exists())
+
     def test_replacements_fsmonitor_attributes_and_git_environment_cannot_hide_a_change(self):
         (self.repo / "status.txt").write_text("edited\n")
         fixtures.git(self.repo, "add", "status.txt")
@@ -1663,7 +1684,8 @@ class CaptureAndMerge(unittest.TestCase):
         fixtures.git(self.repo, "reset", "-q")
         with mock.patch.object(vrecord.subprocess, "run", wraps=subprocess.run) as calls:
             vrecord.dirty_reason(self.repo)
-        self.assertTrue(all("core.fsmonitor=false" in call.args[0] for call in calls.call_args_list))
+        self.assertTrue(calls.call_args_list)
+        self.assertTrue(all("core.fsmonitor=" in call.args[0] for call in calls.call_args_list))
         (self.repo / "status.txt").write_text("pass\n")
         (self.repo / ".git/info/attributes").write_text("*.txt filter=hide\n")
         self.assertIn("attributes outside the repository", vrecord.dirty_reason(self.repo))

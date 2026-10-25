@@ -93,6 +93,7 @@ from vrecord import (  # noqa: E402
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
 )
 from junit import parse_junit  # noqa: E402
+from git_attributes import pinned_attributes  # noqa: E402
 from validation import METRIC_NAME  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
@@ -378,20 +379,22 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
         info, _, name = entry.partition("\t")
         if name in names:
             head[name] = info.split()
-    for name in names:
-        path = top / name
-        if not is_test_path(name):
-            return f"{name} is not test code (a leftover from an earlier run is deleted first)"
-        if SETUP_NAME.match(PurePosixPath(name).name):
-            return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
-                    "named with --overlay)")
-        if name in head_tests and name not in head:
-            if os.path.lexists(path):
-                return f"{name} was deleted at the pinned head; remove the old test copy"
-            continue
-        problem = head_test_copy_problem(top, meta["head"], name, head.get(name), file_mode)
-        if problem:
-            return problem
+    # One snapshot for the whole batch, including repositories with many filtered test files.
+    with (pinned_attributes(top, meta["head"]) if names else contextlib.nullcontext()) as attributes:
+        for name in names:
+            path = top / name
+            if not is_test_path(name):
+                return f"{name} is not test code (a leftover from an earlier run is deleted first)"
+            if SETUP_NAME.match(PurePosixPath(name).name):
+                return (f"{name} sets up how tests run, which stays base's own (only the e2e overlay is "
+                        "named with --overlay)")
+            if name in head_tests and name not in head:
+                if os.path.lexists(path):
+                    return f"{name} was deleted at the pinned head; remove the old test copy"
+                continue
+            problem = head_test_copy_problem(top, meta["head"], name, head.get(name), file_mode, attributes)
+            if problem:
+                return problem
     # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
     # inside a submodule) is judged as a head run's checkout is.
     besides = dirty_reason(cwd, [*overlay, *(top / name for name in names)], tracked=False)
@@ -400,7 +403,7 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
     return None
 
 
-def head_test_copy_problem(top, head, name, entry, file_mode):
+def head_test_copy_problem(top, head, name, entry, file_mode, attributes=None):
     """A test copy is a regular head file with the same bytes and tracked executable bit."""
     if not entry or entry[1] != "blob":
         return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
@@ -413,7 +416,7 @@ def head_test_copy_problem(top, head, name, entry, file_mode):
         return f"{name} differs from its version at the pinned head in its executable bit"
     # Compare the bytes actually read, allowing head's checkout conversion but not an arbitrary
     # clean filter that drops changed bytes and makes them hash alike.
-    if not checked_out_copy(top, head, name):
+    if not checked_out_copy(top, head, name, attributes):
         return f"{name} differs from its version at the pinned head"
     return None
 
@@ -449,19 +452,23 @@ def reported_base_test_problem(cwd, meta, results, command, cwd_in_repo):
         if name in named:
             entries[name] = info.split()
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
-    for name in sorted(named):
-        problem = head_test_copy_problem(top, meta["head"], name, entries.get(name), file_mode)
-        if problem:
-            return f"the base run used a different reported test: {problem}"
+    with pinned_attributes(top, meta["head"]) as attributes:
+        for name in sorted(named):
+            problem = head_test_copy_problem(top, meta["head"], name, entries.get(name), file_mode, attributes)
+            if problem:
+                return f"the base run used a different reported test: {problem}"
     return None
 
 
-def checked_out_copy(top, head, name):
-    """True when the work-tree file holds exactly head's blob, or exactly what checking it out here
-    writes (the repository's own conversion of line endings and smudge filters)."""
+def checked_out_copy(top, head, name, attributes=None):
+    """True for head's blob or its checkout bytes under head's own pinned attributes."""
     work = (top / name).read_bytes()
-    return work in (git_bytes(top, "cat-file", "blob", f"{head}:{name}"),
-                    git_bytes(top, "cat-file", "--filters", f"{head}:{name}"))
+    if work == git_bytes(top, "cat-file", "blob", f"{head}:{name}"):
+        return True
+    if attributes is not None:
+        return work == attributes.bytes("cat-file", "--filters", f"{head}:{name}")
+    with pinned_attributes(top, head) as attributes:
+        return work == attributes.bytes("cat-file", "--filters", f"{head}:{name}")
 
 
 def feature_files(cwd, base, head, prefix=""):

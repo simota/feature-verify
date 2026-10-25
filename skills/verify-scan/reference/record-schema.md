@@ -130,7 +130,9 @@ later fragment — declare `Failed` instead. A case that is skipped in another
 head run makes the check `weak`; only a failure or error there makes it
 `failed` — whether or not the cited run itself counts. A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied
-unchanged from `meta.head` (and the named overlay). A `mutant` run needs a change to tracked files, kept as its
+unchanged from `meta.head` (and the named overlay). A filtered copy must match
+head's stored bytes or the checkout conversion under head's pinned attributes,
+not base's different rules. A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
 changes no test code — nothing under a test directory (`tests/`, `spec/`,

@@ -223,7 +223,9 @@ def locked(out, write=True):
 
 # Settings that would let local state answer for the checkout: replacement objects, a file
 # system monitor that reports nothing changed, and attributes outside the repository.
-GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=false", "-c", f"core.attributesFile={os.devnull}",
+# Older Git reads fsmonitor as a hook pathname: "false" runs a hook named false. An empty value
+# disables both that legacy hook and the newer built-in monitor without rewriting index state.
+GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=", "-c", f"core.attributesFile={os.devnull}",
                  "-c", "diff.external=", "-c", "color.ui=false",
                  # Diff headers keep their a/ and b/ prefixes, so a mutation's files can be read back.
                  "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",

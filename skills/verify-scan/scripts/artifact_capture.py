@@ -33,6 +33,7 @@ from vrecord import (  # noqa: E402
     MEDIA_KINDS, MEDIA_SUFFIXES, STATES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
     registering, save, wait_for_own_children,
 )
+from git_attributes import pinned_attributes  # noqa: E402
 
 
 def looks_like(path, kind):
@@ -50,18 +51,19 @@ def looks_like(path, kind):
 FILTER_ATTRIBUTES = ("filter", "text", "eol", "crlf", "ident", "working-tree-encoding")
 
 
-def representative_media_paths(repo):
+def representative_media_paths(repo, snapshot=None):
     """One tracked media path per distinct set of attributes that change how git stores it, and
     every path whose filter is given its name (%f, or a process filter), since that filter may
     store each one differently."""
-    names = [n for n in git(repo, "ls-files", "-z", "--full-name", "--",
+    top = git(repo, "rev-parse", "--show-toplevel")
+    run = snapshot.git if snapshot is not None else lambda *a, **kw: git(top, *a, **kw)
+    names = [n for n in run("ls-files", "-z", "--full-name", "--",
                             *[f":(icase,top)*{suffix}" for suffix in MEDIA_SUFFIXES]).split("\0") if n]
     if not names:
         return []
     # check-attr takes path names relative to the working directory, not pathspecs.
-    top = git(repo, "rev-parse", "--show-toplevel")
     # Names on stdin: a repository with thousands of committed images would exceed ARG_MAX.
-    fields = git(top, "check-attr", "-z", "--stdin", "--cached", *FILTER_ATTRIBUTES,
+    fields = run("check-attr", "-z", "--stdin", "--cached", *FILTER_ATTRIBUTES,
                  stdin="".join(f"{name}\0" for name in names)).split("\0")
     attributes = {}
     for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3]):
@@ -153,15 +155,16 @@ def main(argv=None):
             hashes = [{blob} for blob in
                       git(repo, "hash-object", "--no-filters", "--", *[str(p.resolve()) for p in paths]).split()]
             # Filtered files (Git LFS, text normalization) are stored as other blobs than the bytes a
-            # checkout writes. Hash each capture as git would store it at a tracked media path; the
-            # filters depend only on attributes, so one path per distinct attribute set suffices, and
-            # a path need not be checked out (a sparse checkout).
+            # checkout writes. Use each pin's own attributes: base may not know a filter or media
+            # path that head added. Attribute snapshots never change the user's index or checkout.
             top = git(repo, "rev-parse", "--show-toplevel")
-            for path_spec in representative_media_paths(repo):
-                filtered = git(top, "hash-object", f"--path={path_spec}", "--",
-                               *[str(p.resolve()) for p in paths]).split()
-                for known, blob in zip(hashes, filtered):
-                    known.add(blob)
+            for tree in {commit, record["meta"]["head"]}:
+                with pinned_attributes(repo, tree) as attributes:
+                    for path_spec in representative_media_paths(repo, attributes):
+                        filtered = attributes.git("hash-object", f"--path={path_spec}", "--",
+                                                  *[str(p.resolve()) for p in paths]).split()
+                        for known, blob in zip(hashes, filtered):
+                            known.add(blob)
             for path, blobs in zip(paths, hashes):
                 if blobs & committed:
                     raise RecordError(f"{path}: the same bytes are committed to the repository; a picture "
