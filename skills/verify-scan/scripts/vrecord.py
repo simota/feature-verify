@@ -1183,15 +1183,15 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         here, there = place(case, run), place(c, other)
         return here is None or there is None or here == there
 
-    def same_test(other):
+    def same_test(other, anywhere=False):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
-        # Only evidence that supports the check (a pass, a before result, a counterexample) is found
-        # this way; a head failure is looked for more widely, by may_be_this_test.
+        # Evidence that supports the check (a pass, a before result, a counterexample) must come from
+        # the same place; what weakens it is looked for ANYWHERE, and a head failure by may_be_this_test.
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run_root(run), run_root(other), projects,
                              paths.get(run["id"]), paths.get(other["id"]))
-                and same_place(c, other)]
+                and (anywhere or same_place(c, other))]
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
@@ -1261,15 +1261,15 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if case["status"] != "passed":
         return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
 
-    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
+    found = {r["id"]: same_test(r, anywhere=True) for r in head_runs if r["id"] not in invalid}
     ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
-    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
     if ambiguous:
         return "weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity"
-    skipped = [rid for rid, status in statuses if status != "passed"]
+    skipped = [rid for rid, cases in found.items() if cases and cases[0]["status"] != "passed"]
     if skipped:
         return "weak", f"{check['test']} did not pass in {', '.join(skipped)}; skipped is not a pass"
-    statuses = [(rid, status) for rid, status in statuses if status == "passed"]
+    statuses = [(r["id"], "passed") for r in head_runs if r["id"] not in invalid
+                for cases in [same_test(r)] if len(cases) == 1 and cases[0]["status"] == "passed"]
     unusable = [invalid[r["id"]] for r in head_runs if r["id"] in invalid]
     if unusable:
         return "weak", "; ".join(unusable)

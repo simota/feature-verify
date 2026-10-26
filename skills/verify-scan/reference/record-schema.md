@@ -198,8 +198,9 @@ is not collapsed because it may cross a symlink. No current checkout is needed
 to normalize relative spellings, and repeated aliases in one run stay ambiguous.
 Reporters disagree on what a relative `file` is relative to, so when both
 spellings are relative, a pass, a before result or a counterexample matches
-only from a run at the same `cwd_in_repo`; a head failure is still found from
-any of them.
+only from a run at the same `cwd_in_repo` (records from before that field
+compare as they always did); a failure, a skip or a second case of that name
+in a head run is still found from any of them.
 Absolute paths lexically inside the recorded checkout root are made relative
 without consulting the filesystem. Other absolute spellings, such as a symlinked
 checkout or `/var` versus `/private/var` on macOS, are resolved once during

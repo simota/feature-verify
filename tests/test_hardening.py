@@ -401,6 +401,22 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(self.result()["levels"]["unit"][0], "weak")
         self.assertEqual(self.result()["computed"], "Unverified")
 
+    def test_a_head_run_elsewhere_naming_the_test_alike_can_still_weaken_it(self):
+        # pytest writes `file` relative to its rootdir, so a run from another directory may name this
+        # very test alike: only a pass needs the same place, a skip or a second case never passes as nothing.
+        case = "<testcase classname='cart' name='total' file='tests/test_cart.py'{}</testcase>"
+        self.criterion(self.add_run(xml=f"<testsuite>{case.format('>')}</testsuite>", cwd_in_repo="."))
+        self.assertEqual(self.result()["levels"]["unit"][0], "ok")
+        elsewhere = {"cwd": str(self.out / "other"), "cwd_in_repo": "other"}
+        for xml, why in ((case.format("><skipped/>"), "skipped is not a pass"),
+                         (case.format(">") * 2, "is ambiguous in RUN-002")):
+            with self.subTest(why=why):
+                del self.data["runs"][1:]
+                self.add_run(xml=f"<testsuite>{xml}</testsuite>", **elsewhere)
+                status, note = self.result()["levels"]["unit"]
+                self.assertEqual(status, "weak", note)
+                self.assertIn(why, note)
+
     def test_clean_mutant_run_is_not_proof(self):
         self.criterion(self.add_run(), proof=True)
         mutant = self.add_run(label="mutant", failed=True)
