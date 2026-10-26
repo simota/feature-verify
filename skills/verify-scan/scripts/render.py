@@ -112,7 +112,7 @@ TEXT = {
            "bad_broken": "証拠ファイル {n} 件が収集時から変更または欠落しています。",
            "open_body": "受け入れ基準 {n} 件が十分に検証されていません。", "no_failure": "失敗は見つかっていません。",
            "gate_body": "ゲートの違反が {n} 件あります。", "empty": "受け入れ基準が記録されていません。",
-           "attention": "要対応", "gate": "ゲート", "gate_ok": "違反なし", "gate_n": "違反 {n} 件",
+           "attention": "要対応", "gate": "ゲート", "gate_ok": "違反なし", "gate_n": "違反 {n} 件", "violation": "違反",
            "gate_note": "描画時点の contract_check の判定（出力ファイル構成とスタンプの確認を除く）",
            "kpi_verified": "検証済みの基準", "kpi_evidence": "完全な証拠", "kpi_runs": "有効な実行",
            "all": "すべて", "issues": "問題のみ", "search": "ID・文言・理由で絞り込み（/ キー）",
@@ -166,12 +166,18 @@ TEXT = {
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
            "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose",
            "conclusion": "Conclusion", "good": "No problems found", "warn": "Needs attention: not fully verified",
-           "bad": "Problems found", "good_body": "All {n} acceptance criteria are verified by evidence.",
-           "na_note": " ({n} not applicable)", "bad_failed": "{n} acceptance criteria show a failure.",
-           "bad_broken": "{n} evidence files changed or went missing since capture.",
-           "open_body": "{n} acceptance criteria are not fully verified.", "no_failure": "No failure was found.",
-           "gate_body": "The gate reports {n} violations.", "empty": "No acceptance criteria are recorded.",
-           "attention": "Needs attention", "gate": "Gate", "gate_ok": "no violations", "gate_n": "{n} violations",
+           "bad": "Problems found",
+           "good_body": ("The one acceptance criterion is verified by evidence.",
+                         "All {n} acceptance criteria are verified by evidence."),
+           "na_note": " ({n} not applicable)",
+           "bad_failed": ("{n} acceptance criterion shows a failure.", "{n} acceptance criteria show a failure."),
+           "bad_broken": ("{n} evidence file changed or went missing since capture.",
+                          "{n} evidence files changed or went missing since capture."),
+           "open_body": ("{n} acceptance criterion is not fully verified.", "{n} acceptance criteria are not fully verified."),
+           "no_failure": "No failure was found.",
+           "gate_body": ("The gate reports {n} violation.", "The gate reports {n} violations."),
+           "empty": "No acceptance criteria are recorded.", "attention": "Needs attention", "gate": "Gate",
+           "gate_ok": "no violations", "gate_n": ("{n} violation", "{n} violations"), "violation": "VIOLATION",
            "gate_note": "contract_check at render time (the output set and the stamp are not checked here)",
            "kpi_verified": "Criteria verified", "kpi_evidence": "Evidence intact", "kpi_runs": "Runs that count",
            "all": "All", "issues": "Issues only", "search": "Filter by ID, text or reason (/)",
@@ -184,7 +190,7 @@ TEXT = {
            "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
            "after_result": "After (head)", "compare": "Before and after", "no_capture": "none cited", "perf": "Performance",
            "metric": "Metric", "median": "median", "change": "Change", "budget": "Budget", "limit": "limit",
-           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": "{n} more lines not shown or compared", "full": "full text",
+           "samples": "Samples", "timed": "{n} timed, median {wall}", "truncated": ("{n} more line not shown or compared", "{n} more lines not shown or compared"), "full": "full text",
            "truncated_bytes": "File exceeds {n} KiB; the rest is not previewed or compared",
            "diff": "Difference", "diff_changed": "{share} of pixels changed · box x={x} y={y} {w}×{h}",
            "diff_same": "Before and after have the same pixels: no change is shown",
@@ -195,7 +201,7 @@ TEXT = {
            "mode_onion": "Onion skin", "modes": "How to compare", "swipe_pos": "Swipe position",
            "onion_op": "Opacity of the after picture", "diff_legend": "Changed pixels and the box around them",
            "regions": "Changed regions", "show_marks": "Mark changes", "region": "x={x} y={y} {w}×{h} ({n} px)",
-           "unmarked": "{n} more regions too small or too many to mark",
+           "unmarked": ("{n} more region too small or too many to mark", "{n} more regions too small or too many to mark"),
            "kpi_reviewers": "Observations by another reviewer", "rv_self": "self-review (the assessor)",
            "rv_other": "another reviewer (declared)", "rv_unknown": "no assessor recorded to compare with",
            "recheck": "Check it yourself",
@@ -519,6 +525,12 @@ filterCriteria();filterEvidence();
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
 
 
+def counted(t, key, n):
+    """t[key] with {n} filled in. An English entry that counts is a (one, many) pair, so 1 reads singular."""
+    text = t[key]
+    return (text[n != 1] if isinstance(text, tuple) else text).format(n=n)
+
+
 def esc(value):
     return html.escape(str(value), quote=True)
 
@@ -658,7 +670,7 @@ def read_texts(out, record, broken):
 def text_pane(lines, marks, t, limit=TEXT_LINES, truncated=False):
     """A text file as lines, those that differ from the other side marked (del before, add after)."""
     shown = "".join(f'<span class="{marks.get(i, "")}">{esc(line) or " "}</span>' for i, line in enumerate(lines[:limit]))
-    more = (f'<span class="note">… {esc(t["truncated"].format(n=len(lines) - limit))}</span>'
+    more = (f'<span class="note">… {esc(counted(t, "truncated", len(lines) - limit))}</span>'
             if len(lines) > limit else "")
     if truncated:
         more += f'<span class="note">… {esc(t["truncated_bytes"].format(n=TEXT_BYTES // 1024))}</span>'
@@ -905,7 +917,7 @@ def pixel_diff(out, pair_id, before, after, t, fit):
     found["regions"] = (f'<ol class="regions" aria-label="{esc(t["regions"])}">' + "".join(
         f'<li><b>{i}</b>{esc(t["region"].format(x=rx, y=ry, w=rw, h=rh, n=n))}</li>'
         for i, (rx, ry, rw, rh, n) in enumerate(result["regions"], 1))
-        + (f'<li class="note">{esc(t["unmarked"].format(n=result["unmarked"]))}</li>' if result["unmarked"] else "")
+        + (f'<li class="note">{esc(counted(t, "unmarked", result["unmarked"]))}</li>' if result["unmarked"] else "")
         + "</ol>")
     image = imagediff.composite(old, new, result)
     if image is None:
@@ -1281,6 +1293,8 @@ def verdict_reason(c, result):
         return c.get("rationale", "") or "no rationale recorded"
     if result["effective"] != result["computed"]:
         return f"declared {result['effective']} (evidence: {result['computed']}); {c.get('rationale', '')}".rstrip("; ")
+    if result["computed"] == "Verified":
+        return ""   # every required level is ok: nothing to explain
     return ("; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
             or "no required levels")
 
@@ -1336,7 +1350,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     tone, lines = conclusion(tally, broken, gate)
     total = sum(tally.values())
     applicable = total - tally["NotApplicable"]
-    lead = ("" if t is TEXT["ja"] else " ").join(t[k].format(n=n) for k, n in lines)
+    lead = ("" if t is TEXT["ja"] else " ").join(counted(t, k, n) for k, n in lines)
     if tone == "good" and tally["NotApplicable"]:
         lead = lead.rstrip("。.") + t["na_note"].format(n=tally["NotApplicable"]) + ("。" if lead.endswith("。") else ".")
     intact = len(record["artifacts"]) - len(broken)
@@ -1353,7 +1367,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
              "cool" if invalid else ""),
             # Declared names, not evidence: no tone, so it never reads as a pass or a failure.
             (t["kpi_reviewers"], f'{others}<small> / {len(observations)}</small>', ""),
-            (t["gate"], esc(t["gate_n"].format(n=len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
+            (t["gate"], esc(counted(t, "gate_n", len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
     parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
@@ -1381,7 +1395,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
         items = [f'<li><a href="#{esc(c["id"])}" class="nw">{esc(c["id"])}</a> {chip(evaluation[c["id"]]["effective"])}'
                  f'<span class="what">{esc(c.get("statement", ""))}'
                  f'<span class="note">{esc(verdict_reason(c, evaluation[c["id"]]))}</span></span></li>' for c in pending]
-        items += [f'<li><span class="vio">VIOLATION</span><span class="what">{esc(v)}</span></li>' for v in gate]
+        items += [f'<li><span class="vio">{esc(t["violation"])}</span><span class="what">{esc(v)}</span></li>' for v in gate]
         parts.append(f'<section class="attention {tone}" id="attention"><h2>{esc(t["attention"])} '
                      f'<span class="count">{len(pending) + len(gate)}</span></h2>'
                      + (f'<p class="note">{esc(t["gate_note"])}</p>' if gate else "")

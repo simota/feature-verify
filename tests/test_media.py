@@ -1315,18 +1315,36 @@ class Dashboard(unittest.TestCase):
         self.merge_criterion()
         page, _ = self.page()
         self.assertIn('<h1 id="verdict">No problems found</h1>', page)
-        self.assertIn("All 1 acceptance criteria are verified by evidence.", page)
+        self.assertIn("The one acceptance criterion is verified by evidence.", page)
         self.assertNotIn("VIOLATION", page)
+        # A verified row has nothing to explain: its reason cell is empty, not "no required levels".
+        self.assertIn('<td class="note"></td></tr>', page)
+        self.assertNotIn("no required levels", page)
         self.merge({"criteria": [{"id": "AC-002", "statement": "coupon", "levels": ["unit", "e2e"], "verdict": "Partial",
                                   "checks": [{"run": "RUN-001", "test": "cart::test_other", "level": "unit"}]}]})
         page, _ = self.page()
         self.assertIn('<h1 id="verdict">Needs attention: not fully verified</h1>', page)
         self.assertIn("No failure was found.", page)
+        self.assertIn("1 acceptance criterion is not fully verified.", page)
+        self.assertIn("The gate reports 1 violation.", page)
+        self.assertIn('<dd>1 violation</dd>', page)
         self.assertIn("AC-002 is Partial; name it in limitations or decisions", page)   # the gate at render time
         (self.out / "evidence/screenshot/ART-006-cart.png").write_bytes(b"edited")
         page, _ = self.page()
         self.assertIn('<h1 id="verdict">Problems found</h1>', page)
-        self.assertIn("1 evidence files changed or went missing since capture.", page)
+        self.assertIn("1 evidence file changed or went missing since capture.", page)
+        code, _ = fixtures.quiet(render.main, str(self.out), "--lang", "ja")
+        self.assertEqual(code, 0)
+        self.assertIn('<span class="vio">違反</span>', (self.out / "dashboard.html").read_text())
+
+    def test_both_languages_have_the_same_labels_and_counts_agree_in_english(self):
+        self.assertEqual(set(render.TEXT["ja"]), set(render.TEXT["en"]))
+        en, ja = render.TEXT["en"], render.TEXT["ja"]
+        self.assertEqual(render.counted(en, "gate_n", 1), "1 violation")
+        self.assertEqual(render.counted(en, "gate_n", 0), "0 violations")
+        self.assertEqual(render.counted(en, "truncated", 2), "2 more lines not shown or compared")
+        self.assertEqual(render.counted(ja, "gate_n", 1), "違反 1 件")
+        self.assertEqual(render.counted(en, "empty", 0), "No acceptance criteria are recorded.")
 
     def test_each_review_is_labelled_by_who_made_it_and_counted_without_a_tone(self):
         self.assertEqual(render.reviewer_kind({}, "Claude Code (m)"), "self")       # names no one: the assessor's
