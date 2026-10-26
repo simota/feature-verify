@@ -1399,6 +1399,16 @@ class Dashboard(unittest.TestCase):
         folded = render.run_details(run, {}, {}, {}, render.TEXT["en"])
         self.assertIn('<details open><summary>Test cases 2 · <span class="failed">✕ 1</span>', folded)
 
+    def test_a_dirty_head_run_is_not_counted_and_says_why(self):
+        (self.repo / "stray.py").write_text("x = 1\n")      # untracked and not ignored: the run is dirty
+        code, _ = self.run_suite("unit", "head")
+        self.assertEqual(code, 3)
+        page, _ = self.page()
+        self.assertIn('<dl class="kpi cool"><dt>Runs that count</dt><dd>0<small> / 1</small>', page)
+        row = page.split('<tr id="RUN-001">', 1)[1].split("</tr>", 1)[0]
+        self.assertIn('<td class="note"><span class="chip failed">✕</span> RUN-001 ran on a changed checkout; '
+                      'a dirty head run never counts</td>', row)
+
     def test_summary_names_each_criterion_that_is_not_verified(self):
         self.run_suite("unit", "head")
         self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit", "e2e"],

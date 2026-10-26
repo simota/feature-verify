@@ -58,6 +58,37 @@ class CapturedJUnitPaths(unittest.TestCase):
         self.assertEqual(self.result()["computed"], "Failed")
         return alias, run
 
+    def test_a_relative_file_from_another_place_in_the_repository_is_another_test(self):
+        with mock.patch.dict(os.environ, {"JUNIT_FILE": "tests/test_cart.py"}):
+            self.assertEqual(self.run_suite("unit", "head")[0], 0)
+            self.assertEqual(self.run_suite("unit", "base", cwd=self.base_worktree(), status="fail")[0], 0)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit"], "verdict": "Partial",
+                                  "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit",
+                                              "proof": True}]}]})
+        record = fixtures.vrecord.load(self.out)
+        result = fixtures.vrecord.evaluate(self.out, record)[0]["AC-001"]
+        self.assertEqual(result["checks"][0][0], "ok", result["checks"][0])
+        self.assertEqual(result["before"], [[("RUN-002", "failed")]])
+        # The same relative name, reported by a run in another package, is that package's test.
+        base = record["runs"][1]
+        base.update(cwd=os.path.join(base["cwd"], "other"), cwd_in_repo="other")
+        result = fixtures.vrecord.evaluate(self.out, record)[0]["AC-001"]
+        self.assertEqual(result["checks"][0][0], "weak", result["checks"][0])
+        self.assertIn("never shown to fail without the feature", result["checks"][0][1])
+        self.assertEqual(result["before"], [[]])
+
+    def test_a_relative_and_an_absolute_file_from_the_same_place_are_one_test(self):
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)              # file="suite.py"
+        tree = self.base_worktree()
+        with mock.patch.dict(os.environ, {"JUNIT_FILE": str(tree / "suite.py")}):
+            self.assertEqual(self.run_suite("unit", "base", cwd=tree, status="fail")[0], 0)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit"], "verdict": "Partial",
+                                  "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit",
+                                              "proof": True}]}]})
+        result = self.result()
+        self.assertEqual(result["checks"][0][0], "ok", result["checks"][0])
+        self.assertEqual(result["before"], [[("RUN-002", "failed")]])
+
     def test_deleting_an_alias_does_not_erase_a_captured_head_failure(self):
         alias, _ = self.failing_alias()
         before = fixtures.vrecord.sha256_file(self.out / "verification.json")

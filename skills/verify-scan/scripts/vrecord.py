@@ -1173,12 +1173,25 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
             return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
         return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
-    def same_test(other):
+    def place(c, r):
+        # A relative `file` is relative to where its runner ran, which reporters do not agree on;
+        # only runs from the same place in the repository spell the same test file alike. An absolute
+        # one is already relative to the repository's top (case_identity), so it has no such place.
+        return r.get("cwd_in_repo") if c.get("file") and not PurePosixPath(c["file"]).is_absolute() else None
+
+    def same_place(c, other):
+        here, there = place(case, run), place(c, other)
+        return here is None or there is None or here == there
+
+    def same_test(other, anywhere=False):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
+        # Evidence that supports the check (a pass, a before result, a counterexample) must come from
+        # the same place; what weakens it is looked for ANYWHERE, and a head failure by may_be_this_test.
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run_root(run), run_root(other), projects,
-                             paths.get(run["id"]), paths.get(other["id"]))]
+                             paths.get(run["id"]), paths.get(other["id"]))
+                and (anywhere or same_place(c, other))]
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
@@ -1248,15 +1261,15 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if case["status"] != "passed":
         return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
 
-    found = {r["id"]: same_test(r) for r in head_runs if r["id"] not in invalid}
+    found = {r["id"]: same_test(r, anywhere=True) for r in head_runs if r["id"] not in invalid}
     ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
-    statuses = [(rid, cases[0]["status"]) for rid, cases in found.items() if len(cases) == 1]
     if ambiguous:
         return "weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity"
-    skipped = [rid for rid, status in statuses if status != "passed"]
+    skipped = [rid for rid, cases in found.items() if cases and cases[0]["status"] != "passed"]
     if skipped:
         return "weak", f"{check['test']} did not pass in {', '.join(skipped)}; skipped is not a pass"
-    statuses = [(rid, status) for rid, status in statuses if status == "passed"]
+    statuses = [(r["id"], "passed") for r in head_runs if r["id"] not in invalid
+                for cases in [same_test(r)] if len(cases) == 1 and cases[0]["status"] == "passed"]
     unusable = [invalid[r["id"]] for r in head_runs if r["id"] in invalid]
     if unusable:
         return "weak", "; ".join(unusable)
@@ -1389,8 +1402,11 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         return "missing", f"cites unknown run {check['run']}"
     if run.get("level") != PERF_LEVEL:
         return "weak", f"{run['id']} is a {run.get('level')} run, cited as perf"
+    # Like a unit/e2e check, a cited run that cannot count is reported only after the clean head
+    # runs of its probe are compared: citing a dirty or base run must not hide a known failure.
+    cited_problem = None
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        return "weak", f"{run['id']} is not a clean run at the pinned head"
+        cited_problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
     budget = criterion.get("budget")
     if not budget:
         return "missing", "no budget declared; merge one in PLAN, before the first perf run"
@@ -1400,7 +1416,7 @@ def _perf_status(check, criterion, record, runs, invalid, details):
     # intact runs already prove. Its samples and host do not enter the comparison.
     head = [r for r in head if r["id"] not in invalid]
     if not head:
-        return "weak", "; ".join(unusable)
+        return cited_problem or ("weak", "; ".join(unusable))
     base = [r for r in runs.values() if r.get("label") == "base" and r.get("level") == PERF_LEVEL
             and r.get("commit") == meta.get("base") and same_probe(run, r) and r["id"] not in invalid]
     hosts = {json.dumps(r.get("host"), sort_keys=True) for r in head + base}
@@ -1423,6 +1439,8 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         details.append(detail)
         results.append((status, note))
     for wanted in ("failed", "weak"):
+        if wanted == "weak" and cited_problem:
+            return cited_problem
         if wanted == "weak" and unusable:
             return "weak", "; ".join(unusable)
         if wanted == "weak" and comparison_problem:

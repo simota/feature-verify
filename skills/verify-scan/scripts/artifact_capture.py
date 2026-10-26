@@ -13,9 +13,9 @@ head, though the FILEs themselves may sit untracked inside it. With
 clean checkout of the pinned base (a worktree at `meta.base`). Each FILE must
 have a suffix of its kind (.png .jpg .jpeg .webp, .webm .mp4 .mov, .zip) and
 start like one (an image header, a WebM/MP4/QuickTime container, a zip), and
-a FILE whose bytes are committed at head (a design mock, a fixture image, or a
-copy of one) is refused. The file must have been written within the last
-`--max-age` seconds (default 3600): that catches a picture left over from an
+a FILE whose bytes are committed at head or base (a design mock, a fixture
+image, or a copy of one) is refused. The file must have been written within
+the last `--max-age` seconds (default 3600): that catches a picture left over from an
 earlier session, not a fresh copy of an old one, so the reviewer still compares
 what it shows with the build under review. Prefer `run_capture.py --collect`: a test run ties the
 picture to an assertion, a manual capture only to a commit.
@@ -147,9 +147,10 @@ def main(argv=None):
                                   f"not a clean checkout of the pinned {pin}")
             # Compared by content, so a copy of a committed mock or fixture image is refused wherever it is.
             # --full-tree: meta.repo may be a package inside a monorepo; mocks live anywhere in it.
-            # The pinned head's tree too: a before capture's checkout is the base, which lacks a mock
-            # the change itself committed.
-            committed = {entry.split()[2] for tree in {"HEAD", record["meta"]["head"]} for entry in
+            # Both pinned trees, whichever the checkout is: a before capture's base lacks a mock the
+            # change committed, and an after capture's head lacks one the change deleted.
+            pins = {record["meta"]["head"], record["meta"].get("base")} - {None}
+            committed = {entry.split()[2] for tree in {"HEAD", *pins} for entry in
                          git(repo, "ls-tree", "-r", "-z", "--full-tree", tree).split("\0")
                          if len(entry.split()) > 2 and entry.split()[1] == "blob"}
             hashes = [{blob} for blob in
@@ -158,7 +159,7 @@ def main(argv=None):
             # checkout writes. Use each pin's own attributes: base may not know a filter or media
             # path that head added. Attribute snapshots never change the user's index or checkout.
             top = git(repo, "rev-parse", "--show-toplevel")
-            for tree in {commit, record["meta"]["head"]}:
+            for tree in {commit, *pins}:
                 with pinned_attributes(repo, tree) as attributes:
                     for path_spec in representative_media_paths(repo, attributes):
                         filtered = attributes.git("hash-object", f"--path={path_spec}", "--",

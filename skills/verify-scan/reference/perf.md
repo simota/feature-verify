@@ -114,7 +114,10 @@ An unusable head run never contributes samples or machine information to the
 comparison. A limit or relative regression already proved by the usable runs
 stays `failed` when another head run is unusable, so its cited check cannot be
 removed. Without such a failure, that unusable run keeps the level `weak`,
-even if the usable samples are within budget.
+even if the usable samples are within budget. The same holds for a check
+citing a run that cannot count (a dirty head run, a base run): the clean head
+runs of that probe are still compared, so their failure stays `failed`, and
+otherwise the citation keeps the check `weak`.
 
 An absolute limit failure needs no base comparison: one usable head sample
 past the limit fails even if base is missing, either side has fewer than five

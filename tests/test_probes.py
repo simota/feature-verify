@@ -251,6 +251,28 @@ class Probes(unittest.TestCase):
         self.assertEqual(result["levels"]["perf"][0], "failed")
         self.assertIn("past the limit 0.01", result["levels"]["perf"][1])
 
+    def test_citing_a_run_that_cannot_count_does_not_hide_a_limit_failure(self):
+        self.perf_criterion({"wall_s": {"max_regression": 1.0, "limit": 0.01}})
+        self.timed("base")
+        self.timed("head")                                      # RUN-002: clean, past the limit
+        (self.repo / "stray.py").write_text("x = 1\n")
+        code, text = self.timed("head")                         # RUN-003: the same probe, dirty
+        self.assertEqual(code, 3, text)
+        self.assertEqual(self.cite("RUN-003", "Unverified")[0], 0)
+        status, note = self.evaluate()["levels"]["perf"]
+        self.assertEqual(status, "failed", note)
+        self.assertIn("past the limit 0.01", note)
+        code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out), "--no-render")
+        self.assertEqual(code, 1, text)
+        self.assertIn("AC-001 declares Unverified but its evidence shows a failure", text)
+        # The failure stays cited: the merge refuses to drop the check that shows it.
+        self.assertEqual(self.merge({"criteria": [{"id": "AC-001", "checks": []}]})[0], 1)
+        # Nor does a base run of the probe, cited in its place, hide it.
+        record = fixtures.vrecord.load(self.out)
+        record["criteria"][0]["checks"] = [{"run": "RUN-001", "level": "perf"}]
+        status, note = fixtures.vrecord.evaluate(self.out, record)[0]["AC-001"]["levels"]["perf"]
+        self.assertEqual(status, "failed", note)
+
     def test_a_head_past_the_limit_fails_when_the_base_measured_zero(self):
         # The old code wrote no errors (base median 0): no relative change can be measured, but the
         # absolute limit needs no base, and a head past it is a failure, not a weak level.

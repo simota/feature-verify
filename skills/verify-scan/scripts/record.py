@@ -130,6 +130,18 @@ def check_budget_first(c, prior, runs):
                           "directory already has one, so start over in a new one")
 
 
+def citation(item):
+    """A check or observation with its defaults spelled out: `"state": "after"` and `"proof": false`
+    cite the same evidence as leaving them out, so re-sending one is not an edit."""
+    if "artifact" in item:
+        return {**item, "state": item.get("state", "after")}
+    return {**item, "proof": bool(item.get("proof"))}
+
+
+def cites(items, item):
+    return citation(item) in [citation(i) for i in items]
+
+
 def check_scope_kept(c, prior, failed, broken=(), unbound=()):
     """What a criterion requires cannot be narrowed once recorded, and evidence of a failure
     cannot be dropped or rewritten: either would turn a computed Failed or Partial into Verified."""
@@ -144,7 +156,7 @@ def check_scope_kept(c, prior, failed, broken=(), unbound=()):
         raise RecordError(f"{c['id']}: levels {sorted(dropped)} are recorded and cannot be removed")
     for item in failed:
         section = "checks" if "run" in item else "observations"
-        if section in c and item not in c[section]:
+        if section in c and not cites(c[section], item):
             cited = item.get("test") or item.get("artifact") or item["run"]
             raise RecordError(f"{c['id']}: {cited} shows a failure and stays cited; declare Failed instead")
     # A missing or changed artifact makes a previously failing item weak, not exonerated. Until
@@ -153,7 +165,7 @@ def check_scope_kept(c, prior, failed, broken=(), unbound=()):
     # Unbound JUnit paths can likewise hide which test a recorded failure belongs to.
     if broken or unbound:
         for section in ("checks", "observations"):
-            if section in c and any(item not in c[section] for item in prior.get(section, [])):
+            if section in c and any(not cites(c[section], item) for item in prior.get(section, [])):
                 reason = ("captured evidence is missing or modified" if broken
                           else "captured JUnit file identities cannot be established")
                 raise RecordError(f"{c['id']}: {section} cannot be removed or edited while {reason}; "
