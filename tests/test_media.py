@@ -564,6 +564,23 @@ class Keyframes(unittest.TestCase):
         self.assertTrue(all(f["derived_from"] == video and not f.get("at_s_estimated") for f in frames))
 
     @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_interval_frames_show_the_picture_on_screen_at_their_time(self):
+        # Blue until 1.4 s, then red: the frame at t=1 is still blue, not the red one from 0.4 s later.
+        clip = self.scratch / "late.webm"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:d=1.4:s=64x48:r=10",
+                        "-f", "lavfi", "-i", "color=c=red:d=1.6:s=64x48:r=10", "-filter_complex", "[0][1]concat=n=2:v=1",
+                        "-c:v", "libvpx", str(clip)], check=True)
+        self.assertEqual(fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))[0], 0)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        colours = {}
+        for frame in (a for a in self.artifacts() if a["kind"] == "keyframe"):
+            _, _, rows = imagediff.decode(self.out / frame["path"])
+            red, _, blue = rows[24][128:131]
+            colours[frame["at_s"]] = "red" if red > blue else "blue"
+        self.assertEqual(colours, {0: "blue", 1: "blue", 2: "red"})
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
     def test_scene_mode_finds_the_transition(self):
         video = self.video()
         code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--scene", "0.3", "--no-sheet")

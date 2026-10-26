@@ -9,7 +9,8 @@ from the video artifact with ffmpeg and registers each one as a `keyframe`
 artifact with `derived_from` pointing at the video, so a `video` observation
 cites frames whose origin is checkable.
 
-- `--every SECONDS` (default 1): one frame per interval
+- `--every SECONDS` (default 1): one frame per interval, the one on screen at
+  each multiple of SECONDS (never a later frame labelled with that time)
 - `--scene THRESHOLD` (0 < THRESHOLD < 1): the first frame, then a frame
   wherever the picture changes by more than THRESHOLD, so a short toast or a
   page transition is not skipped between two interval samples. UI changes
@@ -94,7 +95,9 @@ def extract(binary, source, scratch, args):
         selections = [["-vf", f"select='eq(n\\,0)+gt(scene\\,{args.scene})',showinfo", option, "vfr"]
                       for option in ("-fps_mode", "-vsync")]
     else:
-        selections = [["-vf", f"fps=1/{args.every},showinfo"]]
+        # round=up: each tick shows the last frame presented at or before it. The default (near)
+        # takes a frame up to half an interval later, labelled with the tick's earlier time.
+        selections = [["-vf", f"fps=1/{args.every}:round=up,showinfo"]]
     for selection in selections:
         proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe",
                                "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
