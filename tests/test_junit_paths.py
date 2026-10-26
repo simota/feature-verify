@@ -77,6 +77,18 @@ class CapturedJUnitPaths(unittest.TestCase):
         self.assertIn("never shown to fail without the feature", result["checks"][0][1])
         self.assertEqual(result["before"], [[]])
 
+    def test_a_relative_and_an_absolute_file_from_the_same_place_are_one_test(self):
+        self.assertEqual(self.run_suite("unit", "head")[0], 0)              # file="suite.py"
+        tree = self.base_worktree()
+        with mock.patch.dict(os.environ, {"JUNIT_FILE": str(tree / "suite.py")}):
+            self.assertEqual(self.run_suite("unit", "base", cwd=tree, status="fail")[0], 0)
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit"], "verdict": "Partial",
+                                  "checks": [{"run": "RUN-001", "test": "cart::test_total", "level": "unit",
+                                              "proof": True}]}]})
+        result = self.result()
+        self.assertEqual(result["checks"][0][0], "ok", result["checks"][0])
+        self.assertEqual(result["before"], [[("RUN-002", "failed")]])
+
     def test_deleting_an_alias_does_not_erase_a_captured_head_failure(self):
         alias, _ = self.failing_alias()
         before = fixtures.vrecord.sha256_file(self.out / "verification.json")

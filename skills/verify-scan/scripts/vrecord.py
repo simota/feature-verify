@@ -1175,8 +1175,13 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
     def place(c, r):
         # A relative `file` is relative to where its runner ran, which reporters do not agree on;
-        # only runs from the same place in the repository spell the same test file alike.
+        # only runs from the same place in the repository spell the same test file alike. An absolute
+        # one is already relative to the repository's top (case_identity), so it has no such place.
         return r.get("cwd_in_repo") if c.get("file") and not PurePosixPath(c["file"]).is_absolute() else None
+
+    def same_place(c, other):
+        here, there = place(case, run), place(c, other)
+        return here is None or there is None or here == there
 
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
@@ -1186,7 +1191,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run_root(run), run_root(other), projects,
                              paths.get(run["id"]), paths.get(other["id"]))
-                and place(case, run) == place(c, other)]
+                and same_place(c, other)]
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
