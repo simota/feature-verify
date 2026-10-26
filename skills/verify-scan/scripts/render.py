@@ -1276,10 +1276,11 @@ def verdict_reason(c, result):
     """Why a criterion is not Verified: its rationale when declared out of scope or more cautious than
     the evidence, else its evidence gaps."""
     if result["computed"] == "NotApplicable":
-        return c.get("rationale", "")
+        return c.get("rationale", "") or "no rationale recorded"
     if result["effective"] != result["computed"]:
         return f"declared {result['effective']} (evidence: {result['computed']}); {c.get('rationale', '')}".rstrip("; ")
-    return "; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
+    return ("; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
+            or "no required levels")
 
 
 def verdict_tally(evaluation):
@@ -1511,7 +1512,7 @@ def render_locked(out, lang):
     parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))
     parts.append(f"<script>{SCRIPT}</script></body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
-    print(f"rendered {out / 'dashboard.html'}")
+    print(one_line(f"rendered {out / 'dashboard.html'}"))
     for line in summary_lines(record, evaluation):
         print(line)
 

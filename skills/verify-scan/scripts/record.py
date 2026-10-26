@@ -44,8 +44,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, PERF_LEVEL, RecordError, evaluate_all, failed_evidence, git, git_commit, load, locked, observation_key, parse_json,
-    save, utc_now, wait_for_own_children,
+    LOCK, PERF_LEVEL, RecordError, evaluate_all, failed_evidence, git, git_commit, load, locked, observation_key, one_line,
+    parse_json, save, utc_now, wait_for_own_children,
 )
 
 from validation import (  # noqa: E402
@@ -91,8 +91,8 @@ def init(args):
             raise RecordError(f"{out} is not empty; another initializer may have written it")
         (out / "evidence").mkdir()
         save(out, record)
-    print(f"created {out / 'verification.json'} head={meta['head'][:12]}"
-          + (f" base={meta['base'][:12]}" if "base" in meta else ""))
+    print(one_line(f"created {out / 'verification.json'} head={meta['head'][:12]}"
+                   + (f" base={meta['base'][:12]}" if "base" in meta else "")))
     if not args.lang:
         print("note: no --lang given; the report will be in Japanese (pass --lang en for English)", file=sys.stderr)
 
@@ -164,7 +164,7 @@ def merge(args):
     out = Path(args.out)
     with locked(out):
         record = merge_locked(out, args.fragments)
-    print(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}")
+    print(one_line(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}"))
     # A typo in a cited ID is merged (a later capture may still record it) but said at once,
     # not first at the gate.
     runs = {run["id"] for run in record["runs"]}

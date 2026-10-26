@@ -81,8 +81,10 @@ PRINTED_CONTROLS = {**BIDI_CONTROLS, **dict.fromkeys([*range(0x20), 0x7F, *range
 def one_line(text):
     """Record text in a printed line (a summary, a violation): one line, displayed as stored, so a
     rationale, a test name or a name the code under test reported cannot add a line of its own,
-    rewrite one printed before it, or reorder what follows it."""
-    return " ".join(str(text).translate(PRINTED_CONTROLS).split())
+    rewrite one printed before it, or reorder what follows it. A lone surrogate (a non-UTF-8 path,
+    kept by the record as \\udcXX) is spelled as its escape: printed to a strict UTF-8 stream, it
+    would crash the summary or the gate after the work was saved."""
+    return " ".join(str(text).translate(PRINTED_CONTROLS).split()).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def wait_for_own_children():
@@ -1577,8 +1579,10 @@ def evaluate_all(out, record, junit_path_problems=None):
                       if level in OBSERVED_LEVELS else [])
             if any(s == "failed" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] == "failed")
-            elif not items or (states and "after" not in states):
+            elif not items:
                 levels[level] = ("missing", "no evidence cited")
+            elif states and "after" not in states:
+                levels[level] = ("missing", f"no after {level} at the pinned head cited")
             elif any(s != "ok" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] != "ok")
             elif states and "before" not in states:

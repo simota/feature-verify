@@ -1416,6 +1416,34 @@ class Dashboard(unittest.TestCase):
         self.assertIn("AC-001 NotApplicable: export was removed", text)
         self.assertNotIn("no evidence cited", text)
 
+    def test_summary_gives_a_reason_for_every_criterion_it_names(self):
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "verdict": "Unverified"},
+                                 {"id": "AC-002", "statement": "export", "levels": ["unit", "visual"],
+                                  "expected": {"before:visual": "the old total"}, "verdict": "Unverified"}]})
+        self.merge({"criteria": [{"id": "AC-002", "observations": [
+            {"artifact": "ART-009", "level": "visual", "state": "before", "expected": "the old total",
+             "observed": "the old total", "matches": True}]}]})
+        _, text = self.page()
+        self.assertIn("AC-001 Unverified: no required levels", text)
+        # A cited before picture is evidence; what is missing is the picture after the change.
+        self.assertIn("AC-002 Unverified: unit: no evidence cited; visual: no after visual at the pinned head cited",
+                      text)
+
+    def test_a_non_utf8_name_in_the_record_is_printed_as_its_escape(self):
+        # A checkout under a non-UTF-8 directory keeps the name as a lone surrogate; a strict UTF-8
+        # stdout (any UTF-8 locale but C) must not turn the summary or the gate into a traceback.
+        self.run_suite("unit", "head")
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit"], "verdict": "Verified",
+                                  "checks": [{"run": "RUN-001", "test": "caf\udce9::total", "level": "unit"}]}]})
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8:strict"}
+        for script, args in (("render.py", ["--lang", "en"]), ("contract_check.py", ["--no-render"])):
+            with self.subTest(script=script):
+                proc = subprocess.run([sys.executable, str(fixtures.SCRIPTS / script), str(self.out), *args],
+                                      capture_output=True, env=env)
+                self.assertNotIn(b"Traceback", proc.stderr, proc.stderr)
+                self.assertIn(b"caf\\udce9::total is not in RUN-001", proc.stdout)
+                self.assertEqual(proc.returncode, 0 if script == "render.py" else 1, proc.stderr)
+
     def test_keyframes_link_into_their_video_and_credit_it(self):
         video = self.scratch / "clip.webm"
         video.write_bytes(fixtures.WEBM)
