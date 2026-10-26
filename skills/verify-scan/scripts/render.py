@@ -103,6 +103,7 @@ TEXT = {
            "tally": "{verdict} {count} 件 / 全 {total} 件",
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
            "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
+           "dirty_run": "{id} は変更のある作業ツリーで実行されました。dirty なヘッド実行は数えません",
            "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ",
            "counter": "反証用の変更あり",
            "conclusion": "結論", "good": "問題なし", "warn": "要確認：検証が完了していません", "bad": "問題あり",
@@ -161,6 +162,7 @@ TEXT = {
            "narration_stale": "This narration speaks captions that differ from the current observations; run narrate.py again",
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
+           "dirty_run": "{id} ran on a changed checkout; a dirty head run never counts",
            "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
            "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose",
            "conclusion": "Conclusion", "good": "No problems found", "warn": "Needs attention: not fully verified",
@@ -1453,12 +1455,15 @@ def render_locked(out, lang):
     t = TEXT[lang]
     evaluation, broken, invalid = evaluate_all(out, record)
     gate = list(record_violations(record, evaluation, broken))
+    # No check counts a dirty head run, but evaluate_all's run problems do not name it: the page does.
+    uncounted = {**{run["id"]: t["dirty_run"].format(id=run["id"]) for run in record["runs"]
+                    if run["label"] == "head" and run.get("dirty")}, **invalid}
     arts = {a["id"]: a for a in record["artifacts"]}
     meta = record["meta"]
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
     cited_arts, cited_tests = citations(record)
     tally = verdict_tally(evaluation)
-    tone, top = hero(record, evaluation, tally, broken, invalid, gate, t)
+    tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t)
     texts = read_texts(out, record, broken)
     overview = comparison(record, evaluation, arts, broken, t, texts, out)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
@@ -1505,7 +1510,7 @@ def render_locked(out, lang):
                                    record["meta"].get("lang", "ja"), meta.get("assessor", ""))
                  for c in record["criteria"])
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
-    parts.append(runs_section(record, arts, broken, invalid, cited_tests, t))
+    parts.append(runs_section(record, arts, broken, uncounted, cited_tests, t))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'
                  f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>')
     images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
