@@ -25,6 +25,9 @@ PROBE = textwrap.dedent("""\
     else:
         time.sleep(float(os.environ.get("PROBE_DELAY_" + status.upper(), "0.05")))
         Path("out/metrics.json").write_text(json.dumps({"rows": 100}))
+        lag = float(os.environ.get("PROBE_CLOCK_LAG", "0"))   # a mount whose clock runs behind
+        if lag:
+            os.utime("out/metrics.json", (time.time() - lag, time.time() - lag))
         sys.exit(int(os.environ.get("PROBE_EXIT", "0")))
 """)
 
@@ -105,6 +108,16 @@ class Probes(unittest.TestCase):
             self.assertGreaterEqual(sample["cpu_s"], 0)
             self.assertEqual(sample["metrics"], {"rows": 100})
         self.assertEqual(set(run["host"]), {"node", "system", "release", "machine", "cpus"})
+
+    def test_metrics_on_a_mount_whose_clock_lags_are_still_this_repetitions(self):
+        # Freshness compares file times with the file system's clock, as for JUnit and --output.
+        real = fixtures.run_capture.filesystem_now
+        with mock.patch.object(fixtures.run_capture, "filesystem_now", side_effect=lambda fd: real(fd) - 3):
+            code, text = self.timed("head", repeat=2, env={"PROBE_CLOCK_LAG": "3"})
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("was not written by this repetition", text)
+        run = fixtures.vrecord.load(self.out)["runs"][0]
+        self.assertEqual([s["metrics"] for s in run["samples"]], [{"rows": 100}] * 2)
 
     def test_metrics_nested_past_the_recursion_limit_are_a_problem_not_a_crash(self):
         self.probe.write_text("from pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
@@ -418,6 +431,16 @@ class Probes(unittest.TestCase):
         run = fixtures.vrecord.load(self.out)["runs"][0]
         self.assertTrue(run["timed_out"])
         self.assertLess(run["duration_s"], 3)               # the warm-up was stopped, nothing more ran
+
+    def test_an_unusable_output_run_is_captured_again_not_started_over(self):
+        # An output level has no checks for a bad head run to block: only its own files cannot be cited.
+        code, text = self.capture("output", "head", "--output", "out/answer.json", "--timeout", "0.001")
+        self.assertEqual(code, 3, text)
+        self.assertIn("UNUSABLE (RUN-001 timed out", text)
+        self.assertIn("this output run cannot be cited; fix the cause and capture it again", text)
+        self.assertNotIn("start over", text)
+        code, text = self.capture("output", "head", "--output", "out/answer.json")
+        self.assertEqual(code, 0, text)
 
     def test_the_budget_comes_before_any_perf_run_and_never_changes(self):
         self.perf_criterion()

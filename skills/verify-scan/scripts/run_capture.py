@@ -103,6 +103,8 @@ from validation import METRIC_NAME  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 OVERLAY_TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
+# Seconds to wait for a test group this user may not kill (run through sudo) to end by itself.
+STOP_GRACE = 10
 
 
 def file_state(path):
@@ -234,15 +236,30 @@ def execute(command, cwd, log, timeout, lock_fd=None, usage=None):
             return None, True
     finally:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            # Gone, or (macOS) only zombies left in the group: nothing to stop.
-            pass
-        process.wait()
-        if lock_fd is not None:
-            os.ftruncate(lock_fd, 0)
-        # Recording the group may have failed before the mask was restored; it is stopped now.
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
+            stop_group(process)
+            if lock_fd is not None:
+                os.ftruncate(lock_fd, 0)
+        finally:
+            # Recording the group may have failed before the mask was restored; it is stopped now.
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
+
+
+def stop_group(process):
+    """Kill PROCESS's group and reap its leader, waiting at most STOP_GRACE seconds for a leader
+    this user may not signal: a test run through sudo that hangs never ends on its own."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # Only zombies left in the group (macOS), which the wait reaps at once, or a group running as
+        # another user. Its ID stays in the capture lock, so the next capture refuses while it runs.
+        try:
+            process.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            raise RecordError(f"the test process group {process.pid} runs as another user and could not be "
+                              f"stopped; stop it (sudo kill -- -{process.pid}) and capture again") from None
+    process.wait()
 
 
 def reap_with_usage(process):
@@ -321,7 +338,11 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
             # even if the next execution repairs the path.
             problems.append(f"{label}: cannot inspect {metrics} before execution ({exc})")
             state_before, state_known = None, False
+        # The file system's clock, as for JUnit and --output: a mount whose clock lags the host's
+        # must not make the command's own numbers look written before this repetition.
         since, usage = time.time(), {}
+        if lock_fd is not None:
+            since = min(since, filesystem_now(lock_fd))
         exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd, usage)
         if timed_out:
             break
@@ -814,6 +835,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"))
     for problem in run.get("capture_problems", []):
         print(f"  problem: {one_line(problem)}")
+    if unusable and args.level == "output":
+        # An output level has no checks: only an observation citing this run's files is weak.
+        print(f"UNUSABLE ({one_line(unusable)}): this output run cannot be cited; fix the cause and capture it again")
+        return 3
     if unusable:
         # Every clean head run of a level counts against that level's checks (record-schema.md).
         print(f"UNUSABLE ({one_line(unusable)}): no {args.level} check can be ok in this output directory; fix the "
