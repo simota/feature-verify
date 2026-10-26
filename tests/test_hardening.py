@@ -1366,6 +1366,29 @@ class EvidenceGate(unittest.TestCase):
             status, timed_out = run_capture.execute([sys.executable, "-c", "pass"], self.out, log, 10)
         self.assertEqual((status, timed_out), (0, False))
 
+    def test_a_timed_out_group_that_cannot_be_killed_does_not_hang_the_capture(self):
+        # A test run through sudo: its group belongs to another user, so SIGKILL is refused.
+        real_killpg = os.killpg
+        started = []
+        real_popen = run_capture.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+        self.addCleanup(lambda: [real_killpg(p.pid, signal.SIGKILL) for p in started if p.poll() is None])
+        lock = os.open(self.out / "capture.lock", os.O_CREAT | os.O_RDWR)
+        self.addCleanup(os.close, lock)
+        with mock.patch.object(run_capture.os, "killpg", side_effect=PermissionError("EPERM")), \
+                mock.patch.object(run_capture.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(run_capture, "STOP_GRACE", 0.5), \
+                (self.out / "process.log").open("wb") as log:
+            began = time.monotonic()
+            with self.assertRaisesRegex(vrecord.RecordError, "could not be stopped"):
+                run_capture.execute([sys.executable, "-c", "import time; time.sleep(30)"], self.out, log, 0.2, lock)
+        self.assertLess(time.monotonic() - began, 10)
+        # The group stays in the capture lock, so the next capture refuses while it runs.
+        self.assertTrue(os.pread(lock, 32, 0).decode().startswith(f"{started[0].pid} "))
+
     def test_a_busy_checkout_refuses_a_second_capture(self):
         repo = self.out / "repo"
         subprocess.run(["git", "init", "-q", str(repo)], check=True)

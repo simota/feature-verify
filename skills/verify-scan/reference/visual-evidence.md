@@ -108,7 +108,8 @@ python3 <skill>/scripts/keyframes.py <out> ART-012 --every 0.5 --max 16
 
 Each frame is a `keyframe` artifact with `derived_from` set to the video,
 `at_s` (its presentation time from ffmpeg's numbered `showinfo` frame records,
-rounded to milliseconds) and `width`/`height`. Decimal and scientific notation
+rounded to milliseconds; with `--every`, the frame on screen at that time, never a
+later one) and `width`/`height`. Decimal and scientific notation
 are accepted; video metadata is not a source of timestamps or duration.
 Missing, malformed, non-finite, negative or misaligned frame times fall back
 to interval positions marked `at_s_estimated`, or unknown times in scene mode.

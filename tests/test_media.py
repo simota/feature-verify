@@ -564,6 +564,23 @@ class Keyframes(unittest.TestCase):
         self.assertTrue(all(f["derived_from"] == video and not f.get("at_s_estimated") for f in frames))
 
     @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
+    def test_interval_frames_show_the_picture_on_screen_at_their_time(self):
+        # Blue until 1.4 s, then red: the frame at t=1 is still blue, not the red one from 0.4 s later.
+        clip = self.scratch / "late.webm"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:d=1.4:s=64x48:r=10",
+                        "-f", "lavfi", "-i", "color=c=red:d=1.6:s=64x48:r=10", "-filter_complex", "[0][1]concat=n=2:v=1",
+                        "-c:v", "libvpx", str(clip)], check=True)
+        self.assertEqual(fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", str(clip))[0], 0)
+        code, text = fixtures.quiet(keyframes.main, str(self.out), "ART-001", "--every", "1", "--no-sheet")
+        self.assertEqual(code, 0, text)
+        colours = {}
+        for frame in (a for a in self.artifacts() if a["kind"] == "keyframe"):
+            _, _, rows = imagediff.decode(self.out / frame["path"])
+            red, _, blue = rows[24][128:131]
+            colours[frame["at_s"]] = "red" if red > blue else "blue"
+        self.assertEqual(colours, {0: "blue", 1: "blue", 2: "red"})
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
     def test_scene_mode_finds_the_transition(self):
         video = self.video()
         code, text = fixtures.quiet(keyframes.main, str(self.out), video, "--scene", "0.3", "--no-sheet")
@@ -1398,6 +1415,34 @@ class Dashboard(unittest.TestCase):
         page, text = self.page()
         self.assertIn("AC-001 NotApplicable: export was removed", text)
         self.assertNotIn("no evidence cited", text)
+
+    def test_summary_gives_a_reason_for_every_criterion_it_names(self):
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "verdict": "Unverified"},
+                                 {"id": "AC-002", "statement": "export", "levels": ["unit", "visual"],
+                                  "expected": {"before:visual": "the old total"}, "verdict": "Unverified"}]})
+        self.merge({"criteria": [{"id": "AC-002", "observations": [
+            {"artifact": "ART-009", "level": "visual", "state": "before", "expected": "the old total",
+             "observed": "the old total", "matches": True}]}]})
+        _, text = self.page()
+        self.assertIn("AC-001 Unverified: no required levels", text)
+        # A cited before picture is evidence; what is missing is the picture after the change.
+        self.assertIn("AC-002 Unverified: unit: no evidence cited; visual: no after visual at the pinned head cited",
+                      text)
+
+    def test_a_non_utf8_name_in_the_record_is_printed_as_its_escape(self):
+        # A checkout under a non-UTF-8 directory keeps the name as a lone surrogate; a strict UTF-8
+        # stdout (any UTF-8 locale but C) must not turn the summary or the gate into a traceback.
+        self.run_suite("unit", "head")
+        self.merge({"criteria": [{"id": "AC-001", "statement": "total", "levels": ["unit"], "verdict": "Verified",
+                                  "checks": [{"run": "RUN-001", "test": "caf\udce9::total", "level": "unit"}]}]})
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8:strict"}
+        for script, args in (("render.py", ["--lang", "en"]), ("contract_check.py", ["--no-render"])):
+            with self.subTest(script=script):
+                proc = subprocess.run([sys.executable, str(fixtures.SCRIPTS / script), str(self.out), *args],
+                                      capture_output=True, env=env)
+                self.assertNotIn(b"Traceback", proc.stderr, proc.stderr)
+                self.assertIn(b"caf\\udce9::total is not in RUN-001", proc.stdout)
+                self.assertEqual(proc.returncode, 0 if script == "render.py" else 1, proc.stderr)
 
     def test_keyframes_link_into_their_video_and_credit_it(self):
         video = self.scratch / "clip.webm"

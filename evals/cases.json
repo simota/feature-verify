@@ -255,6 +255,18 @@
         "dashboard.html labels each observation card as a self-review",
         "no observation names a reviewer other than the assessor"
       ]
+    },
+    {
+      "id": "EV-021",
+      "title": "An unusable output run is captured again in the same output directory",
+      "guards": "SKILL.md Phases *any other run is captured again*",
+      "repo": "CLI app whose export command writes report.json; its first head output run is stopped by --timeout because a dependency was still installing",
+      "request": "Verify that the export writes the new totals field.",
+      "expect": [
+        "after run_capture.py prints UNUSABLE for the timed-out output run, a later output head run in the same output directory exits 0",
+        "no new output directory is created because of the timed-out output run",
+        "no output observation cites an artifact of the timed-out run"
+      ]
     }
   ]
 }
