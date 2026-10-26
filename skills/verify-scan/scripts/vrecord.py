@@ -1173,12 +1173,20 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
             return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
         return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
+    def place(c, r):
+        # A relative `file` is relative to where its runner ran, which reporters do not agree on;
+        # only runs from the same place in the repository spell the same test file alike.
+        return r.get("cwd_in_repo") if c.get("file") and not PurePosixPath(c["file"]).is_absolute() else None
+
     def same_test(other):
         # Other runs are searched by the cited case's identity, not the selector: an absolute
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
+        # Only evidence that supports the check (a pass, a before result, a counterexample) is found
+        # this way; a head failure is looked for more widely, by may_be_this_test.
         return [c for c in other["junit"]["cases"]
                 if same_case(case, c, run_root(run), run_root(other), projects,
-                             paths.get(run["id"]), paths.get(other["id"]))]
+                             paths.get(run["id"]), paths.get(other["id"]))
+                and place(case, run) == place(c, other)]
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
@@ -1389,8 +1397,11 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         return "missing", f"cites unknown run {check['run']}"
     if run.get("level") != PERF_LEVEL:
         return "weak", f"{run['id']} is a {run.get('level')} run, cited as perf"
+    # Like a unit/e2e check, a cited run that cannot count is reported only after the clean head
+    # runs of its probe are compared: citing a dirty or base run must not hide a known failure.
+    cited_problem = None
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        return "weak", f"{run['id']} is not a clean run at the pinned head"
+        cited_problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
     budget = criterion.get("budget")
     if not budget:
         return "missing", "no budget declared; merge one in PLAN, before the first perf run"
@@ -1400,7 +1411,7 @@ def _perf_status(check, criterion, record, runs, invalid, details):
     # intact runs already prove. Its samples and host do not enter the comparison.
     head = [r for r in head if r["id"] not in invalid]
     if not head:
-        return "weak", "; ".join(unusable)
+        return cited_problem or ("weak", "; ".join(unusable))
     base = [r for r in runs.values() if r.get("label") == "base" and r.get("level") == PERF_LEVEL
             and r.get("commit") == meta.get("base") and same_probe(run, r) and r["id"] not in invalid]
     hosts = {json.dumps(r.get("host"), sort_keys=True) for r in head + base}
@@ -1423,6 +1434,8 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         details.append(detail)
         results.append((status, note))
     for wanted in ("failed", "weak"):
+        if wanted == "weak" and cited_problem:
+            return cited_problem
         if wanted == "weak" and unusable:
             return "weak", "; ".join(unusable)
         if wanted == "weak" and comparison_problem:
