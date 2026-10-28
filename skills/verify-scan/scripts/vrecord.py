@@ -1410,14 +1410,16 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
 
 def proven_regression(name, rule, head, base):
     """(note, detail, head runs, base runs) of a relative regression that a comparable part of the
-    usable runs already proves: the head and base runs of one machine whose samples all carry the
-    metric, enough of them on each side. A run of another machine, or one without the metric, keeps
-    the level from ok, but it cannot erase that failure; None when no such part fails."""
-    def comparable(r, host):
+    usable runs already proves: the head and base runs of one machine that measured the metric,
+    enough of them on each side. A run of another machine, or one with no value of the metric at all,
+    keeps the level from ok, but it cannot erase that failure; None when no such part fails. A
+    machine whose runs miss the metric in only some samples proves nothing: leaving out those runs
+    would leave out values that may contradict the regression."""
+    def measured(r, host):
         return (json.dumps(r.get("host"), sort_keys=True) == host
-                and None not in metric_values(r["samples"], name, rule))
+                and any(v is not None for v in metric_values(r["samples"], name, rule)))
     for host in sorted({json.dumps(r.get("host"), sort_keys=True) for r in head}):
-        heads, bases = ([r for r in runs if comparable(r, host)] for runs in (head, base))
+        heads, bases = ([r for r in runs if measured(r, host)] for runs in (head, base))
         head_samples = [s for r in heads for s in r["samples"]]
         base_samples = [s for r in bases for s in r["samples"]]
         if min(len(head_samples), len(base_samples)) < MIN_PERF_SAMPLES:

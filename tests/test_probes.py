@@ -499,6 +499,32 @@ class Probes(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("RUN-002 shows a failure and stays cited", text)
 
+    def test_a_run_missing_the_metric_in_some_samples_is_not_left_out_to_prove_a_regression(self):
+        self.probe.write_text(textwrap.dedent("""\
+            import json, os
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            rows = 100 if Path("status.txt").read_text().strip() == "pass" else 50
+            if os.environ.get("FIRST_MISSING"):
+                # Its first repetition writes no rows; the others match the base.
+                counter = Path("out/attempt")
+                attempt = int(counter.read_text()) + 1 if counter.exists() else 1
+                counter.write_text(str(attempt))
+                rows = None if attempt == 2 else 50
+            Path("out/metrics.json").write_text(json.dumps({} if rows is None else {"rows": rows}))
+        """))
+        self.perf_criterion({"rows": {"max_regression": 0.1}})
+        self.assertEqual(self.timed("base")[0], 0)                      # RUN-001: rows 50
+        self.assertEqual(self.timed("head")[0], 0)                      # RUN-002: rows 100
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        self.assertEqual(self.evaluate()["computed"], "Failed")
+        code, text = self.timed("head", 5, {"FIRST_MISSING": "1"})      # RUN-003: none, then 50 ×4
+        self.assertEqual(code, 0, text)
+        # Leaving RUN-003 out would leave out four samples that show no regression.
+        status, note = self.evaluate()["levels"]["perf"]
+        self.assertEqual(status, "weak", note)
+        self.assertIn("a sample has no value", note)
+
     def test_runs_that_cannot_be_compared_still_keep_a_level_within_budget_weak(self):
         self.perf_criterion({"rows": {"max_regression": 0.1}})
         self.assertEqual(self.timed("base")[0], 0)

@@ -626,7 +626,9 @@ class EvidenceGate(unittest.TestCase):
                       "- AC-001 (Partial): not reviewed", "`AC-001` partial", "**AC-001**: partial",
                       "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認",
                       "1. AC-001 (Partial): not reviewed", "2) AC-001: partial", "+ AC-001: partial",
-                      "・AC-001: 未確認", "AC-002 (AC-001): partial", "**AC-002, AC-001 (Partial)**: partial"):
+                      "・AC-001: 未確認", "AC-002 (AC-001): partial", "**AC-002, AC-001 (Partial)**: partial",
+                      "- **`AC-002`**, **`AC-001`**: partial", "**[AC-002]**, **[AC-001]**: partial",
+                      "[`AC-002`], [`AC-001`]: partial", "***AC-002***, ***AC-001***: partial"):
             with self.subTest(entry=entry):
                 self.data["decisions"] = [entry]
                 vrecord.save(self.out, self.data)

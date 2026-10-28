@@ -128,9 +128,11 @@ Usable runs that cannot be compared with the rest keep their samples in the
 pool, so the pooled comparison is `weak`: a head or base run of the probe
 without the metric (a run without `--metrics`, say), or a run timed on another
 machine. They still cannot erase a relative regression that the head and base
-runs of one machine whose samples all carry the metric already prove, with at
-least 5 samples on each side: that metric stays `failed`, its note names those
-runs, and its cited check cannot be removed.
+runs of one machine already prove, with at least 5 samples on each side: that
+metric stays `failed`, its note names those runs, and its cited check cannot be
+removed. Only a run with no value of the metric at all is left out of that
+comparison; a machine where a run misses it in some samples proves nothing,
+since its other samples may contradict the regression.
 
 An absolute limit failure needs no base comparison: one usable head sample
 past the limit fails even if base is missing, either side has fewer than five

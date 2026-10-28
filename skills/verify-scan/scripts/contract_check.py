@@ -84,9 +84,11 @@ def record_violations(record, evaluation, broken):
     # quoted later in an entry, as in issue text, does not tell a reader that criterion has a gap.
     leading = set()
     ident = r"AC-[0-9]+(?![0-9])"
-    # A later ID is bare or wrapped whole (`(AC-002)`, `` `AC-002` ``): one only opened there, as in
-    # `AC-001 (AC-002 in the issue is another ticket)`, is quoted text.
-    later = rf"[\s,、・/&〜~–-]*(?:and\s+)?(?:\[{ident}\]|\({ident}\)|`{ident}`|\*{{1,2}}{ident}\*{{1,2}}|{ident})[\]`*)]*"
+    # A later ID may be emphasised like the first (`**[AC-002]**`, `` `AC-002` ``), but a parenthesis or
+    # bracket before it must close right after it: in `AC-001 (AC-002 in the issue is another
+    # ticket)` it is quoted text.
+    later = (rf"[\s,、・/&〜~–-]*(?:and\s+)?[`*]*(?:\[[`*]*{ident}[`*]*\]|\([`*]*{ident}[`*]*\)|{ident})"
+             rf"[\]`*)]*")
     for entry in record.get("limitations", []) + record.get("decisions", []):
         # A list bullet (-, *, •, +, ・, 1. or 1)) or emphasis may come first; IDs may be joined as lists or ranges (AC-001〜AC-003
         # names its two ends).
