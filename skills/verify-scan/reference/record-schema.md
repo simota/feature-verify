@@ -27,7 +27,8 @@ violation you do not understand.
 ```
 
 A perf run (`--level perf`) has no JUnit; it carries `samples` (one per timed
-repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`),
+repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`, and
+on Linux `recorder_rss_bytes`, the recorder's memory as it started the command),
 `host`, `warmup` and `samples_artifact`, the hashed copy the samples are
 compared with. An output run (`--level output`) has no JUnit; the files it
 wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).

@@ -204,10 +204,23 @@ def filesystem_now(fd):
     return os.fstat(fd).st_mtime
 
 
+def recorder_rss():
+    """This process's resident memory in bytes where the system reports it (Linux), else None.
+    A command forked from it starts with these pages, so its ru_maxrss is never smaller."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as statm:
+            return int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def execute(command, cwd, log, timeout, lock_fd=None, usage=None):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
     the group's ID is kept in the capture lock while it runs. USAGE, a dict, gets the command's
-    wall time, CPU time and peak memory."""
+    wall time, CPU time and peak memory, and the recorder's own memory as it starts the command."""
+    floor = recorder_rss() if usage is not None else None
+    if floor is not None:
+        usage["recorder_rss_bytes"] = floor
     # SIGTERM/SIGHUP raise SystemExit; held back until the group is started and recorded, they
     # cannot leave it running and unrecorded.
     deferred = (signal.SIGTERM, signal.SIGHUP)

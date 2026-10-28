@@ -107,6 +107,7 @@ class Probes(unittest.TestCase):
             self.assertGreater(sample["peak_rss_bytes"], 1024 * 1024)   # a Python process, in bytes
             self.assertGreaterEqual(sample["cpu_s"], 0)
             self.assertEqual(sample["metrics"], {"rows": 100})
+            self.assertEqual("recorder_rss_bytes" in sample, os.path.exists("/proc/self/statm"))
         self.assertEqual(set(run["host"]), {"node", "system", "release", "machine", "cpus"})
 
     def test_metrics_on_a_mount_whose_clock_lags_are_still_this_repetitions(self):
@@ -194,6 +195,49 @@ class Probes(unittest.TestCase):
         self.assertEqual(code, 0, text)
         sample = fixtures.vrecord.load(self.out)["runs"][0]["samples"][0]
         self.assertGreater(sample["peak_rss_bytes"], 64 * 1024 * 1024)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/statm"), "the recorder's memory is read from /proc")
+    def test_a_small_commands_peak_memory_is_the_recorders_and_is_kept_beside_it(self):
+        # A forked command starts with the recorder's pages: with 128 MB held here (the recorder runs
+        # in this process), `true` reports at least that much, and the sample says so.
+        held = bytearray(128 * 1024 * 1024)
+        held[::4096] = b"\x01" * len(held[::4096])
+        code, text = fixtures.quiet(fixtures.run_capture.main, str(self.out), "--level", "perf", "--label", "head",
+                                    "--repeat", "1", "--warmup", "0", "--", "true")
+        self.assertEqual(code, 0, text)
+        sample = fixtures.vrecord.load(self.out)["runs"][0]["samples"][0]
+        self.assertGreater(sample["recorder_rss_bytes"], 128 * 1024 * 1024)
+        self.assertGreater(sample["peak_rss_bytes"], 128 * 1024 * 1024)
+        self.assertLessEqual(sample["peak_rss_bytes"], sample["recorder_rss_bytes"])
+        self.assertTrue(fixtures.vrecord.recorder_bound(sample))
+        del held
+
+    def test_a_peak_no_larger_than_the_recorder_has_no_value(self):
+        self.perf_criterion({"peak_rss_bytes": {"max_regression": 0.5, "limit": 1}})
+        # Measured as usual, then compared with a recorder of 1 PB: every peak is only the recorder's.
+        with mock.patch.object(fixtures.run_capture, "recorder_rss", return_value=10 ** 15):
+            self.assertEqual(self.timed("base")[0], 0)
+            self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.cite("RUN-002", "Unverified")[0], 0)
+        result = self.evaluate()
+        # A 1-byte limit is past every recorded peak, yet none of them is the command's.
+        self.assertEqual(result["levels"]["perf"],
+                         ("weak", "peak_rss_bytes: a peak_rss_bytes sample is no larger than the recorder's own "
+                                  "memory as it started the command, so it measured the recorder, not the command; "
+                                  "budget the memory of a probe that needs more"))
+        self.assertEqual(result["perf"][0][0]["head"], [None] * 5)
+        code, text = fixtures.quiet(fixtures.contract_check.main, str(self.out), "--no-render")
+        self.assertNotIn("evidence shows a failure", text)
+
+    def test_a_peak_above_the_recorder_is_the_commands(self):
+        self.perf_criterion({"peak_rss_bytes": {"max_regression": 0.5, "limit": 1}})
+        with mock.patch.object(fixtures.run_capture, "recorder_rss", return_value=0):
+            self.assertEqual(self.timed("base")[0], 0)
+            self.assertEqual(self.timed("head")[0], 0)
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        status, note = self.evaluate()["levels"]["perf"]
+        self.assertEqual(status, "failed")
+        self.assertIn("past the limit 1", note)
 
     def test_recording_the_process_group_is_not_timed(self):
         # The capture lock records the group with `ps` (macOS) while the command runs; a slow one must

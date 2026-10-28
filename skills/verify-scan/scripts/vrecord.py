@@ -1300,13 +1300,27 @@ def same_probe(run, other):
     return run.get("command") == other.get("command") and run.get("cwd_in_repo") == other.get("cwd_in_repo")
 
 
+def recorder_bound(sample):
+    """Whether a sample's peak_rss_bytes is no larger than the recorder's own memory as it started
+    the command: a forked command starts with those pages, so that peak measured the recorder."""
+    peak, floor = sample.get("peak_rss_bytes"), sample.get("recorder_rss_bytes")
+    return type(peak) in (int, float) and type(floor) in (int, float) and peak <= floor
+
+
+def metric_keys(name, rule):
+    return [part.strip() for part in rule["derive"].split("/")] if rule.get("derive") else [name]
+
+
 def metric_values(samples, name, rule):
-    """One value per sample: a measured metric, a number the command wrote, or one derived as A / B."""
+    """One value per sample: a measured metric, a number the command wrote, or one derived as A / B.
+    A peak_rss_bytes that only measured the recorder has no value."""
     def value(sample, key):
         found = sample.get(key) if key in PERF_METRICS else sample.get("metrics", {}).get(key)
+        if key == "peak_rss_bytes" and recorder_bound(sample):
+            return None
         return found if type(found) in (int, float) else None
     if rule.get("derive"):
-        top, _, bottom = (part.strip() for part in rule["derive"].partition("/"))
+        top, bottom = metric_keys(name, rule)
         pairs = [(value(s, top), value(s, bottom)) for s in samples]
         # A quotient past a float's range is inf, and inf / inf is NaN, which no comparison fails.
         quotients = [a / b if a is not None and b else None for a, b in pairs]
@@ -1339,7 +1353,7 @@ def perf_statistics(head, base):
             return values
 
 
-def perf_metric(name, rule, head, base, comparison_problem=None):
+def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     """(status, note, detail) for one budgeted metric: the head median against the base median within
     max_regression, and the worst head sample against an absolute limit. A base too noisy to tell
     the budget apart is weak, never ok. COMPARISON_PROBLEM prevents relative comparison (missing
@@ -1359,8 +1373,8 @@ def perf_metric(name, rule, head, base, comparison_problem=None):
     if None in head or None in base:
         if past_limit:
             return "failed", limit_note, detail
-        return ("weak", f"{name}: a sample has no value (the command must write it every repetition, and a "
-                "derived one must divide to a finite number)", detail)
+        return ("weak", no_value or f"{name}: a sample has no value (the command must write it every repetition, "
+                "and a derived one must divide to a finite number)", detail)
     values = perf_statistics(head, base)
     for key, value in values.items():
         # The report can show only finite floats; an out-of-range ratio is still compared exactly
@@ -1454,8 +1468,13 @@ def _perf_status(check, criterion, record, runs, invalid, details):
         comparison_problem = ("weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side")
     results = []
     for name, rule in budget.items():
+        no_value = None
+        if "peak_rss_bytes" in metric_keys(name, rule) and any(map(recorder_bound, head_samples + base_samples)):
+            no_value = (f"{name}: a peak_rss_bytes sample is no larger than the recorder's own memory as it started "
+                        "the command, so it measured the recorder, not the command; budget the memory of a probe "
+                        "that needs more")
         status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
-                                           metric_values(base_samples, name, rule), comparison_problem)
+                                           metric_values(base_samples, name, rule), comparison_problem, no_value)
         heads, bases = head, base
         proven = proven_regression(name, rule, head, base) if status != "failed" else None
         if proven:
