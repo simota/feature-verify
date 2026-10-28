@@ -119,6 +119,14 @@ citing a run that cannot count (a dirty head run, a base run): the clean head
 runs of that probe are still compared, so their failure stays `failed`, and
 otherwise the citation keeps the check `weak`.
 
+Usable runs that cannot be compared with the rest keep their samples in the
+pool, so the pooled comparison is `weak`: a head or base run of the probe
+without the metric (a run without `--metrics`, say), or a run timed on another
+machine. They still cannot erase a relative regression that the head and base
+runs of one machine whose samples all carry the metric already prove, with at
+least 5 samples on each side: that metric stays `failed`, its note names those
+runs, and its cited check cannot be removed.
+
 An absolute limit failure needs no base comparison: one usable head sample
 past the limit fails even if base is missing, either side has fewer than five
 samples, or the runs came from different machines. Those gaps still prevent

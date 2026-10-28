@@ -1394,6 +1394,27 @@ def perf_metric(name, rule, head, base, comparison_problem=None):
     return "ok", summary, detail
 
 
+def proven_regression(name, rule, head, base):
+    """(note, detail, head runs, base runs) of a relative regression that a comparable part of the
+    usable runs already proves: the head and base runs of one machine whose samples all carry the
+    metric, enough of them on each side. A run of another machine, or one without the metric, keeps
+    the level from ok, but it cannot erase that failure; None when no such part fails."""
+    def comparable(r, host):
+        return (json.dumps(r.get("host"), sort_keys=True) == host
+                and None not in metric_values(r["samples"], name, rule))
+    for host in sorted({json.dumps(r.get("host"), sort_keys=True) for r in head}):
+        heads, bases = ([r for r in runs if comparable(r, host)] for runs in (head, base))
+        head_samples = [s for r in heads for s in r["samples"]]
+        base_samples = [s for r in bases for s in r["samples"]]
+        if min(len(head_samples), len(base_samples)) < MIN_PERF_SAMPLES:
+            continue
+        status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
+                                           metric_values(base_samples, name, rule))
+        if status == "failed":
+            return note, detail, heads, bases
+    return None
+
+
 def _perf_status(check, criterion, record, runs, invalid, details):
     """(status, note) for one perf check; DETAILS, a list, gets one entry per budgeted metric."""
     meta = record["meta"]
@@ -1435,7 +1456,12 @@ def _perf_status(check, criterion, record, runs, invalid, details):
     for name, rule in budget.items():
         status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
                                            metric_values(base_samples, name, rule), comparison_problem)
-        detail.update(status=status, note=note, head_runs=[r["id"] for r in head], base_runs=[r["id"] for r in base])
+        heads, bases = head, base
+        proven = proven_regression(name, rule, head, base) if status != "failed" else None
+        if proven:
+            note, detail, heads, bases = proven
+            status, note = "failed", f"{note} (in {', '.join(r['id'] for r in heads + bases)}, timed on one machine)"
+        detail.update(status=status, note=note, head_runs=[r["id"] for r in heads], base_runs=[r["id"] for r in bases])
         details.append(detail)
         results.append((status, note))
     for wanted in ("failed", "weak"):

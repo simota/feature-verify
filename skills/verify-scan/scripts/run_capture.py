@@ -553,8 +553,9 @@ def snapshot(source, destination):
 
 
 def capture(args):
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
-        raise RecordError("--timeout must be a finite number greater than zero")
+    # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
+    if not math.isfinite(args.timeout) or not 0 < args.timeout <= threading.TIMEOUT_MAX:
+        raise RecordError(f"--timeout must be a number greater than zero and at most {threading.TIMEOUT_MAX:g} seconds")
     if not args.command:
         raise RecordError("no command given; put it after `--`")
     probe = args.level in PROBE_LEVELS

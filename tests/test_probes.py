@@ -416,6 +416,56 @@ class Probes(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("shows a failure and stays cited", text)
 
+    def test_usable_runs_that_cannot_be_compared_cannot_erase_a_known_relative_regression(self):
+        self.probe.write_text(textwrap.dedent("""\
+            import json
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            rows = 100 if Path("status.txt").read_text().strip() == "pass" else 50
+            Path("out/metrics.json").write_text(json.dumps({"rows": rows}))
+        """))
+        # `ratio` is 1 on both sides: it compares every run, while `rows` fails on one machine's.
+        self.perf_criterion({"rows": {"max_regression": 0.1},
+                             "ratio": {"max_regression": 0.1, "derive": "rows / rows"}})
+        self.assertEqual(self.timed("base")[0], 0)                      # RUN-001: rows 50
+        self.assertEqual(self.timed("head")[0], 0)                      # RUN-002: rows 100
+        self.assertEqual(self.cite("RUN-002", "Failed")[0], 0)
+        # Both later runs count, and both keep the pooled samples from being compared: one is
+        # the same probe without --metrics, the other was timed on another machine.
+        code, text = self.capture("perf", "head", "--repeat", "5", "--warmup", "1")   # RUN-003
+        self.assertEqual(code, 0, text)
+        with mock.patch.object(fixtures.run_capture, "host", return_value={"node": "elsewhere"}):
+            self.assertEqual(self.timed("base")[0], 0)                  # RUN-004
+        result = self.evaluate()
+        self.assertEqual(result["computed"], "Failed", result["levels"])
+        status, note = result["levels"]["perf"]
+        self.assertEqual(status, "failed")
+        self.assertIn("worse than the budget (in RUN-002, RUN-001, timed on one machine)", note)
+        detail = result["perf"][0][0]
+        self.assertEqual((detail["head"], detail["base"], detail["head_runs"], detail["base_runs"]),
+                         ([100] * 5, [50] * 5, ["RUN-002"], ["RUN-001"]))
+        self.assertEqual([(d["metric"], d["status"], d["head_runs"], d["base_runs"]) for d in result["perf"][0]][1],
+                         ("ratio", "weak", ["RUN-002", "RUN-003"], ["RUN-001", "RUN-004"]))
+        self.assertEqual(fixtures.quiet(fixtures.render.main, str(self.out), "--lang", "en")[0], 0)
+        page = (self.out / "dashboard.html").read_text()
+        # The perf heading lists every run a metric compared, not only the first metric's.
+        self.assertIn('Before (base): <a href="#RUN-001">RUN-001</a> <a href="#RUN-004">RUN-004</a> · '
+                      'After (head): <a href="#RUN-002">RUN-002</a> <a href="#RUN-003">RUN-003</a>', page)
+        code, text = self.merge({"criteria": [{"id": "AC-001", "checks": [], "verdict": "Unverified"}]})
+        self.assertEqual(code, 1, text)
+        self.assertIn("RUN-002 shows a failure and stays cited", text)
+
+    def test_runs_that_cannot_be_compared_still_keep_a_level_within_budget_weak(self):
+        self.perf_criterion({"rows": {"max_regression": 0.1}})
+        self.assertEqual(self.timed("base")[0], 0)
+        self.assertEqual(self.timed("head")[0], 0)                      # rows 100 on both sides
+        self.assertEqual(self.cite("RUN-002")[0], 0)
+        self.assertEqual(self.evaluate()["levels"]["perf"][0], "ok")
+        self.assertEqual(self.capture("perf", "head", "--repeat", "5", "--warmup", "1")[0], 0)
+        self.assertEqual(self.evaluate()["levels"]["perf"],
+                         ("weak", "rows: a sample has no value (the command must write it every repetition, "
+                                  "and a derived one must divide to a finite number)"))
+
     def test_an_unusable_head_run_still_prevents_a_passing_perf_verdict(self):
         self.perf_criterion({"rows": {"max_regression": 0.1, "limit": 150}})
         self.assertEqual(self.timed("base")[0], 0)
@@ -453,6 +503,14 @@ class Probes(unittest.TestCase):
         run = fixtures.vrecord.load(self.out)["runs"][0]
         self.assertTrue(run["timed_out"])
         self.assertLess(run["duration_s"], 3)               # the warm-up was stopped, nothing more ran
+
+    def test_a_timeout_no_wait_can_take_is_refused_before_the_probe_runs(self):
+        code, text = self.timed("head", 1, None, "--timeout", "1e10")
+        self.assertEqual(code, 1, text)
+        self.assertIn("--timeout must be a number greater than zero and at most", text)
+        self.assertNotIn("Traceback", text)
+        self.assertEqual(fixtures.vrecord.load(self.out)["runs"], [])
+        self.assertFalse((self.repo / "out" / "metrics.json").exists())   # the probe never started
 
     def test_an_unusable_output_run_is_captured_again_not_started_over(self):
         # An output level has no checks for a bad head run to block: only its own files cannot be cited.
