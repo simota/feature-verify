@@ -256,9 +256,9 @@ def clip_overlay(fields, duration, labels):
     """Use only the reserved 90px band. Overflow rotates, never truncates the clip or text."""
     lines = [line for field in fields for line in wrapped(field, OVERLAY_WIDTH)]
     panels = [lines[i:i + OVERLAY_LINES] for i in range(0, len(lines), OVERLAY_LINES)]
-    # The full metadata is always present on preceding, readable cards. A
-    # short clip may not offer enough time to cycle it all; keep a stable CP
-    # identity and explicitly point to those cards instead of flashing text.
+    # The full metadata is always present on the readable detail cards after
+    # the recordings. A short clip may not offer enough time to cycle it all;
+    # keep a stable CP identity and point to those cards instead of flashing text.
     if len(panels) > 1 and len(panels) * 3 > duration:
         identity = wrapped(fields[0], OVERLAY_WIDTH)
         if len(identity) > OVERLAY_LINES - 1:
@@ -299,21 +299,18 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
     counts = {key: sum(evaluated.get(cp["id"], {}).get("status", "missing") == key for cp in plan["checkpoints"])
               for key in ("ok", "failed", "weak", "missing")}
     overall_status = overall.get("status", "Unverified")
+    # The recordings carry the movie: open with only the result and scope, play
+    # each checkpoint's screen as soon as it is reached, and keep the full
+    # detail and provenance after the recordings.
     intro = [plan["title"], f'{labels["system"]}: ' + ", ".join(
                  f'{system["name"]} ({system["kind"]})' for system in plan["systems"]),
-             f'{labels["review_gaps"]}: {len(context.get("review_problems", []))}',
-             labels["scope_note"], labels["snapshot"],
              f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
-             f'{labels["correlation"]}: {correlation}',
-             f'{labels["scope"]}: {", ".join(plan["criteria"])}']
-    for system in plan["systems"]:
-        revision = manifest.get("systems", {}).get(system["id"], labels["missing"])
-        intro.append(f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]}): {revision}')
-    if context.get("review_problems"):
-        intro.extend(context["review_problems"])
-    intro.extend([f'Commit: {run.get("commit", labels["missing"])}', labels["derived"], labels["escaped"]])
+             f'{labels["scope"]}: {", ".join(plan["criteria"])}',
+             f'{labels["review_gaps"]}: {len(context.get("review_problems", []))}',
+             *context.get("review_problems", [])]
     segments = [{"kind": "card", "section": "intro", "card": card} for card in
                 summary_pages(f'{plan["id"]} / {labels[state]}', intro, labels, overall_status, counts, run["id"])]
+    details = []
     for position, checkpoint in enumerate(plan["checkpoints"], 1):
         cid = checkpoint["id"]
         actual, result = observed.get(cid, {}), evaluated.get(cid, {})
@@ -346,24 +343,35 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
                 paragraphs.append(labels["no_reviews"])
         if system["kind"] in ("ui", "admin") and not actual.get("video"):
             paragraphs.append(labels["no_video"])
-        for card in pages(f'{cid} / {location} / {labels["details"]}', paragraphs, labels, status):
-            segments.append({"kind": "card", "section": "checkpoint", "checkpoint": cid, "card": card})
-        for card in comparison_pages(f'{cid} / {labels["comparison"]}', checkpoint["expected"][state],
-                                     actual.get("actual", MISSING), labels, status):
-            segments.append({"kind": "card", "section": "comparison", "checkpoint": cid, "card": card})
+        cards = [{"kind": "card", "section": "checkpoint", "detail_of": cid, "card": card}
+                 for card in pages(f'{cid} / {location} / {labels["details"]}', paragraphs, labels, status)]
+        cards.extend({"kind": "card", "section": "comparison", "detail_of": cid, "card": card}
+                     for card in comparison_pages(f'{cid} / {labels["comparison"]}', checkpoint["expected"][state],
+                                                  actual.get("actual", MISSING), labels, status))
         if actual.get("video"):
             segment = actual["video"]
             fields = [f'{cid} | {location} | {status_text(status, labels)} | {checkpoint["description"]}',
+                      *(f'{labels["expected"]}: {review["expected"]} | {labels["actual"]}: {review["observed"]}'
+                        for review in result.get("reviews", [])),
                       f'{system["name"]} ({system["kind"]}) | {checkpoint["criterion"]} | {run["id"]}',
                       f'{labels["evidence"]}: {source_label} | {labels["visual_review"]}: {measured or labels["no_reviews"]}']
             segments.append({"kind": "clip", "checkpoint": cid, **segment,
                              "status": status, "label": "\n".join(fields),
                              "overlay": clip_overlay(fields, segment["end_s"] - segment["start_s"], labels)})
+            details.extend(cards)
+        else:
+            # Without a recording, the compared values are what this checkpoint shows.
+            segments.extend({**card, "checkpoint": cid} for card in cards)
+    segments.extend(details)
     ending = [f'{plan["id"]}: {plan["title"]}',
               f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
               f'{labels["overall"]}: {status_text(overall_status, labels)}',
               f'{labels["run"]}: {run["id"]} / {labels[state]}',
-              f'Commit: {run.get("commit", labels["missing"])}', f'{labels["correlation"]}: {correlation}', ""]
+              f'Commit: {run.get("commit", labels["missing"])}', f'{labels["correlation"]}: {correlation}']
+    for system in plan["systems"]:
+        revision = manifest.get("systems", {}).get(system["id"], labels["missing"])
+        ending.append(f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]}): {revision}')
+    ending.append("")
     for checkpoint in plan["checkpoints"]:
         result = evaluated.get(checkpoint["id"], {})
         ending.append(f'{checkpoint["id"]}: {status_text(result.get("status", "missing"), labels)} / {checkpoint["description"]}')
@@ -383,7 +391,7 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
                                        *overall.get("before_gaps", []), *context.get("review_problems", [])])):
         ending.append(f'{labels["problems"]}: {problem}')
     ending.extend(["", labels["scope_note"], labels["pending"], labels["snapshot"], labels["derived"],
-                   labels["sources_digest"], f'{labels["input"]}:', input_digest])
+                   labels["escaped"], labels["sources_digest"], f'{labels["input"]}:', input_digest])
     segments.extend({"kind": "card", "section": "summary", "card": card} for card in
                     pages(f'{labels["summary"]}: {status_text(overall_status, labels)}', ending, labels, overall_status))
     if sum(segment["kind"] == "card" for segment in segments) > MAX_PAGES:
