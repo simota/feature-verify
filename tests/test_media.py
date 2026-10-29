@@ -1,6 +1,7 @@
 """Image metadata, keyframe extraction and the media parts of the dashboard."""
 import base64
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 import os
@@ -1544,6 +1545,182 @@ class Dashboard(unittest.TestCase):
         sheet = page.split("<details><summary>Contact sheet", 1)[1].split("</details>", 1)[0]
         self.assertIn("ART-004", sheet)
         self.assertNotIn("ART-006", sheet)
+
+
+class ReviewChapterDashboard(unittest.TestCase):
+    """Chapter links always name the player for the same use case and run."""
+
+    def setUp(self):
+        import test_scenario_capture as capture_fixtures
+        self.capture = lambda *args, **kwargs: capture_fixtures.ScenarioCapture.capture(self, *args, **kwargs)
+        capture_fixtures.ScenarioCapture.setUp(self)
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.capture()[0], 0)
+        base = self.tmp / "base"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(base), "HEAD~1")
+        self.assertEqual(self.capture("missing-db", label="base", cwd=base)[0], 0)
+        self.record = vrecord.load(self.out)
+        import scenarios
+        for run in self.record["runs"]:
+            scenario = run["scenario"]
+            sources = {scenario["source_artifact"], scenario["manifest_artifact"]}
+            for checkpoint in scenario["manifest"]["checkpoints"]:
+                sources.update(checkpoint.get("evidence", []))
+                if checkpoint.get("video"):
+                    sources.add(checkpoint["video"]["artifact"])
+            path = self.tmp / f"{run['id']}-review.mp4"
+            path.write_bytes(b"\x00\x00\x00\x18ftypmp42review fixture")
+            vrecord.register_artifact(
+                self.out, self.record, path, "review_video", run=run["id"], commit=run["commit"],
+                use_case="UC-001", sources=sorted(sources),
+                input_sha256=scenarios.use_case_input_digest(self.out, self.record, "UC-001", run),
+                chapters=[{"checkpoint": cp["id"], "start_s": 3.123456 + 4 * index,
+                           "end_s": 7.123456 + 4 * index}
+                          for index, cp in enumerate(capture_fixtures.plan()["checkpoints"])],
+                video_duration_s=20)
+        vrecord.save(self.out, self.record)
+
+    class Elements(HTMLParser):
+        def __init__(self, page):
+            super().__init__()
+            self.attempt, self.stack, self.count = None, [], 0
+            self.players, self.links = {}, []
+            self.feed(page)
+
+        def handle_starttag(self, tag, pairs):
+            attrs = dict(pairs)
+            if tag == "details":
+                self.stack.append(self.attempt)
+                if attrs.get("class") == "uc-attempt":
+                    self.attempt = self.count
+                    self.count += 1
+            if tag == "video" and attrs.get("id", "").startswith("review-"):
+                self.players[attrs["id"]] = (self.attempt, attrs)
+            if tag == "a" and "data-review-player" in attrs:
+                self.links.append((self.attempt, attrs))
+
+        def handle_endtag(self, tag):
+            if tag == "details":
+                self.attempt = self.stack.pop()
+
+    def page(self, lang="en"):
+        code, message = fixtures.quiet(render.main, str(self.out), "--lang", lang)
+        self.assertEqual(code, 0, message)
+        return (self.out / "dashboard.html").read_text()
+
+    def test_each_checkpoint_seeks_its_own_run_and_keeps_an_offline_link(self):
+        movies = [a for a in self.record["artifacts"] if a["kind"] == "review_video"]
+        for lang in ("ja", "en"):
+            page = self.page(lang)
+            parsed = self.Elements(page)
+            self.assertEqual(len(parsed.players), 3)
+            self.assertEqual(len(parsed.links), 9)  # includes the unreached before database checkpoint
+            for attempt, link in parsed.links:
+                movie = movies[attempt]
+                player_attempt, player = parsed.players[link["data-review-player"]]
+                self.assertEqual(player_attempt, attempt)
+                self.assertEqual(player["id"], f'review-UC-001-{movie["run"]}-{movie["id"]}')
+                self.assertEqual(link["aria-controls"], player["id"])
+                self.assertEqual(link["href"], player["src"] + "#t=" + link["data-review-start"])
+                self.assertEqual(float(link["data-review-start"]),
+                                 next(c["start_s"] for c in movie["chapters"]
+                                      if c["checkpoint"] in link["aria-label"]))
+                self.assertIn(movie["run"], link["aria-label"])
+                self.assertIn(movie["run"], player["aria-label"])
+                self.assertEqual(player["tabindex"], "0")
+                self.assertIn("controls", player)
+                self.assertNotIn("onclick", link)
+            self.assertIn("#t=3.123456", page)  # no six-significant-digit truncation
+            self.assertEqual(page.count("<script"), 1)
+            self.assertIn(f"<script>{render.SCRIPT}</script>", page)
+            self.assertIn(f"script-src 'sha256-{render.SCRIPT_HASH}'", page)
+            self.assertNotIn("script-src 'unsafe-inline'", page)
+
+    def test_stale_and_broken_movies_never_supply_checkpoint_jumps(self):
+        self.assertEqual(self.capture()[0], 0)  # a new attempt makes every older movie stale
+        parsed = self.Elements(self.page())
+        self.assertEqual(len(parsed.players), 3)
+        self.assertEqual(parsed.links, [])
+        self.assertIn(render.TEXT["en"]["uc_stale"], self.page())
+        movie = next(a for a in self.record["artifacts"] if a["kind"] == "review_video")
+        vrecord.safe_artifact_path(self.out, movie["path"]).write_bytes(b"broken")
+        parsed = self.Elements(self.page())
+        self.assertEqual(len(parsed.players), 2)
+        self.assertEqual(parsed.links, [])
+
+    def test_wrong_checkpoint_order_does_not_offer_misleading_jumps(self):
+        movie = next(a for a in self.record["artifacts"] if a["kind"] == "review_video")
+        movie["chapters"][0]["checkpoint"], movie["chapters"][1]["checkpoint"] = "CP-002", "CP-001"
+        vrecord.save(self.out, self.record)
+        parsed = self.Elements(self.page())
+        self.assertEqual(len(parsed.players), 3)
+        self.assertEqual(len(parsed.links), 6)
+        self.assertTrue(all(attempt != 0 for attempt, _ in parsed.links))
+
+
+class ReviewChapterScript(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node not installed; HTML fallback and CSP are tested without it")
+    def test_seek_events_wait_for_metadata_preserve_fallback_and_never_cross_runs(self):
+        # Execute the production SCRIPT with small DOM/media doubles. No browser or npm
+        # package is needed; this tests event behaviour rather than matching source strings.
+        harness = r'''
+const assert=require("assert"),vm=require("vm"),fs=require("fs");
+const script=JSON.parse(fs.readFileSync(0,"utf8")),events={},players={};
+const document={documentElement:{classList:{add(){}},removeAttribute(){},setAttribute(){}},
+  querySelector(){return null;},querySelectorAll(){return [];},
+  getElementById(id){return players[id]||null;},addEventListener(name,fn){events[name]=fn;}};
+const location={href:""};
+vm.runInNewContext(script,{document,location,window:{innerHeight:800,addEventListener(){}},
+  requestAnimationFrame(fn){fn();},setTimeout,console});
+function player(id,scope){
+  const listeners={};return players[id]={tagName:"VIDEO",readyState:1,duration:20,currentTime:0,
+    getAttribute(name){return name==="src"?id+".mp4":null;},closest(){return scope;},
+    focus(){this.focused=true;},scrollIntoView(){this.scrolled=true;},load(){this.loads=(this.loads||0)+1;},
+    addEventListener(name,fn){(listeners[name]||(listeners[name]=new Set())).add(fn);},
+    removeEventListener(name,fn){listeners[name].delete(fn);},
+    fire(name){Array.from(listeners[name]||[]).forEach(fn=>fn());}};
+}
+function link(id,scope,start){
+  const attrs={"data-review-player":id,"data-review-start":String(start),href:id+".mp4#t="+start};
+  return {attrs,get href(){return attrs.href;},getAttribute(name){return attrs[name]??null;},
+    closest(selector){return selector==="a[data-review-player]"?this:selector===".uc-attempt"?scope:null;}};
+}
+function click(target,extra={}){
+  const event={target,button:0,prevented:false,preventDefault(){this.prevented=true;},...extra};
+  events.click(event);return event;
+}
+const headScope={},beforeScope={},head=player("head",headScope),before=player("before",beforeScope);
+let jump=link("head",headScope,7.123456);
+assert(click(jump).prevented);assert.equal(head.currentTime,7.123456);assert.equal(before.currentTime,0);
+assert(head.focused&&head.scrolled);
+// Enter activates an anchor with the same click event (detail=0); media retains its play state.
+jump=link("before",beforeScope,11);
+assert(click(jump,{detail:0}).prevented);assert.equal(before.currentTime,11);
+const old=head.currentTime;
+assert(!click(link("head",headScope,4),{ctrlKey:true}).prevented);
+assert(!click(link("head",headScope,4),{button:1}).prevented);
+assert(!click(link("head",beforeScope,4)).prevented);assert.equal(head.currentTime,old);
+jump=link("head",headScope,4);jump.attrs.href="before.mp4#t=4";
+assert(!click(jump).prevented);assert.equal(head.currentTime,old);
+for(const bad of ["",-1,"NaN","Infinity",20,21])assert(!click(link("head",headScope,bad)).prevented);
+assert(!click(link("unknown",headScope,3)).prevented);
+head.readyState=0;
+assert(click(link("head",headScope,3)).prevented);
+assert(click(link("head",headScope,8)).prevented);assert.equal(head.currentTime,old);
+head.readyState=1;head.fire("loadedmetadata");assert.equal(head.currentTime,8);
+head.readyState=0;
+jump=link("head",headScope,6);assert(click(jump).prevented);
+head.fire("error");assert.equal(location.href,jump.href);
+location.href="";head.readyState=0;
+jump=link("head",headScope,19);assert(click(jump).prevented);
+head.duration=10;head.readyState=1;head.fire("loadedmetadata");assert.equal(location.href,jump.href);
+// Seeking may be denied by a player; the original anchor then remains a normal MP4 link.
+Object.defineProperty(head,"currentTime",{set(){throw Error("not seekable");}});
+assert(!click(link("head",headScope,4)).prevented);
+'''
+        result = subprocess.run([shutil.which("node"), "-e", harness], input=json.dumps(render.SCRIPT),
+                                text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

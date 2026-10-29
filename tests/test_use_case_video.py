@@ -1,12 +1,15 @@
 """Use-case movies preserve every checkpoint, source ownership and honest gaps."""
+import copy
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+import unicodedata
 
 import test_pipeline as fixtures
 import test_scenario_capture as capture_fixtures
@@ -37,6 +40,18 @@ def story_text(segments):
                      for s in segments if s["kind"] == "card")
 
 
+def comparison_cells(segments, checkpoint):
+    """All laid-out comparison rows, including continuations on later cards."""
+    return [row for segment in segments if segment.get("section") == "comparison"
+            and segment.get("checkpoint") == checkpoint for row in segment["card"]["rows"]]
+
+
+def field_pair(rows, field):
+    """Read a short named field's paired cells, not independent text matches."""
+    index = next(i for i, row in enumerate(rows) if row.get("path", "").endswith(" | " + field))
+    return rows[index + 1]
+
+
 class Story(unittest.TestCase):
     def test_all_ordered_checkpoints_have_typed_expected_actual_and_scoped_results(self):
         ctx = context()
@@ -46,9 +61,18 @@ class Story(unittest.TestCase):
         ctx["status"] = "failed"
         segments = movie.story(ctx, {"status": "Failed", "problems": ["a database check failed"]}, "a" * 64, "en")
         text = story_text(segments)
-        for word in ('"count": 0', '"count": 1', '"active": false', '"note": ""', '"value": null', "order-42",
+        for word in ("order-42",
                      "a database check failed", "Failed", "only the declared", "RUN-001"):
             self.assertIn(word, text)
+        rows = comparison_cells(segments, "CP-002")
+        for key, expected, actual, status in (("count", "0", "1", "different"),
+                                              ("active", "false", "false", "equal"),
+                                              ("note", '""', '""', "equal"),
+                                              ("value", "null", "null", "equal")):
+            pair = field_pair(rows, '$["' + key + '"]')
+            self.assertEqual((pair["expected"], pair["actual"], pair["status"]), (expected, actual, status))
+        self.assertTrue(all(s["card"]["columns"] == ["Expected", "Actual"]
+                            for s in segments if s.get("section") == "comparison"))
         order = [segment["checkpoint"] for segment in segments if "checkpoint" in segment]
         self.assertEqual(list(dict.fromkeys(order)), ["CP-001", "CP-002", "CP-003"])
         self.assertEqual([segment["checkpoint"] for segment in segments if segment["kind"] == "clip"], ["CP-001", "CP-003"])
@@ -59,11 +83,148 @@ class Story(unittest.TestCase):
         ctx["manifest"]["checkpoints"][0]["actual"] = None
         ctx["checkpoints"][1].update(status="missing", problems=["not reached"])
         ctx["checkpoints"][2].update(status="missing", problems=["not reached"])
-        text = story_text(movie.story(ctx, {"status": "Unverified"}, "b" * 64, "en"))
-        self.assertIn("Actual:\nnull", text)
-        self.assertIn("Actual:\nNOT CAPTURED", text)
+        segments = movie.story(ctx, {"status": "Unverified"}, "b" * 64, "en")
+        text = story_text(segments)
+        pair = field_pair(comparison_cells(segments, "CP-001"), "$")
+        self.assertEqual(pair["actual"], "null")
+        for checkpoint in ("CP-002", "CP-003"):
+            cells = [row for row in comparison_cells(segments, checkpoint) if "actual" in row]
+            self.assertTrue(cells)
+            self.assertTrue(all(row["actual"] == "NOT CAPTURED" and row["status"] == "missing" for row in cells))
+        self.assertIn("Actual: NOT CAPTURED", text)
         self.assertIn("not reached", text)
         self.assertIn("CP-003", text)
+
+    def test_intro_repeats_recorded_result_counts_and_run_without_hiding_gaps(self):
+        ctx = context()
+        extra = copy.deepcopy(ctx["plan"]["checkpoints"][-1])
+        extra["id"] = "CP-004"
+        ctx["plan"]["checkpoints"].append(extra)
+        ctx["checkpoints"][1]["status"] = "failed"
+        ctx["checkpoints"][2]["status"] = "weak"
+        ctx["status"] = "failed"
+        ctx["review_problems"] = ["CP-003: no reviewed after raw-video keyframe within its segment"]
+        segments = movie.story(ctx, {"status": "Failed"}, "a" * 64, "en")
+        intro = [s for s in segments if s.get("section") == "intro"]
+        self.assertEqual(segments[0], intro[0])
+        for segment in intro:
+            card = segment["card"]
+            self.assertEqual(card["layout"], "summary")
+            self.assertEqual(card["status"], "Failed")
+            self.assertEqual(card["result"], "Failed")
+            self.assertEqual(card["counts"], {"ok": 1, "failed": 1, "weak": 1, "missing": 1})
+            self.assertEqual(card["run_id"], "RUN-001")
+            self.assertEqual(card["total"], "Checkpoints: 4")
+            self.assertEqual(card["count_labels"]["missing"], "NOT CAPTURED")
+        text = story_text(intro)
+        for value in ("UC-001", ctx["plan"]["title"], "After (head)",
+                      "Shop (ui)", "Db (database)", "Admin (admin)", "only the declared",
+                      "no reviewed after raw-video keyframe"):
+            self.assertIn(value, text)
+
+    def test_comparison_explains_differences_without_replacing_recorded_verdicts(self):
+        ctx = context()
+        ctx["checkpoints"][0]["status"] = "weak"
+        ctx["manifest"]["checkpoints"][1]["actual"] = {"state": "different", "same_order": True}
+        ctx["status"] = "weak"
+        before = copy.deepcopy(ctx)
+        segments = movie.story(ctx, {"status": "Partial"}, "a" * 64, "en")
+        self.assertEqual(ctx, before)
+        for checkpoint, verdict, difference in (("CP-001", "weak", "equal"), ("CP-002", "ok", "different")):
+            cards = [s["card"] for s in segments if s.get("checkpoint") == checkpoint and s["kind"] == "card"]
+            self.assertTrue(all(card["status"] == verdict for card in cards))
+            self.assertEqual(field_pair(comparison_cells(segments, checkpoint), '$["state"]')["status"], difference)
+        self.assertEqual(segments[0]["card"]["status"], "Partial")
+
+    def test_before_keeps_unreached_checkpoints_and_uses_before_expectations(self):
+        ctx = context()
+        ctx["run"]["label"] = "base"
+        ctx["manifest"]["checkpoints"] = [ctx["manifest"]["checkpoints"][0]]
+        ctx["manifest"]["checkpoints"][0]["actual"] = {"state": "missing", "same_order": True}
+        ctx["status"] = "weak"
+        for result in ctx["checkpoints"][1:]:
+            result.update(status="missing", problems=["checkpoint was not captured"])
+        segments = movie.story(ctx, {"status": "Unverified"}, "a" * 64, "en")
+        self.assertIn("Before (base)", story_text(segments))
+        self.assertNotIn("After (head)", story_text(segments))
+        self.assertEqual(segments[0]["card"]["counts"], {"ok": 1, "failed": 0, "weak": 0, "missing": 2})
+        order = [s["checkpoint"] for s in segments if "checkpoint" in s]
+        self.assertEqual(list(dict.fromkeys(order)), ["CP-001", "CP-002", "CP-003"])
+        self.assertEqual([s["checkpoint"] for s in segments if s["kind"] == "clip"], ["CP-001"])
+        for checkpoint in ("CP-001", "CP-002", "CP-003"):
+            pair = field_pair(comparison_cells(segments, checkpoint), '$["state"]')
+            self.assertEqual(pair["expected"], '"missing"')
+            self.assertEqual(pair["actual"], '"missing"' if checkpoint == "CP-001" else "NOT CAPTURED")
+
+    def test_checkpoint_metadata_contains_reviewed_time_sources_ac_and_unchanged_interval(self):
+        ctx = context()
+        ctx["manifest"]["checkpoints"][0]["video"].update(start_s=0.25, end_s=2.75)
+        ctx["checkpoints"][0]["reviews"] = [{"at_s": 0.625, "artifact": "ART-012", "status": "failed",
+                                             "expected": "one order", "observed": "two orders"}]
+        segments = movie.story(ctx, {"status": "Failed"}, "a" * 64, "en")
+        details = story_text([s for s in segments if s.get("section") == "checkpoint"
+                              and s.get("checkpoint") == "CP-001"])
+        for value in ("CP-001", "1 / 3", "Shop (ui)", "AC-001", "ok / PASS", "ART-003",
+                      "ART-012", "0.625s", "failed / FAIL", "one order", "two orders", "0.25s - 2.75s"):
+            self.assertIn(value, details)
+        clip = next(s for s in segments if s["kind"] == "clip" and s["checkpoint"] == "CP-001")
+        self.assertEqual((clip["start_s"], clip["end_s"]), (0.25, 2.75))
+        self.assertEqual(clip["overlay"][0]["start_s"], 0)
+        self.assertEqual(clip["overlay"][-1]["end_s"], 2.5)
+        self.assertTrue(all(len(panel["lines"]) <= 3 for panel in clip["overlay"]))
+
+    def test_final_summary_retains_all_failures_effective_ac_and_provenance(self):
+        ctx = context()
+        ctx["checkpoints"][1].update(status="failed", problems=["database actual differs"])
+        ctx["checkpoints"][2].update(status="missing", problems=["admin was not reached"])
+        ctx["status"] = "failed"
+        digest = "0123456789abcdef" * 4
+        segments = movie.story(ctx, {"status": "Failed", "problems": ["insufficient passing repeats"],
+                                     "before_gaps": ["RUN-002: baseline stopped early"]}, digest, "en",
+                               {"AC-001": {"computed": "Verified", "effective": "Partial"}})
+        ending = story_text([s for s in segments if s.get("section") == "summary"])
+        for value in ("UC-001", "Failed", "CP-001: ok / PASS", "CP-002: failed / FAIL",
+                      "CP-003: missing / NOT CAPTURED", "AC-001: Partial", "database actual differs",
+                      "admin was not reached", "insufficient passing repeats", "baseline stopped early",
+                      "RUN-001", "Commit: " + "a" * 40, "order-42", digest, "Derived review"):
+            self.assertIn(value, ending)
+        self.assertNotIn("AC-001: Verified", ending)
+
+    def test_final_summary_includes_effective_level_check_and_observation_reasons(self):
+        criteria = {"AC-001": {"effective": "Partial", "levels": {"video": ("weak", "review missing")},
+                                "checks": [("weak", "only one passing repeat"), ("ok", "passed")],
+                                "observations": [("failed", "wrong order visible")]}}
+        segments = movie.story(context(), {"status": "Partial"}, "a" * 64, "en", criteria)
+        ending = story_text([s for s in segments if s.get("section") == "summary"])
+        for reason in ("AC-001 / video", "review missing", "only one passing repeat", "wrong order visible"):
+            self.assertIn(reason, ending)
+        self.assertIn("AC-001: Partial", ending)
+
+    def test_reviewed_frame_timestamps_retain_the_recorded_precision(self):
+        ctx = context()
+        ctx["manifest"]["checkpoints"][0]["video"].update(start_s=12345.120001, end_s=12346.120009)
+        ctx["checkpoints"][0]["reviews"] = [{"at_s": 12345.123456789, "artifact": "ART-012", "status": "ok",
+                                             "expected": "one order", "observed": "one order"}]
+        segments = movie.story(ctx, {"status": "Partial"}, "a" * 64, "en")
+        details = story_text([s for s in segments if s.get("section") == "checkpoint"
+                              and s.get("checkpoint") == "CP-001"])
+        for value in ("12345.123456789s", "12345.120001s", "12346.120009s"):
+            self.assertIn(value, details)
+        clip = next(s for s in segments if s["kind"] == "clip" and s["checkpoint"] == "CP-001")
+        self.assertIn("12345.123456789s", clip["label"])
+        self.assertEqual((clip["start_s"], clip["end_s"]), (12345.120001, 12346.120009))
+
+    def test_japanese_and_english_labels_cover_the_same_information(self):
+        self.assertEqual(set(movie.TEXT["ja"]), set(movie.TEXT["en"]))
+        for lang in ("ja", "en"):
+            labels = movie.TEXT[lang]
+            segments = movie.story(context(), {"status": "Partial"}, "a" * 64, lang)
+            self.assertEqual(segments[0]["card"]["count_labels"],
+                             {key: labels[key] for key in ("ok", "failed", "weak", "missing")})
+            self.assertEqual(segments[0]["card"]["result"], movie.status_text("Partial", labels))
+            comparison = next(s["card"] for s in segments if s.get("section") == "comparison")
+            self.assertEqual(comparison["columns"], [labels["expected"], labels["actual"]])
+            self.assertEqual(comparison["note"], labels["comparison_note"])
 
     def test_long_values_paginate_without_dropping_end_values(self):
         ctx = context()
@@ -82,6 +243,82 @@ class Story(unittest.TestCase):
         value = {"same_order": True, "state": "pending"}
         self.assertNotIn("\n", movie.display_json(value))
         self.assertEqual(json.loads(movie.display_json(value)), value)
+
+    def test_long_comparison_keys_and_values_survive_every_wrapped_page(self):
+        key = "長いキー with  spaces " * 50
+        left = "日本語の文章 English words with  double spaces and ending  " * 30
+        right = left + "\t\r\u2028\u2029\u202e\\N{\\pos(1,1)}最後"
+        cards = movie.comparison_pages("CP-001 / Expected / Actual", {key: left}, {key: right}, movie.TEXT["en"], "failed")
+        self.assertGreater(len(cards), 5)
+        rows = [row for card in cards for row in card["rows"]]
+        paths = "".join(row["path"] for row in rows if "path" in row and not row["path"].endswith(" | Continued"))
+        self.assertIn('$[' + json.dumps(key, ensure_ascii=False) + ']', paths)
+        cells = [row for row in rows if "expected" in row and row["expected"] != "object (1)"]
+        self.assertEqual(json.loads("".join(row["expected"] for row in cells)), left)
+        self.assertEqual(json.loads("".join(row["actual"] for row in cells)), right)
+        for row in rows:
+            for name in ("path", "expected", "actual"):
+                if name in row:
+                    width = movie.LINE_WIDTH if name == "path" else movie.COMPARE_WIDTH
+                    self.assertLessEqual(movie.display_width(row[name]), width)
+        self.assertTrue(all(card["status"] == "failed" for card in cards))
+
+    def test_long_comparison_heading_moves_to_complete_paginated_body(self):
+        title = "長いチェックポイント名称 with  spaces " * 100
+        cards = movie.comparison_pages(title, {"key": False}, {"key": 0}, movie.TEXT["en"], "failed")
+        self.assertTrue(all(len(card["title"]) <= 2 for card in cards))
+        self.assertTrue(all(movie.display_width(line) <= movie.TITLE_WIDTH for card in cards for line in card["title"]))
+        body = "".join(row["path"] for card in cards for row in card["rows"] if "path" in row)
+        self.assertIn(title, body)
+        self.assertTrue(all(len(card["rows"]) <= movie.PAGE_LINES for card in cards))
+
+    def test_wrapping_preserves_spaces_controls_and_long_japanese_english(self):
+        samples = ["日本語の長文。" * 80, "English  words " * 80 + "  ",
+                   "\x00\t\r\u2028\u2029\u202e\u2060\ud800" * 20,
+                   "\\N{\\pos(0,0)}" * 50,
+                   "\u0301" * 50 + " xxxxx" + "{" * 60]
+        for original in samples:
+            with self.subTest(sample=repr(original[:30])):
+                lines = movie.wrapped(original, movie.COMPARE_WIDTH)
+                self.assertEqual("".join(lines), original)
+                self.assertTrue(all(movie.display_width(line) <= movie.COMPARE_WIDTH for line in lines), lines)
+                safe = "".join(movie.ass_text(line) for line in lines)
+                self.assertEqual(safe, movie.ass_text(original))
+                self.assertFalse(any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in safe))
+
+    def test_generated_ass_keeps_untrusted_text_outside_every_override(self):
+        original = '{\\alpha&HFF&}invisible?\\N\r\t\u2028\u202e\ud800'
+        cards = movie.pages("Untrusted text", [original], movie.TEXT["en"], "weak")
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "safe.ass"
+            card = cards[0]
+            movie.subtitle_file(path, card["title"], card["lines"], card["footer"], card["duration_s"], card=card)
+            ass = path.read_text(encoding="utf-8")
+        dialogue = [line.split(",", 9)[9] for line in ass.splitlines() if line.startswith("Dialogue: 1,")]
+        payloads = [re.sub(r"^\{[^}]*\}", "", line) for line in dialogue]
+        self.assertIn(movie.ass_text(original), "".join(payloads))
+        self.assertTrue(all("{" not in text and "}" not in text and r"\N" not in text for text in payloads))
+        self.assertNotIn("\\alpha&HFF&", ass)
+
+    def test_dense_cards_get_more_reading_time_and_every_duration_uses_full_frames(self):
+        short = movie.pages("Short", ["one line"], movie.TEXT["en"])[0]
+        dense = movie.pages("Dense", ["W" * 60 for _ in range(movie.PAGE_LINES)], movie.TEXT["en"])[0]
+        self.assertGreater(dense["duration_s"], short["duration_s"])
+        self.assertGreater(dense["duration_s"], 6)
+        for card in (short, dense):
+            self.assertGreaterEqual(card["duration_s"], movie.MIN_CARD_SECONDS)
+            self.assertAlmostEqual(card["duration_s"] * movie.FPS, round(card["duration_s"] * movie.FPS))
+        self.assertGreaterEqual(dense["duration_s"], sum(movie.display_width(line) for line in dense["lines"]) / 18)
+
+    def test_oversized_text_and_page_counts_refuse_instead_of_omitting_content(self):
+        with mock.patch.object(movie, "MAX_TEXT", 10):
+            with self.assertRaisesRegex(vrecord.RecordError, "complete review"):
+                movie.pages("Heading", ["W" * 11], movie.TEXT["en"])
+            with self.assertRaisesRegex(vrecord.RecordError, "complete review"):
+                movie.comparison_pages("CP-001", "W" * 11, "", movie.TEXT["en"], "ok")
+        with mock.patch.object(movie, "MAX_PAGES", 1):
+            with self.assertRaisesRegex(vrecord.RecordError, "too many text pages"):
+                movie.story(context(), {"status": "Partial"}, "a" * 64, "en")
 
     def test_decoded_duration_includes_the_last_frame(self):
         result = SimpleNamespace(stdout="frame=60\nout_time_us=2458333\nprogress=end\n")
@@ -141,6 +378,16 @@ class ReviewVideos(unittest.TestCase):
     def generate(self):
         with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), mock.patch.object(movie, "encode", side_effect=self.fake_encode):
             return fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", "RUN-001")
+
+    def generated_story(self, run_id="RUN-001"):
+        segments = []
+        def encode(binary, scratch, parts, sources, timeout):
+            segments.extend(parts)
+            return self.fake_encode(binary, scratch, parts, sources, timeout)
+        with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), mock.patch.object(movie, "encode", side_effect=encode):
+            code, message = fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", run_id)
+        self.assertEqual(code, 0, message)
+        return segments
 
     def test_registers_presentation_beside_intact_raw_video_and_all_source_bindings(self):
         self.assertEqual(self.capture()[0], 0)
@@ -230,6 +477,10 @@ class ReviewVideos(unittest.TestCase):
         raw = scenarios.evaluate_use_cases(self.out, record, evaluation=evaluation, broken=broken,
                                            invalid=invalid, require_video=False)
         self.assertEqual(raw["UC-001"]["status"], "Verified")
+        shared, _, _ = vrecord.evaluate_all(self.out, record)
+        shared_status = shared["AC-001"]["use_cases"]["UC-001"]["status"]
+        self.assertEqual(shared_status, "Partial")
+        self.assertEqual(shared["AC-001"]["effective"], "Partial")
         generated = []
         def encode(binary, scratch, segments, sources, timeout):
             generated.extend(segments)
@@ -239,9 +490,120 @@ class ReviewVideos(unittest.TestCase):
         self.assertEqual(code, 0, message)
         text = story_text(generated)
         self.assertIn("no reviewed after raw-video keyframe", text)
-        ending = text[text.index("Verification summary"):]
-        self.assertIn("separately): Partial", ending)
-        self.assertNotIn("separately): Verified", ending)
+        ending = story_text([s for s in generated if s.get("section") == "summary"])
+        self.assertEqual(generated[0]["card"]["status"], shared_status)
+        self.assertEqual(generated[0]["card"]["result"], shared_status)
+        self.assertIn("AC-001: Partial", ending)
+        self.assertNotIn("AC-001: Verified", ending)
+        self.assertTrue(all(s["card"]["status"] == shared_status
+                            for s in generated if s.get("section") == "summary"))
+        self.assertIn("Evaluation snapshot before this movie is saved.", text)
+
+    def test_intro_uses_shared_evaluation_and_counts_the_selected_attempt(self):
+        self.assertEqual(self.capture("missing-db")[0], 0)
+        record = vrecord.load(self.out)
+        evaluated, _, _ = vrecord.evaluate_all(self.out, record)
+        expected_status = evaluated["AC-001"]["use_cases"]["UC-001"]["status"]
+        attempt = scenarios.review_context(self.out, record, "UC-001", "RUN-001")
+        expected_counts = {status: sum(cp["status"] == status for cp in attempt["checkpoints"])
+                           for status in ("ok", "failed", "weak", "missing")}
+        segments = self.generated_story()
+        self.assertEqual(segments[0]["card"]["status"], expected_status)
+        self.assertEqual(segments[0]["card"]["counts"], expected_counts)
+        self.assertEqual(segments[0]["card"]["counts"]["missing"], 1)
+        saved = vrecord.load(self.out)["artifacts"][-1]
+        ending = story_text([s for s in segments if s.get("section") == "summary"])
+        for value in (record["runs"][0]["commit"], record["runs"][0]["scenario"]["manifest"]["correlation_id"],
+                      saved["input_sha256"], "RUN-001", "Derived review"):
+            self.assertIn(value, ending)
+
+    def test_failed_head_stays_failed_even_when_the_runner_exited_successfully(self):
+        # A real recorded mismatch with intact evidence; no hand-written verdict.
+        suite = capture_fixtures.SCENARIO_SUITE.replace('"missing" if before else "pending"',
+                                                       '"missing" if before else "unexpected"')
+        with mock.patch.object(capture_fixtures, "SCENARIO_SUITE", suite):
+            capture_fixtures.ScenarioCapture.setUp(self)
+        self.assertEqual(self.capture()[0], 0)
+        record = vrecord.load(self.out)
+        self.assertEqual(record["runs"][0]["exit_code"], 0)
+        evaluated, _, _ = vrecord.evaluate_all(self.out, record)
+        self.assertEqual(evaluated["AC-001"]["effective"], "Failed")
+        segments = self.generated_story()
+        self.assertEqual(segments[0]["card"]["result"], "Failed")
+        self.assertEqual(segments[0]["card"]["counts"], {"ok": 0, "failed": 3, "weak": 0, "missing": 0})
+        self.assertTrue(all(s["card"]["status"] == "failed" for s in segments
+                            if s.get("checkpoint") and s["kind"] == "card"))
+        ending = story_text([s for s in segments if s.get("section") == "summary"])
+        self.assertIn("AC-001: Failed", ending)
+        self.assertIn("actual does not equal the planned expected JSON value", ending)
+        self.assertNotIn("AC-001: Verified", ending)
+
+    def test_partial_base_review_contains_every_checkpoint_without_inventing_actual(self):
+        base = fixtures.Pipeline.base_worktree(self)
+        self.assertEqual(self.capture("missing-db", label="base", cwd=base)[0], 0)
+        segments = self.generated_story()
+        self.assertIn("Before (base)", story_text(segments))
+        self.assertNotIn("After (head)", story_text(segments))
+        self.assertEqual(segments[0]["card"]["counts"], {"ok": 2, "failed": 0, "weak": 0, "missing": 1})
+        record = vrecord.load(self.out)
+        self.assertEqual([c["checkpoint"] for c in record["artifacts"][-1]["chapters"]],
+                         ["CP-001", "CP-002", "CP-003"])
+        cells = comparison_cells(segments, "CP-002")
+        self.assertEqual(field_pair(cells, '$["state"]')["expected"], '"missing"')
+        self.assertTrue(all(row["actual"] == "NOT CAPTURED" for row in cells if "actual" in row))
+        self.assertIn("CP-002: checkpoint was not captured", story_text(segments))
+
+    def test_changed_source_bytes_during_encoding_register_no_movie(self):
+        self.assertEqual(self.capture()[0], 0)
+        before = (self.out / "verification.json").read_bytes()
+        record = vrecord.load(self.out)
+        source = next(a for a in record["artifacts"] if a["kind"] == "video")
+        def encode(*args):
+            vrecord.safe_artifact_path(self.out, source["path"]).write_bytes(b"changed while encoding")
+            return self.fake_encode(*args)
+        with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), mock.patch.object(movie, "encode", side_effect=encode):
+            code, message = fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", "RUN-001")
+        self.assertEqual(code, 1, message)
+        self.assertIn("changed while generating", message)
+        self.assertEqual((self.out / "verification.json").read_bytes(), before)
+        self.assertFalse(list((self.out / "evidence" / "review_video").glob("*")))
+
+    def test_encoder_failure_never_registers_an_incomplete_movie(self):
+        self.assertEqual(self.capture()[0], 0)
+        before = (self.out / "verification.json").read_bytes()
+        def fail(binary, scratch, segments, sources, timeout):
+            (scratch / "review.mp4").write_bytes(b"incomplete encoder output")
+            raise vrecord.RecordError("encoder failed", code=3)
+        with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), mock.patch.object(movie, "encode", side_effect=fail):
+            code, message = fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", "RUN-001")
+        self.assertEqual(code, 3, message)
+        self.assertIn("encoder failed", message)
+        self.assertEqual((self.out / "verification.json").read_bytes(), before)
+        self.assertFalse(list((self.out / "evidence" / "review_video").glob("*")))
+
+    def test_failed_record_save_removes_the_unregistered_movie_copy(self):
+        self.assertEqual(self.capture()[0], 0)
+        before = (self.out / "verification.json").read_bytes()
+        with mock.patch.object(movie, "save", side_effect=OSError("simulated save failure")):
+            code, message = self.generate()
+        self.assertEqual(code, 2, message)
+        self.assertIn("simulated save failure", message)
+        self.assertEqual((self.out / "verification.json").read_bytes(), before)
+        self.assertFalse(list((self.out / "evidence" / "review_video").glob("*")))
+
+    def test_foreign_run_evidence_is_refused_before_encoding(self):
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.capture()[0], 0)
+        record = vrecord.load(self.out)
+        foreign = next(a for a in record["artifacts"] if a["kind"] == "video" and a["run"] == "RUN-002")
+        record["runs"][0]["artifacts"].append(foreign["id"])
+        vrecord.save(self.out, record)
+        with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), mock.patch.object(movie, "encode") as encode:
+            code, message = fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", "RUN-001")
+        self.assertEqual(code, 1, message)
+        self.assertIn("does not belong to this recorded attempt", message)
+        encode.assert_not_called()
+        self.assertFalse(any(a["kind"] == "review_video" for a in vrecord.load(self.out)["artifacts"]))
 
     def test_changed_raw_source_and_missing_encoder_leave_no_successful_movie(self):
         self.assertEqual(self.capture()[0], 0)
