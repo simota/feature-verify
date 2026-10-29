@@ -74,7 +74,9 @@ TEXT = {
         "review_gaps": "Raw-video review gaps", "continued": "Continued", "details": "Checkpoint details",
         "Verified": "Verified", "Failed": "Failed", "Partial": "Partial", "Unverified": "Unverified",
         "NotApplicable": "Not applicable", "sources_digest": "Input digest includes raw evidence and recorded judgments.",
-        "check": "Check", "observation": "Observation",
+        "check": "Check", "observation": "Observation", "lead": "What to check",
+        "outcome": "What happened and the result", "provenance": "Evidence and provenance",
+        "follows": "Expected / actual and the result follow this recording",
     },
     "ja": {
         "review": "ユースケースの検証動画", "run": "実行", "correlation": "対象データ・照合ID",
@@ -98,7 +100,9 @@ TEXT = {
         "review_gaps": "元映像のレビュー不足", "continued": "続き", "details": "チェックポイントの詳細",
         "Verified": "確認済み", "Failed": "失敗", "Partial": "一部確認", "Unverified": "未確認",
         "NotApplicable": "対象外", "sources_digest": "入力ダイジェストは元証拠と記録済み評価を含みます。",
-        "check": "チェック", "observation": "観察",
+        "check": "チェック", "observation": "観察", "lead": "確認する内容",
+        "outcome": "実際の結果と判定", "provenance": "証拠と来歴",
+        "follows": "期待値・実測値と判定はこの録画の後に表示します",
     },
 }
 
@@ -252,19 +256,27 @@ def comparison_pages(title, expected, actual, labels, status):
     return cards
 
 
+def expected_lines(value, labels):
+    """The expected value as one `path = value` line per field: braces would show as escapes."""
+    rows = comparison_rows(value, value, missing_label=labels["key_missing"], max_text=MAX_TEXT)
+    if rows[0]["expected_type"] not in ("object", "array") or len(rows) == 1:
+        return [f'{labels["expected"]}: {rows[0]["expected"]}']
+    return [f'{labels["expected"]}:', *(f'{row["path"]} = {row["expected"]}' for row in rows[1:])]
+
+
 def clip_overlay(fields, duration, labels):
     """Use only the reserved 90px band. Overflow rotates, never truncates the clip or text."""
     lines = [line for field in fields for line in wrapped(field, OVERLAY_WIDTH)]
     panels = [lines[i:i + OVERLAY_LINES] for i in range(0, len(lines), OVERLAY_LINES)]
-    # The full metadata is always present on the readable detail cards after
-    # the recordings. A short clip may not offer enough time to cycle it all;
-    # keep a stable CP identity and point to those cards instead of flashing text.
+    # What to check precedes the clip and its result follows it on readable
+    # cards. A short clip may not offer enough time to cycle it all; keep a
+    # stable CP identity and point to those cards instead of flashing text.
     if len(panels) > 1 and len(panels) * 3 > duration:
         identity = wrapped(fields[0], OVERLAY_WIDTH)
         if len(identity) > OVERLAY_LINES - 1:
             short_id = fields[0].split(" | ", 1)[0]
             identity = [short_id if display_width(short_id) <= OVERLAY_WIDTH else labels["checkpoint"]]
-        panels = [[*identity, labels["details"]]]
+        panels = [[*identity, labels["follows"]]]
     return [{"start_s": duration * i / len(panels), "end_s": duration * (i + 1) / len(panels), "lines": panel}
             for i, panel in enumerate(panels)]
 
@@ -286,7 +298,7 @@ def source_ids(context):
     return sorted(ids)
 
 
-def story(context, overall, input_digest, lang="ja", criteria=None):
+def story(context, overall, input_digest, lang="ja", criteria=None, statements=None):
     """Presentation data is built from the evaluator, never a caller-supplied success flag."""
     labels = TEXT.get(lang, TEXT["en"])
     plan, run = context["plan"], context["run"]
@@ -299,13 +311,13 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
     counts = {key: sum(evaluated.get(cp["id"], {}).get("status", "missing") == key for cp in plan["checkpoints"])
               for key in ("ok", "failed", "weak", "missing")}
     overall_status = overall.get("status", "Unverified")
-    # The recordings carry the movie: open with only the result and scope, play
-    # each checkpoint's screen as soon as it is reached, and keep the full
-    # detail and provenance after the recordings.
+    # The movie explains itself: open with what is verified and the result,
+    # walk each checkpoint, and keep provenance after the checkpoints.
     intro = [plan["title"], f'{labels["system"]}: ' + ", ".join(
                  f'{system["name"]} ({system["kind"]})' for system in plan["systems"]),
              f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
-             f'{labels["scope"]}: {", ".join(plan["criteria"])}',
+             f'{labels["scope"]}:',
+             *(f'{cid}: {(statements or {}).get(cid, labels["missing"])}' for cid in plan["criteria"]),
              f'{labels["review_gaps"]}: {len(context.get("review_problems", []))}',
              *context.get("review_problems", [])]
     segments = [{"kind": "card", "section": "intro", "card": card} for card in
@@ -321,33 +333,37 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
         measured = ", ".join(measured_time(review["at_s"]) + "s" for review in result.get("reviews", []))
         source_label = ", ".join(sources) or labels["missing"]
         location = f'{position} / {len(plan["checkpoints"])}'
-        paragraphs = [f'{labels["position"]}: {location} / {labels["result"]}: {status_text(status, labels)}',
-                      checkpoint["description"],
-                      f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]})',
+        # What to check, the screen, then what happened and why: each
+        # checkpoint reads on its own; only provenance waits for the appendix.
+        lead = [checkpoint["description"],
+                f'{checkpoint["criterion"]}: {(statements or {}).get(checkpoint["criterion"], labels["missing"])}',
+                f'{labels["system"]}: {system["name"]} ({system["kind"]})',
+                *expected_lines(checkpoint["expected"][state], labels)]
+        outcome = [f'{labels["result"]}: {status_text(status, labels)}']
+        if "actual" not in actual:
+            outcome.append(f'{labels["actual"]}: {labels["missing"]}')
+        outcome.extend(f'{labels["problems"]}: {problem}' for problem in result.get("problems", []))
+        for review in result.get("reviews", []):
+            outcome.extend([f'{labels["visual_review"]}: {measured_time(review["at_s"])}s / {status_text(review["status"], labels)}',
+                            f'{labels["expected"]}: {review["expected"]}', f'{labels["actual"]}: {review["observed"]}'])
+        outcome.extend(f'{labels["visual_review"]}: {problem}' for problem in context.get("review_problems", [])
+                       if problem.startswith(cid + ":"))
+        provenance = [f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]})',
                       f'{checkpoint["criterion"]} / {labels["test"]}: {checkpoint["test"]}',
                       f'{labels["correlation"]}: {actual.get("correlation_id", labels["missing"])}',
                       f'{labels["evidence"]}: {source_label}']
-        if "actual" not in actual:
-            paragraphs.append(f'{labels["actual"]}: {labels["missing"]}')
-        paragraphs.extend(f'{labels["problems"]}: {problem}' for problem in result.get("problems", []))
-        for review in result.get("reviews", []):
-            paragraphs.extend([f'{labels["visual_review"]}: {measured_time(review["at_s"])}s / {status_text(review["status"], labels)}',
-                               f'{labels["evidence"]}: {review.get("artifact", source_label)}',
-                               f'{labels["expected"]}: {review["expected"]}', f'{labels["actual"]}: {review["observed"]}'])
-        paragraphs.extend(f'{labels["visual_review"]}: {problem}' for problem in context.get("review_problems", [])
-                          if problem.startswith(cid + ":"))
+        provenance.extend(f'{labels["visual_review"]}: {measured_time(review["at_s"])}s / '
+                          f'{labels["evidence"]}: {review.get("artifact", source_label)}'
+                          for review in result.get("reviews", []))
         if actual.get("video"):
             video = actual["video"]
-            paragraphs.append(f'{labels["raw"]}: {measured_time(video["start_s"])}s - {measured_time(video["end_s"])}s')
+            provenance.append(f'{labels["raw"]}: {measured_time(video["start_s"])}s - {measured_time(video["end_s"])}s')
             if not measured:
-                paragraphs.append(labels["no_reviews"])
+                outcome.append(labels["no_reviews"])
         if system["kind"] in ("ui", "admin") and not actual.get("video"):
-            paragraphs.append(labels["no_video"])
-        cards = [{"kind": "card", "section": "checkpoint", "detail_of": cid, "card": card}
-                 for card in pages(f'{cid} / {location} / {labels["details"]}', paragraphs, labels, status)]
-        cards.extend({"kind": "card", "section": "comparison", "detail_of": cid, "card": card}
-                     for card in comparison_pages(f'{cid} / {labels["comparison"]}', checkpoint["expected"][state],
-                                                  actual.get("actual", MISSING), labels, status))
+            outcome.append(labels["no_video"])
+        main = [{"kind": "card", "section": "lead", "card": card}
+                for card in pages(f'{cid} / {location}: {labels["lead"]}', lead, labels, status)]
         if actual.get("video"):
             segment = actual["video"]
             fields = [f'{cid} | {location} | {status_text(status, labels)} | {checkpoint["description"]}',
@@ -355,13 +371,16 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
                         for review in result.get("reviews", [])),
                       f'{system["name"]} ({system["kind"]}) | {checkpoint["criterion"]} | {run["id"]}',
                       f'{labels["evidence"]}: {source_label} | {labels["visual_review"]}: {measured or labels["no_reviews"]}']
-            segments.append({"kind": "clip", "checkpoint": cid, **segment,
-                             "status": status, "label": "\n".join(fields),
-                             "overlay": clip_overlay(fields, segment["end_s"] - segment["start_s"], labels)})
-            details.extend(cards)
-        else:
-            # Without a recording, the compared values are what this checkpoint shows.
-            segments.extend({**card, "checkpoint": cid} for card in cards)
+            main.append({"kind": "clip", **segment, "status": status, "label": "\n".join(fields),
+                         "overlay": clip_overlay(fields, segment["end_s"] - segment["start_s"], labels)})
+        main.extend({"kind": "card", "section": "comparison", "card": card}
+                    for card in comparison_pages(f'{cid} / {labels["comparison"]}', checkpoint["expected"][state],
+                                                 actual.get("actual", MISSING), labels, status))
+        main.extend({"kind": "card", "section": "outcome", "card": card}
+                    for card in pages(f'{cid} / {labels["outcome"]}', outcome, labels, status))
+        segments.extend({**item, "checkpoint": cid} for item in main)
+        details.extend({"kind": "card", "section": "provenance", "detail_of": cid, "card": card}
+                       for card in pages(f'{cid} / {location} / {labels["provenance"]}', provenance, labels, status))
     segments.extend(details)
     ending = [f'{plan["id"]}: {plan["title"]}',
               f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
@@ -379,7 +398,8 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
     ending.append(labels["criteria"])
     for cid in plan["criteria"]:
         result = (criteria or {}).get(cid, {})
-        ending.append(f'{cid}: {status_text(result.get("effective", result.get("computed", "Unverified")), labels)}')
+        ending.append(f'{cid}: {status_text(result.get("effective", result.get("computed", "Unverified")), labels)}'
+                      f' / {(statements or {}).get(cid, labels["missing"])}')
         for level, (status, note) in result.get("levels", {}).items():
             if status != "ok":
                 ending.append(f'{cid} / {level}: {status_text(status, labels)} / {note}')
@@ -647,7 +667,8 @@ def create(out, use_case_id, run_id, timeout):
                                       "observed": observation["observed"]} for observation, status, frame in found]
             effective = copy.deepcopy(evaluation)
             scenarios.apply_use_case_ceilings(record, effective, use_cases)
-            segments = story(context, overall, digest, record["meta"].get("lang", "ja"), effective)
+            segments = story(context, overall, digest, record["meta"].get("lang", "ja"), effective,
+                             {cid: criterion.get("statement", "") for cid, criterion in criteria.items()})
             origins, frozen = {}, {}
             for aid in source_ids(context):
                 artifact = arts.get(aid)

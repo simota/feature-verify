@@ -171,18 +171,19 @@ python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-The silent 1280 × 720, 24 fps movie is carried by the recordings. It opens
-with the selected use case, Before/base or After/head, run, systems,
-checkpoint counts and evaluated result, then shows every planned checkpoint in
-order, even if execution stopped before reaching one. A recorded checkpoint
-plays its original clip's whole `start_s` / `end_s` interval at normal speed
-straight away, with its ID, position, status, description and the reviewed
-expected / actual in a separate bottom band, at most two lines at a time, so
-the source UI remains visible. A checkpoint without a recording shows its
-detail and Expected / Actual cards in its place. After the last checkpoint,
-the recorded checkpoints' full detail cards (system/kind, AC, source artifact
-IDs, measured review times) and Expected / Actual cards follow, then the
-summary and provenance.
+The silent 1280 × 720, 24 fps movie explains itself: a viewer learns what
+was verified and what the screen and data actually did without the record.
+It opens with the selected use case, Before/base or After/head, run, systems,
+each declared AC with its statement, checkpoint counts and evaluated result.
+Then every planned checkpoint follows in order, even if execution stopped
+before reaching one, as what to check (description, AC statement, system and
+the expected value field by field), the original clip's whole `start_s` /
+`end_s` interval at normal speed when recorded (annotations in a separate
+bottom band, at most two lines at a time, so the source UI remains visible),
+the Expected / Actual comparison, and what happened with its result and the
+reasons. Provenance (source artifact IDs, test, correlation, measured review
+times, interval) follows the last checkpoint, then the summary with each AC's
+statement and verdict.
 The source video/audio, screenshots and output bytes are not edited.
 
 Expected / Actual cards align corresponding JSON fields and array positions,
@@ -228,10 +229,11 @@ automatic evidence but do not require duplicate manual keyframe reviews.
 
 ### レビュー動画と一次証拠の区別
 
-レビュー動画は実際の画面を主軸にします。冒頭の結果・対象範囲のあと、全CPを計画順に
-たどり、録画のあるCPは元映像の該当区間をすぐ再生します（録画のないCPは詳細と
-期待値/実測値比較のカード）。録画のあるCPの詳細と比較はその後にまとめ、最後に
-結果・根拠サマリーを置きます。Beforeはbase、Afterはheadの
+レビュー動画は、動画だけで「何を検証し、画面とデータが実際にどうなったか」が
+分かるように構成します。冒頭で結果・対象範囲と各ACの本文を示し、全CPを計画順に
+「確認する内容（説明・AC本文・期待値）→ 実際の画面（元映像の該当区間）→ 期待値/
+実測値の比較 → 実際の結果と判定・理由」の順でたどります。証拠IDなどの来歴は全CPの
+後にまとめ、最後にACごとの本文と判定を含む結果・根拠サマリーを置きます。Beforeはbase、Afterはheadの
 別動画です。到達できないbaseのCPは未収集と表示し、失敗や証拠不足を省略しません。
 JSONの型・ネスト・配列を保持し、長い値をページ分割して全表示します。色だけでなく
 文字でも判定と差分を示し、元映像のUIには字幕を重ねません。
