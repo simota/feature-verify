@@ -61,7 +61,7 @@ read. Display differences never determine or override a verdict. Status text
 accompanies green (success), red (failure), yellow (incomplete evidence) and
 grey (not captured), so color is not the only cue. Recorded intervals retain
 their planned `start_s` / `end_s` and playback speed; annotations use a separate
-top band instead of covering the source application's UI.
+bottom band, two lines at a time, instead of covering the source application's UI.
 
 The dashboard groups evidence by use case and run. A checkpoint's chapter
 link seeks the corresponding embedded review player; with JavaScript
@@ -85,8 +85,8 @@ fails without registering a successful artifact.
 件数と記録済みの判定を確認できます。続いて全CPを計画順に表示し、期待値と
 実測値を横並びで比較します。ネスト・配列・値の型を保ち、不一致やキー欠落、
 未収集を文字と色で区別します。長い値は省略せずページ分割し、情報量に応じた
-表示時間を確保します。元映像は指定区間を通常速度で再生し、説明は上部余白に
-置きます。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
+表示時間を確保します。元映像は指定区間を通常速度で再生し、説明は下部余白に
+2行ずつ置きます。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
 ダイジェストを確認できます。
 
 主結果とAC実効判定は動画生成直前の評価で、この動画自身の保存は未反映です。

@@ -851,6 +851,18 @@ class Narration(unittest.TestCase):
         self.assertIn("00:00:01.500 --> 00:00:04.000\nAC-001 (変更後): Toast &lt;b&gt;Saved&lt;/b&gt; → shown\n",
                       captions)
 
+    def test_player_captions_show_two_lines_at_a_time_and_leave_the_spoken_cues_alone(self):
+        lined = [(0.0, 3.0, ["AC-001: one", "AC-002: two", "AC-003: <three>"]), (3.0, 4.0, ["AC-001 (変更後): shown"])]
+        self.assertEqual(narrate.player_captions(lined),
+                         "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.500\nAC-001: one\nAC-002: two\n\n"
+                         "2\n00:00:01.500 --> 00:00:03.000\nAC-003: &lt;three&gt;\n\n"
+                         "3\n00:00:03.000 --> 00:00:04.000\nAC-001 (変更後): shown\n")
+        self.assertIn(",AC-001: one\\NAC-002: two\n", narrate.ass(narrate.paged(lined)))
+        self.observed_video()
+        record = self.record()
+        self.assertEqual(narrate.cues(record, "ART-001"),
+                         [(start, end, " / ".join(lines)) for start, end, lines in narrate.cue_lines(record, "ART-001")])
+
     def test_narration_is_a_copy_beside_the_video_never_evidence(self):
         self.observed_video()
         code, text, calls = self.narrate()
@@ -884,7 +896,7 @@ class Narration(unittest.TestCase):
         fixtures.quiet(render.main, str(self.out), "--lang", "en")
         page = (self.out / "dashboard.html").read_text()
         self.assertIn("media-src 'self' data:;", page)
-        vtt = base64.b64encode(narrate.webvtt(narrate.cues(self.record(), "ART-001")).encode()).decode()
+        vtt = base64.b64encode(narrate.player_captions(narrate.cue_lines(self.record(), "ART-001")).encode()).decode()
         # The captions are in the record's language (ja), whatever the page's.
         self.assertEqual(page.count(f'<track kind="captions" default srclang="ja" label="Captions" '
                                     f'src="data:text/vtt;base64,{vtt}">'), 2)
@@ -905,7 +917,9 @@ class Narration(unittest.TestCase):
         self.assertEqual(self.narrate()[0], 0)
         code, text = fixtures.quiet(render.main, str(self.out), "--lang", "en")
         self.assertEqual(code, 0, text)
-        self.assertIn(base64.b64encode(captions.encode()).decode(), (self.out / "dashboard.html").read_text())
+        shown = narrate.player_captions(narrate.cue_lines(self.record(), "ART-001"))
+        self.assertIn("file caf\\udce9.png shown", shown)
+        self.assertIn(base64.b64encode(shown.encode()).decode(), (self.out / "dashboard.html").read_text())
 
     def test_a_keyframe_changed_since_capture_says_nothing(self):
         self.observed_video()

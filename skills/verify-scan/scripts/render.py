@@ -453,6 +453,7 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
 .thumb{width:104px;border-radius:4px;border:1px solid var(--line)}
 .players{display:flex;flex-wrap:wrap;gap:16px}.player{flex:1 1 320px;max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
+.player video::cue{font-size:.8em;line-height:1.35;color:#fff;background:rgba(0,0,0,.72)}
 .use-case{padding:20px;margin:16px 0}.use-case h3{font:650 1rem var(--sans)}
 .uc-attempt{margin-top:12px}.uc-movie{max-width:960px}.uc-movie video{width:100%;background:#000;border-radius:6px}
 .uc-movie video:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
@@ -1143,12 +1144,13 @@ def video_tracks(record, arts, broken):
     for video in arts.values():
         if video["kind"] != "video":
             continue
-        timed = narrate.cues(record, video["id"], broken)
-        captions = narrate.webvtt(timed) if timed else ""
+        lined = narrate.cue_lines(record, video["id"], broken)
+        captions = narrate.player_captions(lined) if lined else ""
         spoken = [a for a in arts.values() if a["kind"] == "narration" and a.get("derived_from") == video["id"]
                   and a["id"] not in broken]
         narration = spoken[-1] if spoken else None
-        current = bool(narration and captions and narration.get("cues_sha256") == narrate.cues_digest(captions))
+        said = narrate.webvtt(narrate.cues(record, video["id"], broken)) if lined else ""
+        current = bool(narration and said and narration.get("cues_sha256") == narrate.cues_digest(said))
         tracks[video["id"]] = (captions, narration, current)
     return tracks
 

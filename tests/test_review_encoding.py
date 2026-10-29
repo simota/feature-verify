@@ -99,9 +99,9 @@ class ReviewEncoding(unittest.TestCase):
                 self.assertEqual(chapters, [{"checkpoint": "CP-001", "start_s": 0.0, "end_s": duration}])
                 self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original)
 
-                # 160x90 fits as 1120x630 at x=80, y=90; a source pixel is 7 output pixels.
+                # 160x90 fits as 1120x630 at x=80, y=0; a source pixel is 7 output pixels.
                 # Inspect every output frame, not just the endpoints of a constant-colour clip.
-                rows = self.ffmpeg("-i", path, "-an", "-vf", "crop=1280:2:0:400", "-vsync", "0",
+                rows = self.ffmpeg("-i", path, "-an", "-vf", "crop=1280:2:0:336", "-vsync", "0",
                                    "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1").stdout
                 row_bytes = 1280 * 2 * 3
                 self.assertEqual(len(rows), count * row_bytes)
@@ -126,20 +126,20 @@ class ReviewEncoding(unittest.TestCase):
                                     "-pix_fmt", "rgb24", "pipe:1").stdout
                 self.assertEqual(len(frame), 1280 * 720 * 3)
                 # The UI's top and bottom rows survive. Caption pixels stay in the
-                # reserved 90px band, rather than obscuring the application's top bar.
+                # reserved 90px band at the bottom, rather than obscuring the application.
                 for x in range(100, 1180, 10):
-                    for y in (96, 110, 132):
+                    for y in (6, 20, 42):
                         red, green, blue = frame[(y * 1280 + x) * 3:(y * 1280 + x) * 3 + 3]
                         self.assertGreater(red, 180)
                         self.assertGreater(green, 180)
                         self.assertLess(blue, 80)
-                    red, green, blue = frame[(710 * 1280 + x) * 3:(710 * 1280 + x) * 3 + 3]
+                    red, green, blue = frame[(620 * 1280 + x) * 3:(620 * 1280 + x) * 3 + 3]
                     self.assertGreater(red, 180)
                     self.assertLess(green, 80)
                     self.assertGreater(blue, 180)
-                header = frame[:1280 * 90 * 3]
-                self.assertGreater(sum(1 for offset in range(0, len(header), 3)
-                                       if all(channel > 180 for channel in header[offset:offset + 3])), 100)
+                band = frame[1280 * 630 * 3:]
+                self.assertGreater(sum(1 for offset in range(0, len(band), 3)
+                                       if all(channel > 180 for channel in band[offset:offset + 3])), 100)
 
     @unittest.skipUnless(SUBTITLES, "ffmpeg has no subtitles filter (libass)")
     def test_mixed_cards_and_clips_use_decoded_frame_counts_for_chapters(self):

@@ -10,7 +10,8 @@ observation saw there (`observed`), each line headed by its criterion ID and
 whether the video shows the app before or after the change. A keyframe whose
 bytes changed since capture says nothing. `render.py` lays the same captions
 over every player on the dashboard, from the record at render time, so they
-never fall behind the observations.
+never fall behind the observations. Shown captions put each line on its own
+and show at most PLAYER_LINES at a time at the bottom (`paged`).
 
 This script speaks those captions (macOS `say`, else `espeak-ng` or `espeak`)
 and lets ffmpeg mux the speech and the captions with the video into a copy
@@ -58,6 +59,8 @@ from vrecord import (RecordError, artifact_problems, locked, register_artifact, 
 
 # A last cue with no video length to end at stays on screen this long.
 CUE_SECONDS = 4.0
+# Lines a caption shows at once in a dashboard player or a narrated video (paged).
+PLAYER_LINES = 2
 STATE = {"ja": {"before": "変更前", "after": "変更後"}, "en": {"before": "Before", "after": "After"}}
 # `say` voices tried first per language; the first one installed is used.
 SAY_VOICES = {"ja": ("Kyoko", "Otoya"), "en": ("Samantha", "Alex", "Daniel")}
@@ -83,6 +86,11 @@ LANGUAGE_TAG = {"ja": "jpn", "en": "eng"}
 def cues(record, video_id, broken=()):
     """(start, end, text) in time order, from the observations citing the video's single keyframes.
     A keyframe in BROKEN (vrecord.artifact_problems) no longer shows what was observed: it says nothing."""
+    return [(start, end, " / ".join(lines)) for start, end, lines in cue_lines(record, video_id, broken)]
+
+
+def cue_lines(record, video_id, broken=()):
+    """The cues as (start, end, lines): one line per criterion heading or observed frame."""
     lang = record["meta"].get("lang", "ja")
     labels = STATE.get(lang, STATE["en"])
     frames = {a["id"]: a for a in record["artifacts"] if a.get("derived_from") == video_id
@@ -115,7 +123,7 @@ def cues(record, video_id, broken=()):
             end = timeline[i + 1][0]
         else:
             end = duration if duration and duration > start else start + CUE_SECONDS
-        result.append((start, end, " / ".join(lines)))
+        result.append((start, end, lines))
     return result
 
 
@@ -145,17 +153,36 @@ def webvtt(timed):
     return "\n\n".join(blocks) + "\n"
 
 
+def paged(lined):
+    """Displayed cues from cue_lines: each heading or observation on its own line, at most PLAYER_LINES
+    of them at a time, so a long cue takes turns at the bottom instead of covering the video. Display
+    only: the narration speaks, and its digest covers, webvtt(cues(...))."""
+    timed = []
+    for start, end, lines in lined:
+        pages = [lines[i:i + PLAYER_LINES] for i in range(0, len(lines), PLAYER_LINES)]
+        for i, page in enumerate(pages):
+            timed.append((start + (end - start) * i / len(pages), start + (end - start) * (i + 1) / len(pages),
+                          "\n".join(page)))
+    return timed
+
+
+def player_captions(lined):
+    """WebVTT for a page's player or a narrated WebM, from cue_lines (see paged)."""
+    return webvtt(paged(lined))
+
+
 def ass(timed):
     """The cues as an ASS script, the form mov_text is encoded from with no escape added to a brace.
     The header is the one ffmpeg writes for WebVTT (without its Default style, the first caption is
     drawn at size 0). `{\\` (an override block) and `\\n`/`\\N` (a line break) are split by
-    WORD_JOINER, so each cue shows its text as written."""
+    WORD_JOINER, so each cue shows its text as written; a newline (paged) is a line break."""
     def stamp_cs(seconds):
         centis = round(seconds * 100)
         return f"{centis // 360_000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
     lines = [*ASS_HEADER]
     for start, end, text in timed:
         text = re.sub(r"\\(?=[nN])", "\\\\" + WORD_JOINER, text.replace("{\\", "{" + WORD_JOINER + "\\"))
+        text = text.replace("\n", "\\N")
         lines.append(f"Dialogue: 0,{stamp_cs(start)},{stamp_cs(end)},Default,,0,0,0,,{text}")
     return "\n".join(lines) + "\n"
 
@@ -311,7 +338,8 @@ def main(argv=None):
             track, spoken_until = speak_all(timed, speak, scratch, args.timeout)
             captions = webvtt(timed)
             given = scratch / ("captions." + CODECS[suffix][2])
-            given.write_text(captions if CODECS[suffix][2] == "webvtt" else ass(timed), encoding="utf-8")
+            shown = paged(cue_lines(record, video["id"], broken))
+            given.write_text(webvtt(shown) if CODECS[suffix][2] == "webvtt" else ass(shown), encoding="utf-8")
             target = scratch / (Path(video["path"]).stem.split("-", 2)[-1] + "-narrated" + suffix)
             mux(binary, source, track, given, lang, target, args.timeout)
             with locked(args.out):

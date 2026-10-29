@@ -177,7 +177,8 @@ result. It then shows every planned checkpoint in order, even if execution
 stopped before reaching one. Its ID/name, position, system/kind, AC, status,
 source artifact IDs and available measured review times identify the check.
 The original clip's whole `start_s` / `end_s` interval plays at normal speed,
-with annotations in a separate top band so the source UI remains visible.
+with annotations in a separate bottom band, at most two lines at a time, so the
+source UI remains visible.
 The source video/audio, screenshots and output bytes are not edited.
 
 Expected / Actual cards align corresponding JSON fields and array positions,
@@ -246,8 +247,10 @@ JSONの型・ネスト・配列を保持し、長い値をページ分割して�
 Every raw video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each
 cited keyframe's time, what the observation saw there (a keyframe whose bytes
-changed since capture says nothing). `render.py` builds them from the record
-each time, so they follow the observations. After the last observations merge
+changed since capture says nothing). Each heading or observation takes its own
+line and at most two show at a time at the bottom of the player, taking turns
+within the cue, so a long cue never covers the video. `render.py` builds them
+from the record each time, so they follow the observations. After the last observations merge
 (JUDGE), give each cited video, before and after, a spoken narration of the
 same captions:
 
