@@ -20,6 +20,7 @@ import use_case_video as movie
 import vrecord
 
 FFMPEG = shutil.which("ffmpeg")
+SUBTITLES = bool(FFMPEG) and movie.has_subtitles(FFMPEG, 30)
 
 
 def context():
@@ -350,6 +351,14 @@ class Story(unittest.TestCase):
         with mock.patch.object(movie, "ffmpeg", return_value=result):
             self.assertIs(movie.run_ffmpeg("ffmpeg", [], 1), result)
 
+    def test_ffmpeg_without_libass_is_named_before_any_segment_is_encoded(self):
+        filters = SimpleNamespace(stdout=" T.. drawbox           V->V       Draw a colored box on the input video.\n")
+        with tempfile.TemporaryDirectory() as name, mock.patch.object(movie, "ffmpeg", return_value=filters), \
+                mock.patch.object(movie, "run_ffmpeg") as run:
+            with self.assertRaisesRegex(vrecord.RecordError, "no subtitles filter.*libass"):
+                movie.encode("ffmpeg", Path(name), [], {}, 1)
+        run.assert_not_called()
+
     def test_interval_beyond_decoded_end_is_refused_before_any_movie_is_written(self):
         with tempfile.TemporaryDirectory() as name:
             scratch = Path(name)
@@ -618,7 +627,7 @@ class ReviewVideos(unittest.TestCase):
         self.assertFalse(any(a["kind"] == "review_video" for a in vrecord.load(self.out)["artifacts"]))
 
 
-@unittest.skipUnless(FFMPEG, "ffmpeg not installed")
+@unittest.skipUnless(SUBTITLES, "ffmpeg with a subtitles filter (libass) not installed")
 class RealReviewVideo(unittest.TestCase):
     capture = capture_fixtures.ScenarioCapture.capture
 

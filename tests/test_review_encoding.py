@@ -14,6 +14,7 @@ from vrecord import RecordError
 
 
 FFMPEG = shutil.which("ffmpeg")
+SUBTITLES = bool(FFMPEG) and movie.has_subtitles(FFMPEG, 30)
 
 
 @unittest.skipUnless(FFMPEG, "ffmpeg not installed")
@@ -82,6 +83,7 @@ class ReviewEncoding(unittest.TestCase):
             value["checkpoint"] = checkpoint
         return value
 
+    @unittest.skipUnless(SUBTITLES, "ffmpeg has no subtitles filter (libass)")
     def test_nonzero_intervals_keep_source_time_ui_pixels_and_24fps_output(self):
         for fps, start, end in ((30, 0.6, 1.6), (25, 0.52, 1.68)):
             with self.subTest(source_fps=fps):
@@ -139,6 +141,7 @@ class ReviewEncoding(unittest.TestCase):
                 self.assertGreater(sum(1 for offset in range(0, len(header), 3)
                                        if all(channel > 180 for channel in header[offset:offset + 3])), 100)
 
+    @unittest.skipUnless(SUBTITLES, "ffmpeg has no subtitles filter (libass)")
     def test_mixed_cards_and_clips_use_decoded_frame_counts_for_chapters(self):
         source = self.source(30, 0.6, 1.6)
         scratch = self.tmp / "mixed"

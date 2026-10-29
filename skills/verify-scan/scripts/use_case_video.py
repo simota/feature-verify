@@ -487,6 +487,12 @@ def progress(result, field):
     return int(values[-1]) if values else 0
 
 
+def has_subtitles(binary, timeout):
+    # Without libass the filter graph fails to parse "subtitles=/path" with a
+    # misleading "No option name" error, so name the missing build option instead.
+    return bool(re.search(r"^\s*\S+\s+subtitles\s", ffmpeg(binary, ["-filters"], timeout).stdout, re.MULTILINE))
+
+
 def decoded_duration(binary, source, timeout):
     # Read frames, not a caller-supplied duration or an untrusted container tag.
     result = run_ffmpeg(binary, ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,
@@ -534,6 +540,8 @@ def encode(binary, scratch, segments, sources, timeout):
         if end > duration_by_source[source] + 0.001:
             raise RecordError(f'{segment["artifact"]}: checkpoint interval ends after the decoded video '
                               f'({end:g}s > {duration_by_source[source]:g}s)')
+    if not has_subtitles(binary, timeout):
+        raise RecordError("ffmpeg has no subtitles filter; install an ffmpeg built with libass", code=3)
     outputs, chapters, clock = [], [], 0.0
     for index, segment in enumerate(segments):
         captions = scratch / f"segment-{index:04d}.ass"
