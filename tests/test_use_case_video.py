@@ -172,7 +172,7 @@ class Story(unittest.TestCase):
         self.assertEqual((clip["start_s"], clip["end_s"]), (0.25, 2.75))
         self.assertEqual(clip["overlay"][0]["start_s"], 0)
         self.assertEqual(clip["overlay"][-1]["end_s"], 2.5)
-        self.assertTrue(all(len(panel["lines"]) <= 3 for panel in clip["overlay"]))
+        self.assertTrue(all(len(panel["lines"]) <= movie.OVERLAY_LINES for panel in clip["overlay"]))
 
     def test_final_summary_retains_all_failures_effective_ac_and_provenance(self):
         ctx = context()

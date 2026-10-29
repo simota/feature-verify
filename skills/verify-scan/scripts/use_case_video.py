@@ -40,6 +40,10 @@ TITLE_WIDTH = 58
 PAGE_LINES = 14
 COMPARE_WIDTH = 36
 OVERLAY_HEIGHT = 90
+# Lines a clip's caption band shows at once, the same limit as narrate.PLAYER_LINES.
+OVERLAY_LINES = 2
+# Columns of the band's 24px monospace text that fit in 1280px less its 24px margins.
+OVERLAY_WIDTH = 84
 # Every segment carries the same colour tags. A clip from a recording (often bt470bg) next to an
 # untagged card makes a decoder reconfigure its filter graph at the join, restarting fps-filter
 # timestamps, so the finished movie fails its own decode check.
@@ -250,16 +254,16 @@ def comparison_pages(title, expected, actual, labels, status):
 
 def clip_overlay(fields, duration, labels):
     """Use only the reserved 90px band. Overflow rotates, never truncates the clip or text."""
-    lines = [line for field in fields for line in wrapped(field, 100)]
-    panels = [lines[i:i + 3] for i in range(0, len(lines), 3)]
+    lines = [line for field in fields for line in wrapped(field, OVERLAY_WIDTH)]
+    panels = [lines[i:i + OVERLAY_LINES] for i in range(0, len(lines), OVERLAY_LINES)]
     # The full metadata is always present on preceding, readable cards. A
     # short clip may not offer enough time to cycle it all; keep a stable CP
     # identity and explicitly point to those cards instead of flashing text.
     if len(panels) > 1 and len(panels) * 3 > duration:
-        identity = wrapped(fields[0], 100)
-        if len(identity) > 2:
+        identity = wrapped(fields[0], OVERLAY_WIDTH)
+        if len(identity) > OVERLAY_LINES - 1:
             short_id = fields[0].split(" | ", 1)[0]
-            identity = [short_id if display_width(short_id) <= 100 else labels["checkpoint"]]
+            identity = [short_id if display_width(short_id) <= OVERLAY_WIDTH else labels["checkpoint"]]
         panels = [[*identity, labels["details"]]]
     return [{"start_s": duration * i / len(panels), "end_s": duration * (i + 1) / len(panels), "lines": panel}
             for i, panel in enumerate(panels)]
@@ -431,7 +435,7 @@ def subtitle_file(path, title, lines, footer, duration, overlay=False, card=None
     if overlay:
         for panel in panels or clip_overlay([title], duration, TEXT["en"]):
             for index, line in enumerate(panel["lines"]):
-                text(24, 7 + index * 26, 20, line, start=panel["start_s"], end=panel["end_s"])
+                text(24, HEIGHT - OVERLAY_HEIGHT + 12 + index * 34, 24, line, start=panel["start_s"], end=panel["end_s"])
     else:
         box(0, 0, WIDTH, 7, status)
         for index, line in enumerate(title):
@@ -558,13 +562,13 @@ def encode(binary, scratch, segments, sources, timeout):
             subtitle_file(captions, segment["label"], [], "", duration, overlay=True, panels=segment.get("overlay"))
             inputs = ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,
                       "-ss", str(segment["start_s"]), "-i", str(sources[segment["artifact"]])]
-            # Reserve a separate heading band: source UI pixels must never be
-            # hidden behind the role/correlation label.
+            # Reserve a separate caption band at the bottom: source UI pixels must
+            # never be hidden behind the role/correlation label.
             filters = [f"scale={WIDTH}:{HEIGHT - OVERLAY_HEIGHT}:force_original_aspect_ratio=decrease"
                        ":out_color_matrix=bt709:out_range=tv",
-                       f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:{OVERLAY_HEIGHT}+({HEIGHT - OVERLAY_HEIGHT}-ih)/2",
+                       f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:({HEIGHT - OVERLAY_HEIGHT}-ih)/2",
                        "setsar=1", f"fps={FPS}", "setpts=PTS-STARTPTS",
-                       f"drawbox=x=0:y=0:w=iw:h={OVERLAY_HEIGHT}:color=black@0.65:t=fill", COLOR_TAGS]
+                       f"drawbox=x=0:y={HEIGHT - OVERLAY_HEIGHT}:w=iw:h={OVERLAY_HEIGHT}:color=black@0.72:t=fill", COLOR_TAGS]
         # Temporary names contain only controlled ASCII; subtitle syntax never sees record strings.
         filters.append("subtitles=" + str(captions))
         result = run_ffmpeg(binary, [*inputs, "-map", "0:v:0", "-an", "-map_metadata", "-1",
