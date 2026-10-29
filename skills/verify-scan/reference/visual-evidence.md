@@ -58,10 +58,22 @@ cites a reviewed observation of each; without the before one it is `weak`
   alpha do not count as changes either; changes to alpha or to a colour with
   nonzero alpha still count. The difference view blends the after picture
   onto white before fading it, so hidden colours do not become visible there.
-  PNG decompression is bounded by the scanline size its dimensions require,
-  and truncated or overfull image data is reported as unsupported before any
-  full-width rows are allocated. This does not impose a new pixel-count limit
-  on valid captures
+  PNG integrity checks stream chunks and decompressed data in fixed 64 KiB blocks,
+  without retaining an RGBA image or adding it to the comparison cache. They check
+  checksums, image headers, end chunks, zlib completion, scanline lengths and filter
+  bytes, including 16-bit, packed and Adam7 images. Known corruption makes the PNG
+  broken evidence, so failure to compare it cannot strengthen a verdict. Partial
+  indexed palettes also check reconstructed indices within a 16 MiB work budget
+  (including row overhead) and, when previous rows are needed, a 16 MiB temporary
+  storage budget. Above those budgets, structural and compressed-data checks still
+  complete; palette reconstruction is explicitly unsupported.
+  Pixel comparison has separate limits: 4,000,000 pixels, 48 MiB of estimated decode
+  memory including row objects and temporary buffers, and a 16 MiB total RGBA cache.
+  Larger valid captures still pass the streaming integrity checks and remain
+  available for visual review; their pixel comparison is reported as unsupported,
+  never as identical. Valid 16-bit, Adam7 or low-bit-depth PNGs outside the pixel
+  decoder's support, and unknown critical extensions, also keep their existing
+  visual-review path
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears

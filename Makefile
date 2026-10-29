@@ -13,8 +13,10 @@
 #   make link SKILLS_DIR=/some/path    # one literal path; AGENT unused
 
 NAME    := verify-scan
+# Pass paths as literal shell arguments, including spaces and single quotes.
+shell_quote = '$(subst ','"'"',$(1))'
 # The directory holding this Makefile, via the shell: make's own path functions split on spaces.
-REPO    := $(shell cd -- "$(dir $(lastword $(MAKEFILE_LIST)))" && pwd -P)
+REPO    := $(shell cd -- $(call shell_quote,$(dir $(lastword $(MAKEFILE_LIST)))) && pwd -P)
 SKILL   := $(REPO)/skills/$(NAME)
 PYTHON  ?= python3
 
@@ -24,23 +26,22 @@ PROJECT ?=
 CODEX_HOME ?= $(HOME)/.codex
 AGY_HOME   ?= $(HOME)/.gemini/antigravity-cli
 
-# Each target is one quoted 'guard|dir' word, so paths may contain spaces.
-tgt_claude := '$(HOME)/.claude|$(HOME)/.claude/skills'
-tgt_codex  := '$(CODEX_HOME)|$(CODEX_HOME)/skills'
-tgt_agy    := '$(AGY_HOME)|$(AGY_HOME)/skills'
+# Each target is a pair of quoted arguments; no filesystem character is a delimiter.
+tgt_claude := $(call shell_quote,$(HOME)/.claude) $(call shell_quote,$(HOME)/.claude/skills)
+tgt_codex  := $(call shell_quote,$(CODEX_HOME)) $(call shell_quote,$(CODEX_HOME)/skills)
+tgt_agy    := $(call shell_quote,$(AGY_HOME)) $(call shell_quote,$(AGY_HOME)/skills)
 
+ifneq ($(SKILLS_DIR),)
+QTARGETS := $(call shell_quote,$(SKILLS_DIR)) $(call shell_quote,$(SKILLS_DIR))
+WHERE    := SKILLS_DIR=$(SKILLS_DIR)
+else ifneq ($(PROJECT),)
+QTARGETS := $(call shell_quote,$(PROJECT)) $(call shell_quote,$(PROJECT)/.claude/skills)
+WHERE    := PROJECT=$(PROJECT)
+else
 UNKNOWN := $(filter-out claude codex agy,$(AGENT))
 ifneq ($(UNKNOWN),)
 $(error unknown AGENT '$(UNKNOWN)' - use claude, codex or agy, or set SKILLS_DIR)
 endif
-
-ifneq ($(SKILLS_DIR),)
-QTARGETS := '$(SKILLS_DIR)|$(SKILLS_DIR)'
-WHERE    := SKILLS_DIR=$(SKILLS_DIR)
-else ifneq ($(PROJECT),)
-QTARGETS := '$(PROJECT)|$(PROJECT)/.claude/skills'
-WHERE    := PROJECT=$(PROJECT)
-else
 QTARGETS := $(foreach a,$(sort $(AGENT)),$(tgt_$(a)))
 WHERE    := $(AGENT)
 endif
@@ -56,41 +57,44 @@ help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(lastword $(MAKEFILE_LIST)) \
 	  | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 	@echo
-	@echo "  skill:  $(SKILL)"
+	@printf '%s\n' $(call shell_quote,  skill:  $(SKILL))
 	@echo "  vars:   AGENT PROJECT SKILLS_DIR CODEX_HOME AGY_HOME"
 	@echo "          PYTHON"
 
 link: ## symlink the skill into every installed host's skills dir
-	@n=0; \
-	for t in $(QTARGETS); do \
-	  guard=$${t%%|*}; dir=$${t##*|}; d="$$dir/$(NAME)"; \
+	@n=0; skill=$(call shell_quote,$(SKILL)); where=$(call shell_quote,$(WHERE)); \
+	set -- $(QTARGETS); \
+	while [ "$$#" -gt 0 ]; do \
+	  guard=$$1; dir=$$2; shift 2; d="$$dir/$(NAME)"; \
 	  if [ ! -d "$$guard" ]; then echo "skip     $$d - $$guard does not exist"; continue; fi; \
 	  if [ -L "$$d" ]; then \
-	    if [ "$$(readlink "$$d")" = "$(SKILL)" ]; then echo "ok       $$d already linked"; n=$$((n+1)); continue; fi; \
+	    if [ "$$(readlink "$$d")" = "$$skill" ]; then echo "ok       $$d already linked"; n=$$((n+1)); continue; fi; \
 	    echo "refusing $$d is a symlink to $$(readlink "$$d") - resolve it, then re-run" >&2; exit 1; \
 	  elif [ -e "$$d" ]; then \
 	    echo "refusing $$d exists and is not a symlink - move it aside first" >&2; exit 1; \
 	  fi; \
-	  [ -d "$(SKILL)" ] || { echo "refusing: $(SKILL) is not a directory" >&2; exit 1; }; \
-	  mkdir -p "$$dir" && ln -s "$(SKILL)" "$$d" || exit 1; \
-	  echo "linked   $$d -> $(SKILL)"; n=$$((n+1)); \
+	  [ -d "$$skill" ] || { echo "refusing: $$skill is not a directory" >&2; exit 1; }; \
+	  mkdir -p "$$dir" && ln -s "$$skill" "$$d" || exit 1; \
+	  echo "linked   $$d -> $$skill"; n=$$((n+1)); \
 	done; \
-	if [ $$n -eq 0 ]; then echo "nothing linked - no skills directory found for: $(WHERE)" >&2; exit 1; fi; \
+	if [ $$n -eq 0 ]; then echo "nothing linked - no skills directory found for: $$where" >&2; exit 1; fi; \
 	echo "invoke it with:  verify-scan   (or /verify-scan in a slash-command harness)"
 
 unlink: ## remove the symlinks this Makefile created
-	@for t in $(QTARGETS); do \
-	  dir=$${t##*|}; d="$$dir/$(NAME)"; \
+	@skill=$(call shell_quote,$(SKILL)); set -- $(QTARGETS); \
+	while [ "$$#" -gt 0 ]; do \
+	  dir=$$2; shift 2; d="$$dir/$(NAME)"; \
 	  if [ -L "$$d" ]; then \
-	    if [ "$$(readlink "$$d")" = "$(SKILL)" ]; then rm -f "$$d"; echo "unlinked $$d"; \
+	    if [ "$$(readlink "$$d")" = "$$skill" ]; then rm -f "$$d"; echo "unlinked $$d"; \
 	    else echo "left     $$d - points at $$(readlink "$$d"), not this repo"; fi; \
 	  elif [ -e "$$d" ]; then echo "left     $$d - not a symlink"; \
 	  else echo "absent   $$d"; fi; \
 	done
 
 status: ## show what is installed, per host
-	@for t in $(QTARGETS); do \
-	  guard=$${t%%|*}; dir=$${t##*|}; d="$$dir/$(NAME)"; \
+	@set -- $(QTARGETS); \
+	while [ "$$#" -gt 0 ]; do \
+	  guard=$$1; dir=$$2; shift 2; d="$$dir/$(NAME)"; \
 	  if [ ! -d "$$guard" ]; then echo "skip     $$d - host not installed"; \
 	  elif [ -L "$$d" ]; then echo "symlink  $$d -> $$(readlink "$$d")"; \
 	  elif [ -d "$$d" ]; then echo "dir      $$d - not a symlink"; \
@@ -100,25 +104,25 @@ status: ## show what is installed, per host
 
 
 test: ## run the offline tests (git and python3 only; no browser, no ffmpeg)
-	@cd "$(REPO)" && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v
+	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v
 
 check: test ## verify the skill is self-contained and internally consistent
-	@cd "$(REPO)" || exit 1; fail=0; \
+	@cd $(call shell_quote,$(REPO)) || exit 1; fail=0; skill=$(call shell_quote,$(SKILL)); \
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_doc_refs.py || fail=1; \
-	for f in "$(SKILL)"/reference/*.md; do \
+	for f in "$$skill"/reference/*.md; do \
 	  [ -e "$$f" ] || continue; b=$$(basename "$$f"); \
-	  grep -qF "$$b" "$(SKILL)/SKILL.md" || { echo "MISS reference/$$b exists but SKILL.md never names it" >&2; fail=1; }; \
+	  grep -qF "$$b" "$$skill/SKILL.md" || { echo "MISS reference/$$b exists but SKILL.md never names it" >&2; fail=1; }; \
 	  head -10 "$$f" | grep -q '\*\*Read when:\*\*' || { echo "MISS reference/$$b has no **Read when:** header" >&2; fail=1; }; \
 	done; \
-	head -1 "$(SKILL)/SKILL.md" | grep -qx -- '---' || { echo "MISS SKILL.md does not open a frontmatter fence" >&2; fail=1; }; \
-	sed -n '2,8p' "$(SKILL)/SKILL.md" | grep -q '^name: $(NAME)$$' || { echo "MISS SKILL.md frontmatter has no 'name: $(NAME)' line" >&2; fail=1; }; \
-	d=$$(sed -n 's/^description: //p' "$(SKILL)/SKILL.md" | head -1 | wc -c); \
+	head -1 "$$skill/SKILL.md" | grep -qx -- '---' || { echo "MISS SKILL.md does not open a frontmatter fence" >&2; fail=1; }; \
+	sed -n '2,8p' "$$skill/SKILL.md" | grep -q '^name: $(NAME)$$' || { echo "MISS SKILL.md frontmatter has no 'name: $(NAME)' line" >&2; fail=1; }; \
+	d=$$(sed -n 's/^description: //p' "$$skill/SKILL.md" | head -1 | wc -c); \
 	[ "$$d" -le 400 ] || { echo "MISS description is $$d chars; listings truncate well before that" >&2; fail=1; }; \
 	if grep -nE '`[^`]*\.\./' $(DOCS) >&2; then \
 	  echo "MISS a cited path reaches through a parent directory" >&2; fail=1; fi; \
-	for p in "$(SKILL)"/scripts/*.py; do \
+	for p in "$$skill"/scripts/*.py; do \
 	  $(PYTHON) -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$$p" \
 	    || { echo "MISS $$p does not parse" >&2; fail=1; }; \
 	done; \
-	[ $$fail -eq 0 ] && echo "check ok - $$(ls "$(SKILL)"/reference/*.md | wc -l | tr -d ' ') reference files cited and headed, scripts parse"; \
+	[ $$fail -eq 0 ] && echo "check ok - $$(ls "$$skill"/reference/*.md | wc -l | tr -d ' ') reference files cited and headed, scripts parse"; \
 	exit $$fail

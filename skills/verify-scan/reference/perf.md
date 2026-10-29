@@ -82,6 +82,13 @@ repetitions and their built-in timing/resource measurements are still saved.
 Metrics must be strict JSON: duplicate keys, NaN/Infinity and numbers outside
 the supported finite range reject all custom values for that repetition,
 with the reason recorded. A repeated key never silently replaces a measurement.
+The metrics file must change during that repetition, with its modification time
+between the repetition's start and end (allowing the same one-second timestamp
+tolerance as other captured files). A future-dated file is not that repetition's
+measurement. The check uses the host and checkout filesystem clocks, so clock
+skew on a mounted checkout does not discard fresh measurements.
+The resolved parent of the metrics file must also stay the same during the
+repetition; retargeting a parent symlink cannot reuse another file's measurements.
 If the path cannot be inspected before a repetition, that repetition's custom
 metrics remain empty even if the command repairs the path: freshness could not
 be established. A later repetition with a readable starting state can collect
@@ -142,12 +149,16 @@ past the limit fails even if base is missing, either side has fewer than five
 samples, or the runs came from different machines. Those gaps still prevent
 relative comparison and never permit `ok`.
 
-Large finite samples keep these same rules: if an intermediate calculation
-overflows, it is repeated with exact arithmetic. A relative change or spread
-outside the report's numeric range is named as such and its numeric detail is
-omitted, while its exact value still decides the budget. A percentage too
-large to format directly keeps its scale explicit (for example, `1e+308 × 100%`)
-in both the before-and-after overview and the detailed metric table.
+Derived quotients, absolute limits, relative changes and base spread are compared
+exactly from the numbers' recorded decimal representations. A regression equal
+to the budget is allowed (10 → 11 with a 10% budget, for example); one beyond it
+is never excused by a rounding tolerance. Large integer differences and overflowing
+intermediate sums preserve the same comparison. Only the numeric presentation is
+converted back to integers or floats.
+A relative change or spread outside the report's numeric range is named as such
+and its numeric detail is omitted, while its exact value still decides the budget.
+A percentage too large to format directly keeps its scale explicit (for example,
+`1e+308 × 100%`) in both the before-and-after overview and the detailed metric table.
 
 A perf level is its own before and after, so it needs no `proof`; a criterion
 whose only automated level is perf still needs it in `levels`. Load, concurrency

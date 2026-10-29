@@ -633,7 +633,8 @@ def registering(out, record):
 
 
 def artifact_problems(out, record):
-    """Every artifact must still be a regular file containing the captured bytes."""
+    """Every artifact keeps its captured bytes; recognized corrupt PNGs are not visual evidence."""
+    import imagediff
     problems = {}
     for art in record.get("artifacts", []):
         try:
@@ -642,6 +643,22 @@ def artifact_problems(out, record):
                 raise RecordError(f"{art['path']} is missing")
             if sha256_file(path) != art["sha256"] or path.stat().st_size != art["bytes"]:
                 raise RecordError(f"{art['path']} no longer matches its captured SHA-256 or byte count")
+            if art["kind"] in IMAGE_KINDS:
+                with path.open("rb") as image:
+                    png = image.read(len(imagediff.SIGNATURE)) == imagediff.SIGNATURE
+                if png:
+                    try:
+                        # Every image needs an integrity check, including uncited ones;
+                        # decoding and caching all their pixels would exhaust memory.
+                        imagediff.validate(path)
+                    except imagediff.Corrupt as exc:
+                        # Failure to compare damaged pixels must not make a before/after
+                        # pair look different and strengthen the criterion to Verified.
+                        raise RecordError(f"{art['path']}: corrupt PNG ({exc})") from exc
+                    except imagediff.Unsupported:
+                        # Valid formats outside this validator's scope keep
+                        # their existing human visual-review path, as do non-PNG images.
+                        pass
         except (RecordError, OSError, RuntimeError) as exc:
             problems[art["id"]] = f"{art['id']}: {exc}"
     return problems
@@ -1323,35 +1340,37 @@ def metric_values(samples, name, rule):
     if rule.get("derive"):
         top, bottom = metric_keys(name, rule)
         pairs = [(value(s, top), value(s, bottom)) for s in samples]
-        # A quotient past a float's range is inf, and inf / inf is NaN, which no comparison fails.
-        quotients = [a / b if a is not None and b else None for a, b in pairs]
-        return [q if q is not None and math.isfinite(q) else None for q in quotients]
+        # Keep division exact until the budget comparison too: float(a / b) can
+        # erase a one-unit regression before perf_statistics ever sees it.
+        quotients = []
+        for a, b in pairs:
+            quotient = Fraction(str(a)) / Fraction(str(b)) if a is not None and b else None
+            # Compare before converting: max_float + 2 would round back to a
+            # finite float while leaking an out-of-range integer into the report.
+            if quotient is not None and abs(quotient) > sys.float_info.max:
+                quotient = None
+            quotients.append(quotient)
+        return quotients
     return [value(s, name) for s in samples]
 
 
 def perf_statistics(head, base):
-    """Keep normal float arithmetic, retrying exactly if an intermediate sum or ratio overflows.
+    """Compare the recorded decimal numbers exactly, including at a budget boundary.
 
-    Finite samples can yield an infinite median or NaN IQR (statistics sums the middle values).
-    A common scaling factor would instead erase tiny values in a mixed-magnitude sample set.
-    Fractions preserve the original numbers and permit comparing even ratios beyond float range.
+    Float division followed by subtraction can put 10 -> 11 above a 10% budget,
+    or erase a large integer's one-unit regression. Use the same round-trip decimal
+    spellings as the JSON record, not a tolerance that could excuse a real excess.
+    Fractions also keep medians, IQRs and ratios finite when float intermediates overflow.
+    Only the numeric presentation is converted back to floats by the caller.
     """
-    for exact in (False, True):
-        heads = list(map(Fraction, head)) if exact else head
-        bases = list(map(Fraction, base)) if exact else base
-        try:
-            mid_head, mid_base = statistics.median(heads), statistics.median(bases)
-            values = {"head_median": mid_head, "base_median": mid_base}
-            if mid_base > 0:
-                q1, _, q3 = statistics.quantiles(bases, n=4, method="inclusive")
-                values.update(change=mid_head / mid_base - 1, spread=(q3 - q1) / mid_base)
-        except OverflowError:
-            # A weighted integer sum mixed with floats can raise before returning inf.
-            if exact:
-                raise
-            continue
-        if exact or all(finite_number(value) for value in values.values()):
-            return values
+    heads = [Fraction(str(value)) for value in head]
+    bases = [Fraction(str(value)) for value in base]
+    mid_head, mid_base = statistics.median(heads), statistics.median(bases)
+    values = {"head_median": mid_head, "base_median": mid_base}
+    if mid_base > 0:
+        q1, _, q3 = statistics.quantiles(bases, n=4, method="inclusive")
+        values.update(change=mid_head / mid_base - 1, spread=(q3 - q1) / mid_base)
+    return values
 
 
 def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
@@ -1360,14 +1379,19 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     the budget apart is weak, never ok. COMPARISON_PROBLEM prevents relative comparison (missing
     base, different machines or too few samples), never a known absolute limit failure."""
     higher = rule.get("direction") == "higher"
-    detail = {"metric": name, "direction": "higher" if higher else "lower", "head": head, "base": base,
+    def presented(values):
+        # Fractions are internal derived values, not part of the JSON/report API.
+        return [(value.numerator if value.denominator == 1 else float(value))
+                if isinstance(value, Fraction) else value for value in values]
+    detail = {"metric": name, "direction": "higher" if higher else "lower",
+              "head": presented(head), "base": presented(base),
               "max_regression": rule["max_regression"], "limit": rule.get("limit")}
     # Any known head violation is conclusive even when another sample has no metric.
-    known_head = [value for value in head if value is not None]
+    known_head = [Fraction(str(value)) for value in head if value is not None]
     worst = (min(known_head) if higher else max(known_head)) if known_head else None
-    past_limit = (worst is not None and rule.get("limit") is not None
-                  and (worst < rule["limit"] if higher else worst > rule["limit"]))
-    limit_note = (f"{name}: the worst head sample {worst:.4g} is past the limit {rule['limit']:g}"
+    limit = Fraction(str(rule["limit"])) if rule.get("limit") is not None else None
+    past_limit = worst is not None and limit is not None and (worst < limit if higher else worst > limit)
+    limit_note = (f"{name}: the worst head sample {float(worst):.4g} is past the limit {rule['limit']:g}"
                   if past_limit else "")
     if comparison_problem:
         return ("failed", limit_note, detail) if past_limit else (*comparison_problem, detail)
@@ -1391,7 +1415,7 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     if values["base_median"] <= 0:
         return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
     change, spread = values["change"], values["spread"]
-    budget = Fraction(rule["max_regression"]) if isinstance(change, Fraction) else rule["max_regression"]
+    budget = Fraction(str(rule["max_regression"]))
     change_note = (f"{detail['change']:+.1%}" if "change" in detail and finite_number(detail["change"] * 100)
                    else "relative change exceeds the numeric range")
     summary = f"{name} {mid_base:.4g} → {mid_head:.4g} ({change_note}, budget {'-' if higher else '+'}{percent(rule['max_regression'])})"

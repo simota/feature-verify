@@ -86,6 +86,7 @@ A mutant run is never a use-case attempt: a scenario gap there is only a note.
 """
 import argparse
 import copy
+import errno
 import json
 import contextlib
 import fcntl
@@ -123,9 +124,24 @@ STOP_GRACE = 10
 SCENARIO_BYTES = 4 * 1024 * 1024
 
 
+def file_target(path):
+    """Resolve the parent using filesystem semantics, without following a leaf symlink.
+
+    A not-yet-created directory before `..` must not hide an already existing
+    destination from the pre-run snapshot. Keeping the leaf unresolved preserves
+    the regular-file check, and resolving parents retains symlink/.. semantics.
+    """
+    try:
+        return path.parent.resolve() / path.name
+    except RuntimeError as exc:
+        # Python 3.9-3.12 raise RuntimeError for symlink loops; callers handle an
+        # unreadable result path as OSError and retain runs that already executed.
+        raise OSError(errno.ELOOP, "cannot resolve result parent", str(path)) from exc
+
+
 def file_state(path):
     try:
-        info = path.lstat()
+        info = file_target(path).lstat()
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode):
@@ -133,9 +149,22 @@ def file_state(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def collection_directory(directory):
+    """A lexical collection path must resolve to itself, including every parent directory."""
+    lexical = Path(os.path.abspath(directory))
+    try:
+        resolved = directory.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RecordError(f"{directory}: cannot inspect collection directory without symlinks ({exc})") from exc
+    if resolved != lexical:
+        raise RecordError(f"{directory}: collection directory must be named without symlinks")
+    return lexical
+
+
 def media_files(directory):
-    if directory.is_symlink():
-        raise RecordError(f"{directory}: collection directory must not be a symlink")
+    # Repeat this after execution: a command may replace a parent with a symlink to
+    # recent files that the pre-run snapshot never saw, even when DIRECTORY is not a link.
+    directory = collection_directory(directory)
     def report_error(error):
         if not isinstance(error, FileNotFoundError):
             raise error
@@ -328,11 +357,15 @@ def host():
             "machine": platform.machine(), "cpus": os.cpu_count() or 0}
 
 
-def read_metrics(path, state_before, since, problems, label):
+def read_metrics(path, state_before, since, problems, label, until=None, target_before=None):
     """The numbers the command wrote to PATH in this repetition, or {} with a problem noted."""
     try:
+        if target_before is not None and file_target(path) != target_before:
+            problems.append(f"{label}: {path}: result parent changed during this repetition")
+            return {}
         state = file_state(path)
-        if state is None or state == state_before or state[3] / 1e9 < since - 1:
+        until = time.time() if until is None else until
+        if state is None or state == state_before or not since - 1 <= state[3] / 1e9 <= until + 1:
             problems.append(f"{label}: {path} was not written by this repetition")
             return {}
         found = parse_json(path.read_text(encoding="utf-8"))
@@ -360,13 +393,14 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
         log.flush()
         state_known = True
         try:
-            state_before = file_state(metrics) if metrics else None
+            target_before = file_target(metrics) if metrics else None
+            state_before = file_state(target_before) if metrics else None
         except OSError as exc:
             # A previous repetition may have made the metrics path unreadable. Keep its
             # completed samples, but do not accept metrics without a before snapshot,
             # even if the next execution repairs the path.
             problems.append(f"{label}: cannot inspect {metrics} before execution ({exc})")
-            state_before, state_known = None, False
+            state_before, target_before, state_known = None, None, False
         # The file system's clock, as for JUnit and --output: a mount whose clock lags the host's
         # must not make the command's own numbers look written before this repetition.
         since, usage = time.time(), {}
@@ -378,7 +412,11 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
         if timed:
             sample = {"exit_code": exit_code, **usage}
             if metrics and exit_code == 0:
-                sample["metrics"] = read_metrics(metrics, state_before, since, problems, label) if state_known else {}
+                until = time.time()
+                if lock_fd is not None:
+                    until = max(until, filesystem_now(lock_fd))
+                sample["metrics"] = (read_metrics(metrics, state_before, since, problems, label, until, target_before)
+                                     if state_known else {})
             samples.append(sample)
         if exit_code != 0:
             break
@@ -631,6 +669,8 @@ def capture_scenario(path, plan, token, cwd, directories, before, wall, ended, s
     from scenarios import validate_manifest
     raw, manifest, attachments = None, None, []
     try:
+        # The command may replace a parent after the initial path validation.
+        scenario_path(cwd, path.relative_to(cwd).as_posix())
         state = file_state(path)
         if state is None or state == before.get(path) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
             raise RecordError(f"{path}: scenario results were not written by this run")
@@ -821,11 +861,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                               "code, a file the change itself modified (git diff --name-only <base> <head>), "
                               "never tests or their runner")
     junit = (cwd / args.junit) if args.junit else None
-    before_junit = file_state(junit) if junit else None
+    junit_target = file_target(junit) if junit else None
+    before_junit = file_state(junit_target) if junit else None
     directories = []
     for name in args.collect:
-        directory = cwd / name
-        if directory.is_symlink() or (directory.resolve() != cwd and cwd not in directory.resolve().parents):
+        directory = collection_directory(cwd / name)
+        if directory != cwd and cwd not in directory.parents:
             raise RecordError(f"{directory}: --collect must stay inside the checkout without symlinks")
         if directory not in directories:
             directories.append(directory)
@@ -837,7 +878,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         before_scenario[scenario_source] = file_state(scenario_source)
     scenario_token = secrets.token_hex(24) if scenario_source else None
     outputs = list(dict.fromkeys(cwd / name for name in args.output))
-    before_outputs = {path: file_state(path) for path in outputs}
+    output_targets = {path: file_target(path) for path in outputs}
+    before_outputs = {path: file_state(target) for path, target in output_targets.items()}
     metrics = (cwd / args.metrics) if args.metrics else None
     started, wall, monotonic = utc_now(), time.time(), time.monotonic()
     if lock_fd is not None:
@@ -883,6 +925,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         junit_paths, junit_path_problem = {}, None
         if junit:
             try:
+                if file_target(junit) != junit_target:
+                    raise RecordError(f"{junit}: result parent changed while the command ran")
                 state = file_state(junit)
                 if state is None:
                     raise RecordError(f"{junit} was not created by this run (missing or not a regular file)")
@@ -909,12 +953,14 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         for index, path in enumerate(outputs):
             # Written by this run, as the JUnit file is: never a file left from before.
             try:
+                if file_target(path) != output_targets[path]:
+                    raise RecordError(f"{path}: result parent changed while the command ran")
                 state = file_state(path)
                 if state is None or state == before_outputs[path] or not wall - 1 <= state[3] / 1e9 <= ended + 1:
                     capture_problems.append(f"{path} was not written by this run")
                     continue
                 # A file also under a --collect directory is registered once, as an output.
-                seen.add(path)
+                seen.add(file_target(path))
                 media.append((path, snapshot(path, scratch / "output" / str(index) / path.name)))
             except (RecordError, OSError) as exc:
                 capture_problems.append(str(exc))

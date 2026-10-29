@@ -338,6 +338,11 @@ a different run or substitutes an After movie for a Before attempt. The
 dashboard remains self-contained, with its existing hash-authorized script
 and no external JavaScript dependency.
 
+Keyframe, raw-interval and chapter links preserve the recorded time as decimal
+seconds, without six-significant-digit rounding or exponent notation. Mutant
+attempts remain visible as counterexamples, explicitly separate from the
+Before/After labels; they do not count as successful head attempts.
+
 The head movie used to complete the use case must belong to a complete passing
 head attempt. A movie of an incomplete attempt cannot count merely because
 two different attempts passed. For each UI/admin checkpoint in the selected
@@ -387,6 +392,8 @@ MP4として保存します。冒頭で対象UC・RUN・システム・CP件数�
 最後のサマリーで全CP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
 ダイジェストを照合できます。ダッシュボードのCPリンクは同じRUNの動画へ移動し、
 キーボードでも利用できます。JavaScriptが無効でも時刻付きMP4リンクが残ります。
+キーフレーム・元録画の区間・チャプターへのリンクは、記録された時刻を丸めずに
+十進秒で保持します。変異版の実行は「変異版（反証）」と表示し、変更後の成功実行には数えません。
 主結果とAC実効判定は生成直前の評価なので、この動画自身の保存は未反映です。
 初回生成時に動画不足でPartialになる場合があります。最新の完了判定は動画生成後に
 再生成したダッシュボードとゲートで確認してください。
