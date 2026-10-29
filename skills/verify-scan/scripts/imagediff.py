@@ -13,6 +13,7 @@ itself: it is recomputed from the files each time.
 """
 import struct
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -22,8 +23,17 @@ BIT_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (
 # Colour of a changed pixel and of the box around the change; unchanged pixels fade towards white.
 MARK = (230, 0, 126)
 FADE = bytes(255 - (255 - v) * 2 // 5 for v in range(256))
+# Integrity validation streams every supported PNG without retaining decoded pixels.
+# Pixel comparison is optional presentation work, bounded separately from valid evidence.
+STREAM_BYTES = 64 * 1024
+VALID_FILTERS = bytes(int(value <= 4) for value in range(256))
+PALETTE_WORK_BYTES = 16 * 1024 * 1024
+PALETTE_STORAGE_BYTES = 16 * 1024 * 1024
+DECODE_PIXELS = 4_000_000
+DECODE_WORK_BYTES = 48 * 1024 * 1024
+CACHE_BYTES = 16 * 1024 * 1024
 # Above this many pixels the composite is skipped: the page embeds it, and a pure-Python
-# encoder would stall the render. The comparison itself still runs.
+# encoder would stall the render.
 COMPOSITE_LIMIT = 4_000_000
 # Changed pixels are grouped on a grid of CELL-pixel squares; squares up to REACH squares apart join one
 # region, so the glyphs of one changed label are one region and two changes far apart are two.
@@ -36,6 +46,7 @@ MIN_REGION_PIXELS = 4
 MAX_REGIONS = 12
 
 _cache = {}
+_cache_bytes = 0
 
 
 class Unsupported(Exception):
@@ -81,6 +92,255 @@ def _header(body):
     if interlace not in (0, 1):
         raise Corrupt(f"invalid PNG interlace method {interlace}")
     return header
+
+
+def _passes(header):
+    """At most seven (width, height, row-bytes) tuples, including packed and Adam7 images."""
+    width, height, depth, color, _, _, interlace = header
+    steps = ((0, 0, 1, 1),) if not interlace else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+    for x, y, dx, dy in steps:
+        w, h = max(0, (width - x + dx - 1) // dx), max(0, (height - y + dy - 1) // dy)
+        if w and h:
+            yield w, h, (w * depth * CHANNELS[color] + 7) // 8
+
+
+class _Scanlines:
+    """Validate decompressed bytes without allocating a row or an image in memory.
+
+    Only a partial indexed palette needs pixel reconstruction. Its previous/current
+    packed rows live in a temporary file, accessed in fixed blocks; non-indexed images
+    and full palettes need only row counters and the filter byte.
+    """
+    def __init__(self, header, entries):
+        self.passes = list(_passes(header))
+        self.remaining = sum(height * (stride + 1) for _, height, stride in self.passes)
+        self.depth, color = header[2:4]
+        self.entries = entries if color == 3 and entries < 2 ** self.depth else None
+        self.palette_limited = self.entries is not None and (
+            sum(height * (stride + 64) for _, height, stride in self.passes) > PALETTE_WORK_BYTES
+            or any(height > 1 and stride * 2 > PALETTE_STORAGE_BYTES
+                   for _, height, stride in self.passes))
+        if self.palette_limited:
+            self.entries = None
+        self.table = None
+        self.storage = None
+        if self.entries is not None:
+            mask = (1 << self.depth) - 1
+            self.table = bytes(int(all((value >> shift) & mask < entries
+                                       for shift in range(8 - self.depth, -1, -self.depth)))
+                               for value in range(256))
+            if any(height > 1 for _, height, _ in self.passes):
+                self.storage = tempfile.TemporaryFile()
+        self.pass_index = -1
+        self._next_pass()
+
+    def close(self):
+        if self.storage is not None:
+            self.storage.close()
+
+    def _next_pass(self):
+        self.pass_index += 1
+        if self.pass_index < len(self.passes):
+            self.width, self.height, self.stride = self.passes[self.pass_index]
+            self.row, self.offset, self.previous, self.current = 0, -1, 0, 1
+
+    def feed(self, data):
+        if len(data) > self.remaining:
+            raise Corrupt("PNG image data exceeds its dimensions")
+        self.remaining -= len(data)
+        if self.entries is None:
+            self._filters(data)
+            return
+        pos = 0
+        while pos < len(data):
+            if self.offset == -1:
+                self.filter = data[pos]
+                if self.filter > 4:
+                    raise Corrupt(f"unknown PNG filter {self.filter}")
+                self.left, self.upper_left, self.offset = 0, 0, 0
+                pos += 1
+            take = min(len(data) - pos, self.stride - self.offset)
+            if self.entries is not None and take:
+                self._palette(data[pos:pos + take])
+            self.offset += take
+            pos += take
+            if self.offset == self.stride:
+                self.row += 1
+                self.previous, self.current = self.current, self.previous
+                self.offset = -1
+                if self.row == self.height:
+                    self._next_pass()
+
+    def _filters(self, data):
+        # Check all filter positions in a block in C, rather than one Python loop
+        # per row. A highly compressed 1-pixel-wide image may contain millions of rows.
+        pos = 0
+        while pos < len(data):
+            take = min(len(data) - pos, (self.height - self.row) * (self.stride + 1) - self.offset - 1)
+            first = 0 if self.offset == -1 else self.stride - self.offset
+            if 0 in data[pos + first:pos + take:self.stride + 1].translate(VALID_FILTERS):
+                raise Corrupt("unknown PNG filter")
+            rows, offset = divmod(self.offset + 1 + take, self.stride + 1)
+            self.row, self.offset = self.row + rows, offset - 1
+            pos += take
+            if self.row == self.height:
+                self._next_pass()
+
+    def _palette(self, data):
+        # Indexed pixels always have filter bpp=1, including packed 1/2/4-bit indices.
+        if self.row and self.filter > 1:
+            self.storage.seek(self.previous * self.stride + self.offset)
+            above = self.storage.read(len(data))
+        else:
+            above = bytes(len(data))
+        line = bytearray(data)
+        if self.filter == 1:
+            for i in range(len(line)):
+                self.left = line[i] = (line[i] + self.left) & 255
+        elif self.filter == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, above))
+        elif self.filter in (3, 4):
+            for i, upper in enumerate(above):
+                if self.filter == 3:
+                    predictor = (self.left + upper) >> 1
+                else:
+                    p = self.left + upper - self.upper_left
+                    a, b, c = abs(p - self.left), abs(p - upper), abs(p - self.upper_left)
+                    predictor = self.left if a <= b and a <= c else upper if b <= c else self.upper_left
+                self.left = line[i] = (line[i] + predictor) & 255
+                self.upper_left = upper
+        # Padding bits in the final packed byte are not palette indices.
+        padding = self.width % (8 // self.depth)
+        if padding and self.offset + len(line) == self.stride:
+            mask = (1 << self.depth) - 1
+            if any((line[-1] >> (8 - self.depth * (index + 1))) & mask >= self.entries
+                   for index in range(padding)):
+                raise Corrupt("palette index out of range")
+            checked = line[:-1]
+        else:
+            checked = line
+        if 0 in checked.translate(self.table):
+            raise Corrupt("palette index out of range")
+        if self.storage is not None:
+            self.storage.seek(self.current * self.stride + self.offset)
+            self.storage.write(line)
+
+
+def validate(path):
+    """Validate PNG structure and pixels' encoding with bounded memory and no image cache.
+
+    CRCs cover all chunks. Zlib output is consumed in fixed blocks, including row
+    filters, packed samples, Adam7 passes and partial-palette indices. Huge valid
+    captures remain evidence even when pixel comparison would exceed its budget.
+    """
+    scanlines = None
+    try:
+        with Path(path).open("rb") as source:
+            if source.read(len(SIGNATURE)) != SIGNATURE:
+                raise Unsupported("not a PNG")
+            header, palette, transparency, inflater = None, None, False, None
+            idat_ended = False
+            while True:
+                prefix = source.read(8)
+                if not prefix:
+                    raise Corrupt("missing PNG end chunk")
+                if len(prefix) != 8:
+                    raise Corrupt("truncated PNG chunk")
+                length, kind = struct.unpack(">I4s", prefix)
+                if length >= 2 ** 31:
+                    raise Corrupt("invalid PNG chunk length")
+                if kind == b"IHDR":
+                    if header is not None or length != 13:
+                        raise Corrupt("invalid PNG header")
+                elif header is None:
+                    raise Corrupt("PNG header must be the first chunk")
+                if kind == b"PLTE":
+                    if palette is not None or inflater is not None or not 0 < length <= 768 or length % 3:
+                        raise Corrupt("invalid PNG palette")
+                    if header[3] in (0, 4) or (header[3] == 3 and length // 3 > 2 ** header[2]):
+                        raise Corrupt("invalid PNG palette")
+                if kind == b"tRNS":
+                    color = header[3]
+                    allowed = (length == 2 if color == 0 else length == 6 if color == 2 else
+                               palette is not None and length <= palette if color == 3 else False)
+                    if transparency or inflater is not None or not allowed:
+                        raise Corrupt("invalid PNG transparency key length or position")
+                    transparency = True
+                if kind == b"IEND" and length:
+                    raise Corrupt("invalid PNG end chunk")
+                if kind == b"IDAT":
+                    if idat_ended:
+                        raise Corrupt("PNG image chunks must be consecutive")
+                    if inflater is None:
+                        if header[3] == 3 and palette is None:
+                            raise Corrupt("missing PNG palette")
+                        scanlines = _Scanlines(header, palette)
+                        inflater = zlib.decompressobj()
+                elif inflater is not None:
+                    idat_ended = True
+                checksum, remaining, body = zlib.crc32(kind), length, bytearray()
+                while remaining:
+                    block = source.read(min(remaining, STREAM_BYTES))
+                    if not block:
+                        raise Corrupt("truncated PNG chunk")
+                    remaining -= len(block)
+                    checksum = zlib.crc32(block, checksum)
+                    if kind == b"IHDR":
+                        body.extend(block)  # Header length was checked before reading.
+                    elif kind == b"IDAT" and not inflater.eof:
+                        compressed = block
+                        while not inflater.eof:
+                            maximum = min(STREAM_BYTES, scanlines.remaining + 1)
+                            try:
+                                raw = inflater.decompress(compressed, maximum)
+                            except zlib.error as exc:
+                                raise Corrupt(f"corrupt image data: {exc}") from None
+                            scanlines.feed(raw)
+                            compressed = inflater.unconsumed_tail
+                            if not compressed and len(raw) < maximum:
+                                break
+                trailer = source.read(4)
+                if len(trailer) != 4:
+                    raise Corrupt("truncated PNG chunk")
+                if struct.unpack(">I", trailer)[0] != checksum:
+                    raise Corrupt("PNG chunk checksum mismatch")
+                if kind == b"IHDR":
+                    header = _header(body)
+                elif kind == b"PLTE":
+                    palette = length // 3
+                elif kind == b"IEND":
+                    if inflater is None or not inflater.eof or scanlines.remaining:
+                        raise Corrupt("PNG image data does not match its dimensions or is truncated")
+                    if scanlines.palette_limited:
+                        raise Unsupported("PNG palette reconstruction exceeds its work or temporary-storage budget; "
+                                          "structure and compressed image data were validated")
+                    return
+                elif kind not in (b"IDAT", b"tRNS") and not kind[0] & 0x20:
+                    raise Unsupported("unknown critical PNG chunk")
+    finally:
+        if scanlines is not None:
+            scanlines.close()
+
+
+def _cached_bytes(key, value):
+    width, height, rows = value
+    return width * height * 4 + height * 64 + len(key[0]) * 4 + 512
+
+
+def _remember(key, value):
+    global _cache_bytes
+    if not _cache:
+        _cache_bytes = 0
+    cost = _cached_bytes(key, value)
+    if cost > CACHE_BYTES:
+        return
+    while _cache and _cache_bytes + cost > CACHE_BYTES:
+        oldest = next(iter(_cache))
+        _cache_bytes -= _cached_bytes(oldest, _cache.pop(oldest))
+    _cache[key] = value
+    _cache_bytes += cost
 
 
 def _unfilter(raw, width, height, bpp):
@@ -155,13 +415,31 @@ def _to_rgba(rows, color, palette, alphas):
 
 
 def decode(path):
-    """(width, height, rows of RGBA bytes) of a PNG, cached by path, size and mtime."""
+    """Bounded pixel-comparison decode; validate() remains available for larger captures."""
     path = Path(path)
     stat = path.stat()
     key = (str(path), stat.st_size, stat.st_mtime_ns)
     if key not in _cache:
+        # Inspect only the fixed-size header before any file-sized or row-sized allocation.
+        with path.open("rb") as source:
+            first = source.read(33)
+        chunks = list(_chunks(first))
+        if len(chunks) != 1 or chunks[0][0] != b"IHDR":
+            raise Corrupt("PNG header must be the first chunk")
+        header = _header(chunks[0][1])
+        width, height, depth, color, _, _, interlace = header
+        raw_bytes = height * (1 + width * CHANNELS[color])
+        # Include compressed copies, raw+unfiltered rows, RGBA rows, Python row objects,
+        # and full-width temporary buffers. The separate cache has its own total limit.
+        working = 4 * stat.st_size + 2 * raw_bytes + width * height * 4 + height * 160 + width * 32
+        if depth != 8 or interlace or width * height > DECODE_PIXELS or working > DECODE_WORK_BYTES:
+            validate(path)  # A resource limit must not turn a corrupt image into valid evidence.
+            if depth != 8 or interlace:
+                raise Unsupported(f"PNG with bit depth {depth}, colour type {color}, interlace {interlace}")
+            raise Unsupported("PNG pixel comparison exceeds its pixel or memory budget; integrity was validated")
         data = path.read_bytes()
-        header, idat, palette, alphas, ended = None, [], b"", b"", False
+        # One buffer avoids a Python object per chunk when IDAT is split into tiny pieces.
+        header, idat, palette, alphas, ended = None, bytearray(), b"", b"", False
         for kind, body in _chunks(data):
             if kind == b"IHDR":
                 if header is not None:
@@ -174,7 +452,7 @@ def decode(path):
             elif kind == b"tRNS":
                 alphas = body
             elif kind == b"IDAT":
-                idat.append(body)
+                idat.extend(body)
             elif kind == b"IEND":
                 if body:
                     raise Corrupt("invalid PNG end chunk")
@@ -194,7 +472,7 @@ def decode(path):
             inflater = zlib.decompressobj()
             # One overflow-detection byte bounds expansion by what these scanlines can hold. Very
             # large dimensions need no allocation unless the stream really contains that much data.
-            raw = inflater.decompress(b"".join(idat), min(expected + 1, sys.maxsize))
+            raw = inflater.decompress(idat, min(expected + 1, sys.maxsize))
         except zlib.error as exc:
             raise Corrupt(f"corrupt image data: {exc}") from None
         if len(raw) != expected or not inflater.eof or inflater.unconsumed_tail:
@@ -202,7 +480,9 @@ def decode(path):
         # PNG permits unused bytes after the final zlib stream; they are not pixel data.
         # Check the entire raw size before _unfilter allocates even its first full-width row.
         rows = _unfilter(raw, width, height, CHANNELS[color])
-        _cache[key] = (width, height, _to_rgba(rows, color, palette, alphas))
+        result = (width, height, _to_rgba(rows, color, palette, alphas))
+        _remember(key, result)
+        return result
     return _cache[key]
 
 

@@ -1,5 +1,8 @@
 """Recognized PNG corruption cannot become positive visual evidence at the gate."""
 import struct
+import subprocess
+import sys
+import textwrap
 import unittest
 from unittest import mock
 import zlib
@@ -17,6 +20,26 @@ def png(raw, *, depth=8, color=6, interlace=0):
     header = struct.pack(">IIBBBBB", 1, 1, depth, color, 0, 0, interlace)
     return (imagediff.SIGNATURE + chunk(b"IHDR", header)
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def highly_compressed_png():
+    """A legal 200 MiB scanline built using fixed-size input blocks, never a huge raw buffer."""
+    width = 200 * 1024 * 1024
+    encoder = zlib.compressobj()
+    block = bytes(64 * 1024)
+    compressed = bytearray()
+    remaining = width + 1  # One filter byte and WIDTH grayscale samples.
+    while remaining:
+        count = min(remaining, len(block))
+        compressed.extend(encoder.compress(block[:count]))
+        remaining -= count
+    compressed.extend(encoder.flush())
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    header = struct.pack(">IIBBBBB", width, 1, 8, 0, 0, 0, 0)
+    return (imagediff.SIGNATURE + chunk(b"IHDR", header)
+            + chunk(b"IDAT", bytes(compressed)) + chunk(b"IEND", b""))
 
 
 class PngEvidenceGate(unittest.TestCase):
@@ -91,6 +114,58 @@ class PngEvidenceGate(unittest.TestCase):
         self.assert_valid_unsupported_keeps_visual_review(
             png(b"\x00\x00\x00\x00\xff", interlace=1),
             png(b"\x00\xff\xff\xff\xff", interlace=1))
+
+    def check_large_uncited_png(self, damage=None):
+        self.full_run()
+        self.assertEqual(self.merge_criterion()[0], 0)
+        content = bytearray(highly_compressed_png())
+        if damage == "crc":
+            offset = content.index(b"IDAT")
+            length = struct.unpack(">I", content[offset - 4:offset])[0]
+            content[offset + 4 + length] ^= 1
+        elif damage == "truncated":
+            del content[-1:]
+        source = self.scratch / "large-uncited.png"
+        source.write_bytes(content)
+        record = vrecord.load(self.out)
+        artifact = vrecord.register_artifact(self.out, record, source, "screenshot", manual=True,
+                                             commit=record["meta"]["head"])
+        vrecord.save(self.out, record)
+        # Run the public gate/report paths with an OS-enforced address-space limit.
+        # The old eager decoder raises MemoryError even though this artifact is uncited.
+        program = textwrap.dedent("""\
+            import resource, sys
+            limit = 128 * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+            sys.path.insert(0, sys.argv[1])
+            import contract_check, imagediff, render, vrecord
+            out, artifact, damaged = sys.argv[2:]
+            broken = vrecord.artifact_problems(out, vrecord.load(out))
+            assert not imagediff._cache, 'integrity validation retained decoded pixels'
+            if damaged == 'yes':
+                assert set(broken) == {artifact}, broken
+                assert 'corrupt PNG' in broken[artifact], broken
+            else:
+                assert not broken, broken
+            assert render.main([out]) == 0
+            assert contract_check.main([out]) == (1 if damaged == 'yes' else 0)
+        """)
+        result = subprocess.run([sys.executable, "-c", program, str(fixtures.SCRIPTS), str(self.out),
+                                 artifact["id"], "yes" if damage else "no"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux RLIMIT_AS semantics")
+    def test_large_uncited_png_does_not_exhaust_gate_or_report_memory(self):
+        self.check_large_uncited_png()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux RLIMIT_AS semantics")
+    def test_large_uncited_png_with_bad_crc_is_still_rejected_with_bounded_memory(self):
+        self.check_large_uncited_png("crc")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux RLIMIT_AS semantics")
+    def test_large_uncited_truncated_png_is_still_rejected_with_bounded_memory(self):
+        self.check_large_uncited_png("truncated")
 
 
 if __name__ == "__main__":

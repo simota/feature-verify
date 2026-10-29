@@ -648,13 +648,15 @@ def artifact_problems(out, record):
                     png = image.read(len(imagediff.SIGNATURE)) == imagediff.SIGNATURE
                 if png:
                     try:
-                        imagediff.decode(path)
+                        # Every image needs an integrity check, including uncited ones;
+                        # decoding and caching all their pixels would exhaust memory.
+                        imagediff.validate(path)
                     except imagediff.Corrupt as exc:
                         # Failure to compare damaged pixels must not make a before/after
                         # pair look different and strengthen the criterion to Verified.
                         raise RecordError(f"{art['path']}: corrupt PNG ({exc})") from exc
                     except imagediff.Unsupported:
-                        # Valid formats outside this decoder (16-bit, interlaced, ...) keep
+                        # Valid formats outside this validator's scope keep
                         # their existing human visual-review path, as do non-PNG images.
                         pass
         except (RecordError, OSError, RuntimeError) as exc:
