@@ -273,26 +273,28 @@ Choose the actual IDs of a head attempt and its base comparison, not the
 example IDs. Generate a review video for every use case, including failed or
 partial attempts needed to explain the result. The existing command creates
 one silent 1280 × 720, 24 fps MP4 for that selected attempt; Before and After
-are separate movies. The recordings carry it; the sequence is:
+are separate movies. A viewer learns from the movie alone what was verified
+and what the screen and data actually did; the sequence is:
 
 1. **Result and scope first.** The use-case ID/name, Before/base or After/head,
    run, systems, total checkpoint count and success/failure/weak/missing
-   counts precede the detail. The result comes from the shared evaluators,
-   alongside the declared verification scope.
-2. **Every planned checkpoint, in order, on its own screen.** A recorded
-   checkpoint plays its source application clip's entire `start_s` / `end_s`
-   interval at normal speed as soon as it is reached. Its ID/name, position
-   (for example, 2 / 5), evaluated status, description and the reviewed
-   expected / actual sit in a bottom band, two lines at a time, instead of
-   covering the original UI. When a short clip cannot hold long metadata
-   legibly, it points to the complete detail cards that follow; it does not
-   extend or accelerate the recording to fit the text. A checkpoint without a
-   recording shows its detail and Expected / Actual cards here instead.
-3. **Details and Expected / Actual, side by side.** After the last checkpoint,
-   each recorded checkpoint's detail cards (system name/kind, AC, original
-   evidence IDs, measured times of raw-keyframe reviews) and comparison follow.
-   Corresponding JSON paths and array positions align, and text labels
-   distinguish a match, a difference and a
+   counts precede the detail, with each declared AC's statement. The result
+   comes from the shared evaluators, alongside the declared verification scope.
+2. **Every planned checkpoint, in order: what to check, the screen, what
+   happened.** A card names what to check: the checkpoint ID/name and
+   position (for example, 2 / 5), description, its AC's statement, the system
+   and the expected value field by field. A recorded checkpoint then plays its
+   source application clip's entire `start_s` / `end_s` interval at normal
+   speed; its ID, status, description and the reviewed expected / actual sit
+   in a bottom band, two lines at a time, instead of covering the original UI.
+   When a short clip cannot hold long metadata legibly, it points to the
+   cards that follow; it does not extend or accelerate the recording to fit
+   the text. The Expected / Actual comparison and a card with the result,
+   gaps, failures and reviewed frames follow, all inside the checkpoint's
+   chapter. Provenance (original evidence IDs, test, correlation, measured
+   review times, interval) comes after the last checkpoint.
+3. **Expected / Actual, side by side.** Corresponding JSON paths and array
+   positions align, and text labels distinguish a match, a difference and a
    missing value. Types remain visible: `false`, `0`, `null`, `""`, a missing
    key, an empty array and an empty object are distinct. A checkpoint that
    was never captured says **NOT CAPTURED / 未収集** instead of supplying an
@@ -365,12 +367,13 @@ do not substitute an HTML page, storyboard, old recording or success-only clip.
 
 上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeを別々の
 MP4として保存します。冒頭で対象UC・RUN・システム・CP件数・判定を確認し、
-全CPを計画順にたどってください。録画のあるCPは実際の画面が主役で、元映像の指定区間を
-すぐ通常速度で再生し、下部余白にCPの名称・位置・判定・内容とレビューした期待値/実測値を
-表示します。映像に存在しない操作や結果は補いません。対象AC、システム種別、元証拠ID、
-記録済みキーフレームの測定時刻を含む詳細と比較は、全CPの後にまとめて表示します
-（録画のないCPはその場に表示）。短い映像の下部余白に長い情報を読みやすく収められない
-場合は、後に続く詳細カードで全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
+全CPを計画順にたどってください。各CPは「確認する内容（名称・位置・説明・AC本文・
+システム・期待値）→ 実際の画面（元映像の指定区間を通常速度で再生し、下部余白に名称・
+判定・内容とレビューした期待値/実測値）→ 期待値/実測値の比較 → 実際の結果と判定・
+理由」の順で、動画だけで何を確かめ、画面とデータがどうなったかが分かります。映像に
+存在しない操作や結果は補いません。元証拠ID、テスト、照合ID、キーフレームの測定時刻
+などの来歴は全CPの後にまとめます。短い映像の下部余白に長い情報を読みやすく収め
+られない場合は、録画の後に続くカードで全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
 
 期待値と実測値は同じJSONのパスを横並びにし、一致・不一致・欠落を区別します。
 `false`、`0`、`null`、空文字列、キー不存在は別の値です。未収集のCPに実測値を
