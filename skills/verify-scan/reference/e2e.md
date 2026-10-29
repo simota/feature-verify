@@ -3,6 +3,18 @@
 **Read when:** PLAN and RUN, for every criterion with the `e2e`, `visual` or
 `video` level.
 
+## Use-case scope
+
+Use `reference/cross-application.md` to plan each business flow and record it
+with `--use-case` and `--scenario-results`. In required-use-case mode these
+arguments are required for e2e captures. Select one use case per invocation;
+repeat the whole flow twice at head. A successful test of the customer app
+does not cover a missing DB assertion or administration display check.
+The harness writes its actual values and recorder-issued run token, closes
+all role-specific contexts, and saves both passing and failing recordings.
+Referenced attachments and videos must be fresh files inside the directories
+passed to `--collect`, using paths relative to `--cwd`.
+
 ## Environment
 
 Start the app the way the repository documents (its `dev`/`start` script,
@@ -78,6 +90,13 @@ For initial-state criteria, use an existing initial-only test or usable video
 keyframes, a manual initial capture, or (when changes were requested) a named
 screenshot immediately after the initial assertions and before editing.
 An overlay still adds no assertions; missing initial assertions remain a gap.
+
+For multiple contexts created explicitly by tests, set `recordVideo` and its
+size on each context; a test fixture's `use.video` option alone does not apply
+to arbitrary `browser.newContext()` calls. Close every context in `finally`
+before saving its `page.video()`. Keep failures as well as successful attempts
+and flush the scenario manifest even if a business assertion fails. Missing
+instrumentation requires an authorized test change or remains a named gap.
 
 A check cites one head run; the gate finds the other head runs of the same
 test itself and requires every one to pass. Cite a case as

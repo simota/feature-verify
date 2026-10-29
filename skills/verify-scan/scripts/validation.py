@@ -159,6 +159,8 @@ def validate_meta(meta, partial=False):
         if key in meta:
             text(meta[key], f"meta.{key}", empty=key == "assessor")
     require(meta.get("lang", "ja") in ("ja", "en"), "meta.lang: expected ja or en")
+    if "require_use_cases" in meta:
+        require(type(meta["require_use_cases"]) is bool, "meta.require_use_cases: expected true/false")
 
 
 def validate_junit(junit):
@@ -215,6 +217,7 @@ def unique_items(items, prefix, where):
 
 
 def validate_record(record):
+    from scenarios import validate_scenario, validate_use_case
     object_value(record, "record")
     require(type(record.get("schema_version")) is int and record["schema_version"] == 1,
             "schema_version must be 1")
@@ -225,7 +228,12 @@ def validate_record(record):
         unique_items(record.get(section), prefix, section)
     for criterion in record["criteria"]:
         validate_criterion(criterion)
+    if "use_cases" in record:
+        unique_items(record["use_cases"], "UC", "use_cases")
+        for use_case in record["use_cases"]:
+            validate_use_case(use_case)
     for run in record["runs"]:
+        validate_scenario(run)
         require(run.get("level") in RUN_LEVELS and run.get("label") in RUN_LABELS,
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
@@ -307,3 +315,28 @@ def validate_record(record):
             list_value(artifact["frames"], f"{artifact['id']}.frames")
             for frame in artifact["frames"]:
                 identifier(frame, "ART", f"{artifact['id']}.frames")
+        if artifact["kind"] == "review_video":
+            identifier(artifact.get("use_case"), "UC", f"{artifact['id']}.use_case")
+            identifier(artifact.get("run"), "RUN", f"{artifact['id']}.run")
+            require(isinstance(artifact.get("input_sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", artifact["input_sha256"]),
+                    f"{artifact['id']}: invalid input_sha256")
+            list_value(artifact.get("sources"), f"{artifact['id']}.sources")
+            for source in artifact["sources"]:
+                identifier(source, "ART", f"{artifact['id']}.sources")
+            require(len(artifact["sources"]) == len(set(artifact["sources"])),
+                    f"{artifact['id']}: duplicate review-video sources")
+            duration = artifact.get("video_duration_s")
+            require(finite_number(duration) and duration > 0, f"{artifact['id']}: review video needs a positive duration")
+            list_value(artifact.get("chapters"), f"{artifact['id']}.chapters")
+            end, seen = 0.0, set()
+            for chapter in artifact["chapters"]:
+                require(isinstance(chapter, dict) and set(chapter) == {"checkpoint", "start_s", "end_s"},
+                        f"{artifact['id']}: invalid review-video chapter")
+                identifier(chapter["checkpoint"], "CP", f"{artifact['id']}.chapters.checkpoint")
+                start, finish = chapter["start_s"], chapter["end_s"]
+                require(finite_number(start) and finite_number(finish) and end <= start < finish <= duration,
+                        f"{artifact['id']}: chapters must be ordered nonoverlapping ranges inside the video")
+                require(chapter["checkpoint"] not in seen, f"{artifact['id']}: duplicate chapter")
+                seen.add(chapter["checkpoint"])
+                end = finish

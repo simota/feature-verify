@@ -13,6 +13,13 @@ A browser tool's or the operating system's screen recording of the head build,
 registered with `artifact_capture.py --kind video`, is the fallback when no
 e2e run records one.
 
+This bundle-wide minimum does not satisfy per-use-case recording requirements.
+Follow `reference/cross-application.md` to retain each scenario's own raw
+recordings and generate a review video for its head and base attempts. The
+review movie must show all planned checkpoints, including DB/output values
+that are not browser pixels, and any failure or missing step. Keep role and
+application transitions visible; unrelated footage cannot fill a gap.
+
 ## Before and after
 
 Every picture comes as a pair: the app after the change (at `meta.head`) and
@@ -152,7 +159,26 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
 
 ## Captions and narration
 
-Every video on the dashboard carries captions made from its observations: an
+Use-case review videos are a separate presentation produced by
+`scripts/use_case_video.py`. Their ordered clips, expected/actual evidence
+cards and computed summary are saved in a `review_video` artifact. It is
+silent and leaves the original video/audio untouched. Inspect every displayed
+checkpoint against the underlying raw recording or output attachment, and
+regenerate the movie if its evidence or judgments change. A review video or
+its success card never substitutes for a raw video's keyframe observation.
+
+For a use-case movie to satisfy completion, its selected head attempt must
+itself be complete and passing. Every UI/admin checkpoint in that movie needs
+an intact keyframe of its own raw video cited in that checkpoint's AC, with a
+measured `at_s` inside the checkpoint's video interval, `state: "after"` and
+`matches: true`. Frames with `at_s_estimated`, another attempt's frames and
+frames outside the interval do not count. The selected base movie needs the
+same review for every reached UI/admin checkpoint, with `state: "before"`;
+an observed match or mismatch counts as a review, while unreached checkpoints
+remain explicitly missing. Other repeated head attempts still need complete
+automatic evidence but do not require duplicate manual keyframe reviews.
+
+Every raw video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each
 cited keyframe's time, what the observation saw there (a keyframe whose bytes
 changed since capture says nothing). `render.py` builds them from the record

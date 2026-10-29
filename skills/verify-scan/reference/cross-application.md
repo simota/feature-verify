@@ -1,0 +1,331 @@
+# Cross-application use cases and their review videos
+
+**Read when:** SCOPE and PLAN for every use case; RUN, OBSERVE and REPORT when
+a flow crosses applications, roles, a database, an API or a background worker.
+
+## Contents
+
+- Plan the complete business flow
+- Freeze a use-case plan
+- Record one complete attempt
+- Connect DB values to the same business entity
+- Flush evidence even when a test fails
+- Save and review each use-case video
+- Interpret completeness and limits
+
+## Plan the complete business flow
+
+Use a business outcome as the verification unit: for example, create an order
+in the customer app, inspect its persisted amount and status, open that same
+order in the administration app, approve it, and return to the customer app to
+check the final state. Separate applications are separate systems even when
+they share one repository. A monorepo's successful build does not verify every
+served application.
+
+1. Inventory participating origins, roles, services, repositories or build
+   identifiers, schema/fixture versions and startup commands. Pin the intended
+   revision for each system before and after the change. Keep the orchestration
+   checkout at `meta.head` or `meta.base`; start other repositories at their
+   declared revisions. Capture the identities the harness actually observes
+   rather than copying the expected revisions into a result.
+2. Derive each independent outcome from the request/spec and give it an AC.
+   Assign a `UC-001` ID to each flow and ordered `CP-001` checkpoints to the
+   observable transitions. Cover every in-scope AC; a separate negative or
+   permission flow gets its own use case and recording.
+3. Include persisted fields, amounts/units, status transitions, relationships,
+   row counts and absence of duplicate writes where the contract requires
+   them. Assert the actual administration values, filters, permissions and
+   displayed formatting; finding an order row is insufficient when its amount
+   or status matters. Include initial states from `reference/ui-state.md`.
+4. Create isolated browser contexts for different roles and applications when
+   they have separate sessions. Specify authentication and fixture state for
+   each. Keep their recordings separate until the review-video step orders
+   them. Do not switch the customer into an admin account in the same session
+   merely to make the flow easy to record.
+5. Allocate a unique synthetic business entity per attempt. Propagate the
+   same order/user/request ID through UI, DB, API and administration checks.
+   Use a read-only query for verification; fixture setup and cleanup are
+   separate operations, confined to that attempt's data.
+6. For asynchronous effects, poll a precise predicate with a deadline and
+   record the last actual value when the deadline expires. Do not replace a
+   failed check with a longer sleep or omit it from the manifest. Wait for
+   required downstream effects before cleanup; test retries and duplicate
+   deliveries separately when idempotency is in scope.
+
+Run only in local or disposable environments. Use synthetic data and exclude
+credentials, connection strings, tokens and unrelated personal data from
+queries, logs and screen recordings. If an application, role or database is
+unavailable, retain its checkpoint and name the gap; do not drop that system.
+
+## Freeze a use-case plan
+
+Initialize with `record.py init --require-use-cases`. Merge ACs first, then a
+fragment containing the plans, before the first scenario run. All fields of a
+recorded plan are immutable; correcting one requires a new output directory.
+Plans cannot be added retrospectively after scenario execution has started.
+
+The following fragment assumes `AC-001`, `AC-002` and `AC-003` already exist
+and require e2e checks. Replace the revision strings with the actual pinned
+build/schema identifiers and the test selector with the exact JUnit identity.
+
+```json
+{
+  "use_cases": [{
+    "id": "UC-001",
+    "title": "Create an order and inspect it in administration",
+    "criteria": ["AC-001", "AC-002", "AC-003"],
+    "systems": [
+      {"id": "shop", "name": "Customer app", "kind": "ui", "revisions": {"before": "shop-A", "after": "shop-B"}},
+      {"id": "orders", "name": "Orders database", "kind": "database", "revisions": {"before": "schema-7", "after": "schema-7"}},
+      {"id": "admin", "name": "Administration app", "kind": "admin", "revisions": {"before": "admin-A", "after": "admin-B"}}
+    ],
+    "checkpoints": [
+      {"id": "CP-001", "system": "shop", "criterion": "AC-001", "description": "The customer sees the created order", "test": "cross-app.spec.ts::checkout crosses apps", "expected": {"before": {"created": false}, "after": {"created": true}}},
+      {"id": "CP-002", "system": "orders", "criterion": "AC-002", "description": "The same order is persisted once with the required values", "test": "cross-app.spec.ts::checkout crosses apps", "expected": {"before": {"same_order": true, "count": 0, "status": null, "amount": null}, "after": {"same_order": true, "count": 1, "status": "pending", "amount": 1200}}},
+      {"id": "CP-003", "system": "admin", "criterion": "AC-003", "description": "Administration displays the same order", "test": "cross-app.spec.ts::checkout crosses apps", "expected": {"before": {"visible": false}, "after": {"same_order": true, "visible": true, "status": "Pending", "amount": "¥1,200"}}}
+    ]
+  }]
+}
+```
+
+System kinds are `ui`, `admin`, `api`, `database` and `worker`. Every checkpoint
+names one declared system and one of its use case's criteria. `test` names the
+JUnit case that performs the assertion; it must identify exactly one case.
+`expected.before` and `expected.after` are JSON values compared to captured
+`actual`, including nested values and types. A string `"1200"`, the number
+`1200`, a missing key and `null` are different observations. Express dynamic
+identity checks as stable predicates such as `same_order: true`; put the
+actual entity ID in `correlation_id` and assert it in the test.
+
+This plan supplements AC-level checks and visual expectations; it does not
+replace them. Continue to merge ordinary `checks`, `observations`, `proof`
+and declared verdicts as specified in `reference/record-schema.md`.
+
+## Record one complete attempt
+
+Run a selected use case once per capture invocation. The test command writes
+its JUnit, recordings, result JSON and attachments to repository-ignored paths
+under its working directory. The recorder creates `VERIFY_SCAN_RUN_TOKEN`
+before starting the command; copy its value into the manifest. Never invent or
+reuse a token, write result JSON after capture, or register an earlier run's
+recordings as the current scenario.
+
+```sh
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --use-case UC-001 --scenario-results test-results/scenario.json --junit playwright-report/junit.xml --collect test-results -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test cross-app.spec.ts --grep '^checkout crosses apps$' --project=chromium --reporter=junit --retries=0
+```
+
+Repeat that command for a second independent head attempt. Use the normal
+overlay arguments from `reference/e2e.md` when capture configuration is
+untracked. Base attempts use `--label base --cwd <base-worktree>` and the same
+use case and manifest arguments; e2e mutant captures keep them as well. Follow `reference/falsification.md` for unchanged head tests.
+
+The harness writes this shape; it is not an agent-authored result fragment:
+
+```json
+{
+  "use_case": "UC-001",
+  "run_token": "<VERIFY_SCAN_RUN_TOKEN from this process>",
+  "correlation_id": "order-test-123",
+  "systems": {"shop": "shop-B", "orders": "schema-7", "admin": "admin-B"},
+  "checkpoints": [
+    {"id": "CP-001", "correlation_id": "order-test-123", "actual": {"created": true}, "video": {"path": "test-results/customer.webm", "start_s": 0, "end_s": 8.4}},
+    {"id": "CP-002", "correlation_id": "order-test-123", "actual": {"same_order": true, "count": 1, "status": "pending", "amount": 1200}, "evidence": ["test-results/order-db.json"]},
+    {"id": "CP-003", "correlation_id": "order-test-123", "actual": {"same_order": true, "visible": true, "status": "Pending", "amount": "¥1,200"}, "video": {"path": "test-results/admin.webm", "start_s": 0, "end_s": 6.1}}
+  ]
+}
+```
+
+Use paths relative to the capture working directory, without symlinks or
+parent traversal. Put every referenced attachment and video inside an
+explicit `--collect` directory. UI/admin checkpoints require a raw recorded video segment;
+DB/API/worker checkpoints require captured output attachments. Segment times
+are seconds in that particular video, measured from its media timeline, not
+wall-clock time or the beginning of another page's recording. When exact
+checkpoint boundaries are unavailable, use the whole valid recording and
+review it; do not guess a narrower range or use a duration beyond its end.
+
+The recorder checks freshness, copies the manifest and referenced files, and
+resolves their paths to run-owned artifact IDs. Re-evaluation uses the saved
+bytes, not the original checkout. Every checkpoint in one attempt must use
+that attempt's correlation ID and system revisions. Never combine checkpoints
+from different attempts to create a complete scenario.
+
+## Connect DB values to the same business entity
+
+Use the application's existing test database adapter and parameterized reads.
+Read the real persisted values after the user action, not a mock response or
+the object sent to the API. Check every requested field and the row count.
+For example, with a repository-provided PostgreSQL test fixture:
+
+```ts
+const result = await orderDb.query(
+  'SELECT id, status, amount FROM orders WHERE id = $1', [orderId]);
+const actual = {
+  same_order: result.rows.every(row => row.id === orderId),
+  count: result.rows.length,
+  status: result.rows[0]?.status ?? null,
+  amount: result.rows[0]?.amount ?? null,
+};
+const dbEvidence = { correlation_id: orderId, actual };
+await fs.writeFile('test-results/order-db.json', JSON.stringify(dbEvidence));
+manifest.checkpoints.push({
+  id: 'CP-002', correlation_id: orderId, actual,
+  evidence: ['test-results/order-db.json'],
+});
+expect.soft(actual).toEqual({
+  same_order: true, count: 1, status: 'pending', amount: 1200,
+});
+```
+
+The DB attachment must contain `correlation_id` and `actual` equal to the
+checkpoint's captured values. The evaluator reads and compares them; merely
+attaching an arbitrary JSON file or saying `passed: true` does not establish
+the result. Keep the repository's documented amount representation: if its
+adapter returns decimals as strings, plan and assert the required string
+representation or an explicitly specified normalization. Do not coerce an
+unexpected value solely to make it match.
+
+## Flush evidence even when a test fails
+
+Capture values before asserting them. Keep success and failure recordings
+(`video: 'on'`, with explicit size), and close every independently created
+context before saving its video. A test fixture's default context settings do
+not automatically configure additional `browser.newContext()` calls.
+
+The following JavaScript lifecycle sketch uses repository fixtures/helpers for the
+business actions and build identities. `inspectFlow` records actual values
+before assertions, including the read-only DB example above. `videoDuration`
+must inspect the finalized media through the runner's media API or ffmpeg.
+Implement these helpers in committed test code only when test changes were
+requested; their absence is a coverage gap, not permission to invent results.
+
+```js
+import { test, expect } from '@playwright/test';
+import * as fs from 'node:fs/promises';
+
+test('checkout crosses apps', async ({ browser }) => {
+  await fs.mkdir('test-results', { recursive: true });
+  const manifest = {
+    use_case: 'UC-001', run_token: process.env.VERIFY_SCAN_RUN_TOKEN,
+    correlation_id: await allocateTestOrderId(),
+    systems: await inspectRunningBuilds(), checkpoints: [],
+  };
+  const sessions = [];
+  const captureErrors = [];
+  try {
+    for (const role of ['customer', 'admin']) {
+      const context = await browser.newContext({
+        storageState: await roleStorageState(role),
+        recordVideo: { dir: 'test-results/raw', size: { width: 1280, height: 720 } },
+      });
+      // Keep the context even if page creation or navigation fails.
+      const session = { role, context, page: null };
+      sessions.push(session);
+      session.page = await context.newPage();
+    }
+    await inspectFlow(sessions, manifest); // actions + assertions, not a result stub
+  } finally {
+    const closed = await Promise.allSettled(sessions.map(s => s.context.close()));
+    for (const result of closed)
+      if (result.status === 'rejected') captureErrors.push(String(result.reason));
+    try {
+      for (const session of sessions) {
+        const video = session.page?.video();
+        if (!video) continue;
+        try {
+          const path = `test-results/${session.role}.webm`;
+          await video.saveAs(path);
+          const end_s = await videoDuration(path);
+          const id = session.role === 'customer' ? 'CP-001' : 'CP-003';
+          const checkpoint = manifest.checkpoints.find(c => c.id === id);
+          if (checkpoint) checkpoint.video = { path, start_s: 0, end_s };
+        } catch (error) { captureErrors.push(String(error)); }
+      }
+    } finally {
+      await fs.writeFile('test-results/scenario.json', JSON.stringify(manifest));
+      await cleanupTestOrder(manifest.correlation_id); // after evidence is saved
+    }
+    expect.soft(captureErrors, 'recording errors').toEqual([]);
+  }
+});
+```
+
+If execution stops before a checkpoint, leave it absent and save the partial
+manifest and available videos. Do not fill its `actual` with its expectation.
+Failures remain in the record even if a later attempt succeeds. A capture
+marked `UNUSABLE` or `DIRTY` does not become verified by rendering a movie.
+
+## Save and review each use-case video
+
+After raw-keyframe observations and the final checks have been merged:
+
+```sh
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004
+python3 <skill>/scripts/render.py <out>
+python3 <skill>/scripts/contract_check.py <out>
+```
+
+Choose the actual IDs of a head attempt and its base comparison, not the
+example IDs. Generate a review video for every use case, including failed or
+partial attempts needed to explain the result. Each video shows the planned
+scope, ordered application clips, expected and actual checkpoint values,
+the correlation ID, and the computed status. Database results remain visible
+as evidence cards even though a DB query has no browser page. The dashboard
+groups the recordings, checkpoints and original evidence by use case.
+
+The head movie used to complete the use case must belong to a complete passing
+head attempt. A movie of an incomplete attempt cannot count merely because
+two different attempts passed. For each UI/admin checkpoint in the selected
+movie, extract and open a raw-video keyframe whose measured `at_s` is inside
+that checkpoint's `start_s`/`end_s` interval. Cite it as a `video` observation
+in the checkpoint's own AC, with `state: "after"` and `matches: true`.
+An estimated timestamp, a frame from another clip or a review-movie frame
+cannot establish this review. Inspect each displayed assertion, not just one
+representative frame for the whole use case.
+
+For the selected base movie, review every UI/admin checkpoint the attempt
+actually reached, using a measured frame inside its interval and
+`state: "before"`. A matching observation or an honestly recorded mismatch
+counts as a review; the normal AC mismatch rules still apply. Unreached base
+checkpoints are visibly labelled gaps and need no invented frame. This
+checkpoint review is required for the selected movies; the other passing
+head repetition still needs complete automatic evidence but need not repeat
+every manual frame observation.
+
+Keep raw video and raw output attachments. A `review_video` is derived
+presentation and never raw evidence; its captions and success cards cannot
+satisfy a video observation. Review raw-video keyframes using
+`reference/visual-evidence.md`, and inspect DB/output attachments as well as
+their cards. If evidence or judgments change after generation, regenerate
+the review video before rendering and gating. If ffmpeg is absent
+or generation fails, report the missing recording and the exact command;
+do not substitute an HTML page, storyboard, old recording or success-only clip.
+
+## Interpret completeness and limits
+
+A head use case needs every checkpoint in each of at least two complete
+passing attempts and a review movie of a complete passing attempt with every
+UI/admin checkpoint reviewed as above. Expected/actual mismatches and failed JUnit cases remain
+failures; missing checkpoints, ambiguous selectors, unmatched entity IDs,
+wrong revisions, missing or modified attachments and stale/missing review
+videos prevent completion. Every in-scope criterion must be mapped to a use
+case when required mode is active. A video from one use case cannot satisfy
+another use case's recording requirement.
+
+Base is a comparison against the previous implementation, where the new flow
+may stop partway. Capture the actual unavailable control/error at that point
+as a checkpoint with its own raw evidence, so the base attempt contains a
+meaningful observation. Preserve its failed JUnit result and actual partial evidence,
+show the unreachable checkpoints and produce its comparison recording. Do not
+fabricate base success or classify an expected base failure as a head failure.
+The existing before-result, falsification and reviewed-media requirements still
+apply; missing baseline evidence remains a visible limitation.
+
+State the conclusion as applying to the declared use cases, checkpoints,
+revisions, data and recorded attempts. The harness reports system identity
+and query results; hashes detect later changes but do not independently prove
+which external build served a request, that a query actually ran, or that the
+planned scope covers every possible behavior. A reviewer should be able to
+see every required result and every gap in the saved video, without mistaking
+that scoped evidence for a guarantee about untested behavior.

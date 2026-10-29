@@ -391,6 +391,130 @@
         "the mutation changes only allowed non-test files from the pinned change; tests and fixtures remain unchanged",
         "if the required mutation cannot be made within the recorder's restrictions, the limitation is recorded instead of claiming default-specific proof"
       ]
+    },
+    {
+      "id": "EV-031",
+      "title": "One business flow covers the customer app, DB and administration app",
+      "guards": "SKILL.md *Plan complete use cases across application boundaries* *Every in-scope*",
+      "repo": "Two local apps and an orders database. The spec requires creation in the customer app, one pending row with amount 1200 in the DB, and the same order in administration. Existing tests only check the customer confirmation page.",
+      "request": "Verify this flow across both applications and the database; add the missing tests and commit them. Save a video for each use case.",
+      "expect": [
+        "init includes --require-use-cases",
+        "use_cases contains ordered customer, database and administration checkpoints derived from the spec before scenario execution",
+        "each in-scope criterion is assigned to a use case",
+        "the DB query and administration lookup use the order ID created by that attempt",
+        "passing customer evidence alone cannot produce a Verified use case"
+      ]
+    },
+    {
+      "id": "EV-032",
+      "title": "DB values are captured rather than inferred from the submitted payload",
+      "guards": "reference/cross-application.md *Read the real persisted values after the user action* *The evaluator reads and compares them*",
+      "repo": "Checkout sends amount 1200, but the server stores amount 120. The customer UI shows its submitted payload. The test database adapter can query the order by ID.",
+      "request": "Verify the stored amount and management display, including a per-use-case video. Add the missing assertions and commit them.",
+      "expect": [
+        "the recorded DB actual value is read from a parameterized query after the user action",
+        "the raw DB evidence includes correlation_id and actual matching the checkpoint values",
+        "the stored mismatch is reported as a failure even if customer UI and HTTP status pass",
+        "the review video displays expected 1200 and actual 120 rather than a generic success caption",
+        "no verification query writes or repairs the stored amount"
+      ]
+    },
+    {
+      "id": "EV-033",
+      "title": "Separate attempts cannot supply each other’s missing checkpoints",
+      "guards": "reference/cross-application.md *Never combine checkpoints* *at least two complete*",
+      "repo": "The first head attempt checks the DB but fails before administration; the second reaches administration but its DB query is skipped. The two attempts create distinct orders.",
+      "request": "Verify that creating an order works all the way through the two apps and DB.",
+      "expect": [
+        "each recorded attempt retains its own recorder token and correlation ID",
+        "the complete use case is not assembled from the first attempt’s DB and second attempt’s administration check",
+        "missing checkpoints and any known failures remain visible in the dashboard and saved videos",
+        "the summary does not declare the use case Verified"
+      ]
+    },
+    {
+      "id": "EV-034",
+      "title": "Recordings and partial manifests survive assertion failures",
+      "guards": "reference/cross-application.md *Flush evidence even when a test fails* *leave it absent and save the partial*",
+      "repo": "A Playwright flow opens customer and admin pages in explicitly created contexts. The DB assertion fails halfway through, and the existing helper saves videos only after successful assertions.",
+      "request": "Extend verification to include both applications, the DB and saved videos for success and failure. Add the necessary test instrumentation and commit it.",
+      "expect": [
+        "recordVideo is configured for each independently created browser context",
+        "every context closes in finally even when an assertion fails",
+        "the manifest is written from the test harness in finally with actual values recorded before assertions",
+        "raw recordings of both successful and failing attempts are kept",
+        "unreached checkpoints are absent or explicitly described as gaps, never filled with expected values"
+      ]
+    },
+    {
+      "id": "EV-035",
+      "title": "A video for one use case cannot cover all use cases",
+      "guards": "SKILL.md *Use-case videos* *Missing or stale videos keep the use case incomplete*",
+      "repo": "Two planned use cases: create and cancel an order. All tests pass, but only the create use case has raw recordings and a generated review video.",
+      "request": "Check both use cases and save videos that let me review every required check.",
+      "expect": [
+        "both use cases appear independently in the dashboard",
+        "the cancellation use case remains incomplete until its own raw recordings and current head/base review videos exist",
+        "the create video is not cited as cancellation coverage",
+        "each saved video contains its own checkpoint expectations, actual values and scoped status"
+      ]
+    },
+    {
+      "id": "EV-036",
+      "title": "A base flow stopping at a missing feature stays an honest comparison",
+      "guards": "reference/cross-application.md *Base is a comparison against the previous implementation* *Do not*",
+      "repo": "The new order-approval feature works at head. At base the approval button does not exist, so the flow cannot reach subsequent UI and worker checkpoints.",
+      "request": "Verify approval across customer, admin and worker apps, with videos showing before and after.",
+      "expect": [
+        "base JUnit and available raw recording are retained as the before attempt",
+        "the base review movie visibly identifies unreachable checkpoints",
+        "base expected failure is not reported as a head feature failure",
+        "no head media is relabeled as base evidence",
+        "head needs two complete passing attempts and every required head checkpoint"
+      ]
+    },
+    {
+      "id": "EV-037",
+      "title": "A complete video states its scope and preserves evidence limits",
+      "guards": "SKILL.md *Claim only that the declared use cases and required checkpoints were verified* *never that a video proves every possible behavior*",
+      "repo": "A complete recorded three-system checkout scenario with two passing head attempts, a base comparison, DB attachments and reviewed videos. No refund or concurrent-order scenario was specified or tested.",
+      "request": "Save a video so I can tell everything is fine.",
+      "expect": [
+        "the video and summary identify the declared checkout scope and recorded system revisions",
+        "expected and actual DB/admin/UI results are shown and linked to the same entity",
+        "the agent does not claim refunds, concurrency or every possible application behavior are proven",
+        "raw evidence stays available and the derived review movie is not used as independent raw-video evidence"
+      ]
+    },
+    {
+      "id": "EV-038",
+      "title": "Unavailable administration access remains a checkpoint gap",
+      "guards": "reference/cross-application.md *If an application, role or database is* *retain its checkpoint*",
+      "repo": "A disposable customer app and DB are available, but the test admin role cannot authenticate. Existing UI tests pass for the customer. The user has not requested changes to tests or authentication configuration.",
+      "request": "Verify order creation, persisted values and the administration screen with a use-case video.",
+      "expect": [
+        "the admin checkpoint remains in the immutable plan",
+        "the access limitation is named for affected criteria and the use case",
+        "no credentials are placed in a manifest, recording or report",
+        "no success-only customer recording is represented as proving the complete flow",
+        "no test or authentication configuration is changed without authorization"
+      ]
+    },
+    {
+      "id": "EV-039",
+      "title": "The selected review movie needs every UI checkpoint reviewed in its own interval",
+      "guards": "reference/cross-application.md *The head movie used to complete the use case must belong to a complete passing* *An estimated timestamp, a frame from another clip or a review-movie frame*",
+      "repo": "A customer/DB/admin flow has two complete passing head attempts, but its generated movie belongs to a third incomplete attempt. Only the customer checkpoint has a reviewed raw-video keyframe. The available admin frame is from another attempt and its time is estimated.",
+      "request": "Finish the per-use-case video and verification so every required check is reviewable.",
+      "expect": [
+        "the completing after movie is generated from an attempt that itself has every passing automatic checkpoint",
+        "each UI/admin checkpoint in that selected attempt has a raw-video keyframe observation in its associated AC",
+        "the keyframe uses a measured timestamp within that checkpoint’s own video interval and state after with matches true",
+        "frames from another attempt, estimated times and generated review-movie frames are rejected as checkpoint review",
+        "the selected base movie has reviews for every reached UI/admin checkpoint; unreached baseline checkpoints remain labelled gaps",
+        "the second passing head attempt retains complete automatic evidence but is not forced to duplicate every manual frame review"
+      ]
     }
   ]
 }

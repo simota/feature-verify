@@ -52,7 +52,7 @@ from validation import (  # noqa: E402
     LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta, validate_record,
 )
 
-PINNED_META = {"head", "base", "repo", "created"}
+PINNED_META = {"head", "base", "repo", "created", "require_use_cases"}
 MAX_NEW = 5
 
 
@@ -81,6 +81,8 @@ def init(args):
         if meta["base"] == meta["head"]:
             raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
                               "(pass the commit before the feature, such as the merge base with the target branch)")
+    if getattr(args, "require_use_cases", False):
+        meta["require_use_cases"] = True
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}
     # Refused before anything is created: a lock or evidence/ left behind would make OUT not empty.
@@ -191,6 +193,7 @@ def merge(args):
 
 
 def merge_locked(out, fragments):
+    from scenarios import exact_equal, validate_use_case
     record = load(out)
     earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
     unbound = {}
@@ -206,7 +209,7 @@ def merge_locked(out, fragments):
         owned = {"runs", "artifacts", "schema_version"} & set(fragment)
         if owned:
             raise RecordError(f"{path}: {sorted(owned)} are written only by the capture scripts")
-        unknown = set(fragment) - {"meta", "criteria", *LIST_SECTIONS}
+        unknown = set(fragment) - {"meta", "criteria", "use_cases", *LIST_SECTIONS}
         if unknown:
             raise RecordError(f"{path}: unknown top-level keys {sorted(unknown)}")
         meta = fragment.get("meta", {})
@@ -216,11 +219,26 @@ def merge_locked(out, fragments):
         for criterion in criteria:
             validate_criterion(criterion, partial=True)
         require(len({c["id"] for c in criteria}) == len(criteria), "fragment: duplicate criterion IDs")
+        use_cases = fragment.get("use_cases", [])
+        list_value(use_cases, "fragment.use_cases")
+        for use_case in use_cases:
+            validate_use_case(use_case)
+        require(len({p["id"] for p in use_cases}) == len(use_cases), "fragment: duplicate use-case IDs")
         for section in LIST_SECTIONS:
             string_list(fragment.get(section, []), section)
         if PINNED_META & set(meta):
             raise RecordError(f"{path}: meta keys {sorted(PINNED_META & set(meta))} are pinned by `record.py init`")
         record["meta"].update(meta)
+        known_cases = {p["id"]: p for p in record.get("use_cases", [])}
+        for use_case in use_cases:
+            prior = known_cases.get(use_case["id"])
+            if prior and not exact_equal(prior, use_case):
+                raise RecordError(f"{use_case['id']}: the use-case plan is recorded and cannot change")
+            if not prior:
+                if any(run.get("scenario") for run in record["runs"]):
+                    raise RecordError(f"{use_case['id']}: merge every use-case plan before the first scenario run")
+                record.setdefault("use_cases", []).append(use_case)
+                known_cases[use_case["id"]] = use_case
         known = {c["id"]: c for c in record["criteria"]}
         new = [c for c in fragment.get("criteria", []) if c.get("id") not in known]
         if len(new) > MAX_NEW:
@@ -241,6 +259,8 @@ def merge_locked(out, fragments):
                 if item not in record[section]:
                     record[section].append(item)
     record["criteria"].sort(key=lambda c: c["id"])
+    if "use_cases" in record:
+        record["use_cases"].sort(key=lambda p: p["id"])
     save(out, record)
     return record
 
@@ -257,6 +277,8 @@ def main(argv=None):
     p.add_argument("--base")
     p.add_argument("--lang", choices=("ja", "en"))
     p.add_argument("--assessor")
+    p.add_argument("--require-use-cases", action="store_true",
+                   help="require complete use-case coverage and saved before/after review videos")
     p.set_defaults(func=init)
     p = sub.add_parser("merge")
     p.add_argument("out")

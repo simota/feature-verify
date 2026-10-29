@@ -1,0 +1,584 @@
+"""Frozen cross-application use cases and run-owned checkpoint evidence.
+
+The runner supplies the measurements; this module binds them to the recorded
+run, planned expectations, entity, systems and raw files. It does not execute
+SQL or attest the build served by an external application.
+"""
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+
+from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems,
+                     finite_number, find_case, parse_json, run_evidence_problems,
+                     safe_artifact_path)
+
+SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
+UI_KINDS = ("ui", "admin")
+USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
+CHECKPOINT_KEYS = {"id", "system", "criterion", "description", "test", "expected"}
+MANIFEST_KEYS = {"use_case", "run_token", "correlation_id", "systems", "checkpoints"}
+RESULT_KEYS = {"id", "correlation_id", "actual", "video", "evidence"}
+
+
+def require(condition, message):
+    if not condition:
+        raise RecordError(message)
+
+
+def text(value, where):
+    require(isinstance(value, str) and bool(value.strip()), f"{where}: expected a nonempty string")
+
+
+def ident(value, prefix, where):
+    require(isinstance(value, str) and re.fullmatch(prefix + r"-[0-9]{3,}", value),
+            f"{where}: expected a {prefix} ID")
+
+
+def json_value(value, where, depth=0):
+    require(depth < 100, f"{where}: JSON is nested too deeply")
+    if value is None or type(value) in (str, bool):
+        return
+    if type(value) in (int, float):
+        require(finite_number(value), f"{where}: expected a finite JSON number")
+        return
+    if isinstance(value, list):
+        for item in value:
+            json_value(item, where, depth + 1)
+        return
+    require(isinstance(value, dict) and all(isinstance(k, str) for k in value),
+            f"{where}: expected a JSON value")
+    for item in value.values():
+        json_value(item, where, depth + 1)
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def exact_equal(first, second):
+    """Unlike Python equality, a JSON boolean never equals the number 0 or 1."""
+    return canonical(first) == canonical(second)
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def plan_digest(use_case):
+    return digest(use_case)
+
+
+def relative_path(value, where):
+    text(value, where)
+    path = PurePosixPath(value)
+    require(not path.is_absolute() and path.parts and not {".", ".."} & set(value.split("/"))
+            and "\\" not in value and "\x00" not in value and path.as_posix() == value,
+            f"{where}: expected a normalized relative path inside the run directory")
+
+
+def validate_use_case(plan):
+    require(isinstance(plan, dict), "use case: expected an object")
+    ident(plan.get("id"), "UC", "use case.id")
+    uid = plan["id"]
+    require(set(plan) == USE_CASE_KEYS, f"{uid}: expected {sorted(USE_CASE_KEYS)}")
+    text(plan["title"], f"{uid}.title")
+    criteria = plan["criteria"]
+    require(isinstance(criteria, list) and criteria, f"{uid}: criteria must be a nonempty list")
+    for cid in criteria:
+        ident(cid, "AC", f"{uid}.criteria")
+    require(len(criteria) == len(set(criteria)), f"{uid}: duplicate criterion")
+    systems = plan["systems"]
+    require(isinstance(systems, list) and systems, f"{uid}: systems must be a nonempty list")
+    ids = set()
+    for system in systems:
+        require(isinstance(system, dict) and set(system) == {"id", "name", "kind", "revisions"},
+                f"{uid}: each system needs id, name, kind and revisions")
+        sid = system["id"]
+        require(isinstance(sid, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", sid),
+                f"{uid}: invalid system ID")
+        require(sid not in ids, f"{uid}: duplicate system {sid}")
+        ids.add(sid)
+        text(system["name"], f"{uid}.{sid}.name")
+        require(system["kind"] in SYSTEM_KINDS, f"{uid}.{sid}: invalid system kind")
+        revisions = system["revisions"]
+        require(isinstance(revisions, dict) and set(revisions) == {"before", "after"},
+                f"{uid}.{sid}: revisions need before and after")
+        for revision in revisions.values():
+            text(revision, f"{uid}.{sid}.revisions")
+    checkpoints = plan["checkpoints"]
+    require(isinstance(checkpoints, list) and checkpoints, f"{uid}: checkpoints must be a nonempty list")
+    seen, covered, used = set(), set(), set()
+    for checkpoint in checkpoints:
+        require(isinstance(checkpoint, dict) and set(checkpoint) == CHECKPOINT_KEYS,
+                f"{uid}: checkpoint needs {sorted(CHECKPOINT_KEYS)}")
+        ident(checkpoint["id"], "CP", f"{uid}.checkpoint.id")
+        pid = checkpoint["id"]
+        require(pid not in seen, f"{uid}: duplicate checkpoint {pid}")
+        seen.add(pid)
+        text(checkpoint["system"], f"{uid}.{pid}.system")
+        text(checkpoint["criterion"], f"{uid}.{pid}.criterion")
+        require(checkpoint["system"] in ids, f"{uid}.{pid}: unknown system")
+        require(checkpoint["criterion"] in criteria, f"{uid}.{pid}: criterion is outside this use case")
+        used.add(checkpoint["system"])
+        covered.add(checkpoint["criterion"])
+        for key in ("description", "test"):
+            text(checkpoint[key], f"{uid}.{pid}.{key}")
+        expected = checkpoint["expected"]
+        require(isinstance(expected, dict) and set(expected) == {"before", "after"},
+                f"{uid}.{pid}: expected needs before and after JSON values")
+        json_value(expected, f"{uid}.{pid}.expected")
+    require(covered == set(criteria), f"{uid}: every criterion needs a checkpoint")
+    require(used == ids, f"{uid}: every system needs a checkpoint")
+
+
+def validate_manifest(manifest, plan=None, normalized=False):
+    """Validate shape, preserving incomplete attempts for evaluation and reporting."""
+    require(isinstance(manifest, dict) and set(manifest) == MANIFEST_KEYS,
+            f"scenario manifest: expected {sorted(MANIFEST_KEYS)}")
+    ident(manifest["use_case"], "UC", "manifest.use_case")
+    for key in ("run_token", "correlation_id"):
+        text(manifest[key], f"manifest.{key}")
+    require(isinstance(manifest["systems"], dict), "manifest.systems: expected an object")
+    for sid, revision in manifest["systems"].items():
+        text(sid, "manifest.systems key")
+        text(revision, f"manifest.systems.{sid}")
+    require(isinstance(manifest["checkpoints"], list), "manifest.checkpoints: expected a list")
+    seen = set()
+    for checkpoint in manifest["checkpoints"]:
+        require(isinstance(checkpoint, dict) and {"id", "correlation_id", "actual"} <= set(checkpoint)
+                and not set(checkpoint) - RESULT_KEYS, "manifest checkpoint: invalid keys")
+        ident(checkpoint["id"], "CP", "manifest.checkpoint.id")
+        pid = checkpoint["id"]
+        require(pid not in seen, f"manifest: duplicate checkpoint {pid}")
+        seen.add(pid)
+        text(checkpoint["correlation_id"], f"manifest.{pid}.correlation_id")
+        json_value(checkpoint["actual"], f"manifest.{pid}.actual")
+        if "video" in checkpoint:
+            video = checkpoint["video"]
+            key = "artifact" if normalized else "path"
+            require(isinstance(video, dict) and set(video) == {key, "start_s", "end_s"},
+                    f"manifest.{pid}.video: expected {key}, start_s and end_s")
+            if normalized:
+                ident(video[key], "ART", f"manifest.{pid}.video.artifact")
+            else:
+                relative_path(video[key], f"manifest.{pid}.video.path")
+            require(all(finite_number(video[k]) and video[k] >= 0 for k in ("start_s", "end_s"))
+                    and video["end_s"] > video["start_s"],
+                    f"manifest.{pid}.video: expected a finite increasing time range")
+        evidence = checkpoint.get("evidence", [])
+        require(isinstance(evidence, list), f"manifest.{pid}.evidence: expected a list")
+        for value in evidence:
+            if normalized:
+                ident(value, "ART", f"manifest.{pid}.evidence")
+            else:
+                relative_path(value, f"manifest.{pid}.evidence")
+        require(len(set(evidence)) == len(evidence), f"manifest.{pid}: duplicate evidence")
+    if plan is not None:
+        require(manifest["use_case"] == plan["id"], "scenario manifest names another use case")
+
+
+def validate_scenario(run):
+    scenario = run.get("scenario")
+    if scenario is None:
+        return
+    required = {"use_case", "run_token", "plan_sha256"}
+    allowed = required | {"manifest", "manifest_artifact", "source_artifact"}
+    require(isinstance(scenario, dict) and required <= set(scenario) and not set(scenario) - allowed,
+            f"{run['id']}.scenario: invalid keys")
+    ident(scenario["use_case"], "UC", f"{run['id']}.scenario.use_case")
+    text(scenario["run_token"], f"{run['id']}.scenario.run_token")
+    require(isinstance(scenario["plan_sha256"], str)
+            and re.fullmatch(r"[0-9a-f]{64}", scenario["plan_sha256"]),
+            f"{run['id']}.scenario.plan_sha256: invalid digest")
+    require(("manifest" in scenario) == ("manifest_artifact" in scenario),
+            f"{run['id']}.scenario: manifest and manifest_artifact go together")
+    for key in ("manifest_artifact", "source_artifact"):
+        if key in scenario:
+            ident(scenario[key], "ART", f"{run['id']}.scenario.{key}")
+    if "manifest" in scenario:
+        validate_manifest(scenario["manifest"], normalized=True)
+        require("source_artifact" in scenario, f"{run['id']}.scenario: missing captured raw manifest")
+    if "scenario_problem" in run:
+        text(run["scenario_problem"], f"{run['id']}.scenario_problem")
+
+
+def _owned(artifact, run, broken, kinds=None, collected=False):
+    if artifact is None:
+        return "unknown artifact"
+    if artifact["id"] in broken:
+        return broken[artifact["id"]]
+    if artifact.get("run") != run["id"] or artifact.get("commit") != run["commit"]:
+        return f"{artifact['id']} belongs to another run or commit"
+    if kinds and artifact["kind"] not in kinds:
+        return f"{artifact['id']} has the wrong artifact kind"
+    if collected and artifact["id"] not in run.get("artifacts", []):
+        return f"{artifact['id']} was not collected by this run"
+    if artifact.get("bytes", 0) == 0:
+        return f"{artifact['id']} is empty"
+    return None
+
+
+def _read_json(out, artifact):
+    return parse_json(safe_artifact_path(out, artifact["path"]).read_text(encoding="utf-8"))
+
+
+def _manifest(out, plan, run, arts, broken):
+    """Read exactly what capture hashed, including the raw-to-normalized attachment binding."""
+    scenario = run.get("scenario", {})
+    if scenario.get("plan_sha256") != plan_digest(plan):
+        raise RecordError("captured plan digest disagrees with the frozen use case")
+    manifest = scenario.get("manifest")
+    if manifest is None:
+        raise RecordError(run.get("scenario_problem", "no captured scenario manifest"))
+    for key in ("manifest_artifact", "source_artifact"):
+        art = arts.get(scenario.get(key))
+        problem = _owned(art, run, broken, ("other",))
+        if problem:
+            raise RecordError(f"{key}: {problem}")
+    captured = _read_json(out, arts[scenario["manifest_artifact"]])
+    validate_manifest(captured, plan, normalized=True)
+    if not exact_equal(captured, manifest):
+        raise RecordError("recorded manifest disagrees with its captured JSON")
+    raw = _read_json(out, arts[scenario["source_artifact"]])
+    validate_manifest(raw, plan)
+    if captured["run_token"] != scenario["run_token"]:
+        raise RecordError("scenario manifest has another run token")
+    def core(value):
+        return {**value, "checkpoints": [{k: v for k, v in cp.items() if k not in ("video", "evidence")}
+                                        for cp in value["checkpoints"]]}
+    if not exact_equal(core(raw), core(captured)):
+        raise RecordError("normalized manifest disagrees with the raw captured results")
+    for original, normalized in zip(raw["checkpoints"], captured["checkpoints"]):
+        raw_files, ids = list(original.get("evidence", [])), list(normalized.get("evidence", []))
+        if ("video" in original) != ("video" in normalized):
+            raise RecordError(f"{original['id']}: normalized video binding changed")
+        if "video" in original:
+            if any(original["video"][k] != normalized["video"][k] for k in ("start_s", "end_s")):
+                raise RecordError(f"{original['id']}: normalized video times changed")
+            raw_files.append(original["video"]["path"])
+            ids.append(normalized["video"]["artifact"])
+        if len(raw_files) != len(ids):
+            raise RecordError(f"{original['id']}: normalized attachments changed")
+        for name, aid in zip(raw_files, ids):
+            art = arts.get(aid)
+            if not art or art.get("origin") != str(Path(run["cwd"]) / name):
+                raise RecordError(f"{original['id']}: {aid} is not the captured file {name}")
+    return captured
+
+
+def _attempt(out, record, plan, run, arts, broken, invalid):
+    before = run.get("label") == "base"
+    state = "before" if before else "after"
+    result = {"plan": plan, "run": run, "run_id": run["id"], "state": state,
+              "status": "missing", "problems": [], "checkpoints": [], "manifest": None,
+              "failed_criteria": [], "integrity_ok": False}
+    problems = result["problems"]
+    if run.get("level") != "e2e" or run.get("label") not in COMPARISON_LABELS:
+        problems.append("scenario evidence must belong to a head or base e2e run")
+    pinned = record["meta"].get("base" if before else "head")
+    if run.get("commit") != pinned or (run.get("dirty") and not before):
+        problems.append(f"scenario run is not at the clean pinned {state} revision")
+    if run["id"] in invalid:
+        problems.append(invalid[run["id"]])
+    if run.get("scenario_problem"):
+        problems.append(run["scenario_problem"])
+    try:
+        manifest = _manifest(out, plan, run, arts, broken)
+        result["manifest"] = manifest
+    except (RecordError, OSError, ValueError, RecursionError) as exc:
+        problems.append(str(exc))
+        result["status"] = "weak"
+        return result
+    systems = {system["id"]: system for system in plan["systems"]}
+    revisions = {sid: system["revisions"][state] for sid, system in systems.items()}
+    if manifest["systems"] != revisions:
+        problems.append(f"captured system revisions do not match the planned {state} revisions")
+    planned = {cp["id"]: cp for cp in plan["checkpoints"]}
+    actual = {cp["id"]: cp for cp in manifest["checkpoints"]}
+    unknown = sorted(set(actual) - set(planned))
+    if unknown:
+        problems.append(f"unknown checkpoints: {', '.join(unknown)}")
+    trusted = not problems
+    result["integrity_ok"] = trusted
+    for pid, checkpoint in planned.items():
+        item = {"id": pid, "criterion": checkpoint["criterion"], "system": checkpoint["system"],
+                "expected": checkpoint["expected"][state], "status": "missing", "problems": []}
+        result["checkpoints"].append(item)
+        notes = item["problems"]
+        observed = actual.get(pid)
+        if observed is None:
+            notes.append("checkpoint was not captured")
+            continue
+        item.update({"actual": observed["actual"], "video": observed.get("video"),
+                     "evidence": observed.get("evidence", []), "correlation_id": observed["correlation_id"]})
+        if observed["correlation_id"] != manifest["correlation_id"]:
+            notes.append("checkpoint names another correlation_id")
+        case = find_case(run, checkpoint["test"])
+        if case is None:
+            notes.append("planned test does not identify one case in this run")
+        elif case["status"] not in (("passed", "failed", "error") if before else ("passed",)):
+            notes.append(f"planned test was {case['status']}")
+        kind = systems[checkpoint["system"]]["kind"]
+        video = observed.get("video")
+        if kind in UI_KINDS and video is None:
+            notes.append("UI/admin checkpoint has no video segment")
+        if video:
+            art = arts.get(video["artifact"])
+            problem = _owned(art, run, broken, ("video",), collected=True)
+            if problem:
+                notes.append(problem)
+            elif art.get("video_duration_s") is not None and video["end_s"] > art["video_duration_s"]:
+                notes.append("video segment exceeds the captured duration")
+        attachments = observed.get("evidence", [])
+        if kind not in UI_KINDS and not attachments:
+            notes.append("non-UI checkpoint has no captured evidence attachment")
+        for aid in attachments:
+            art = arts.get(aid)
+            problem = _owned(art, run, broken, ("other", "output", "log", "screenshot", "trace"), collected=True)
+            if problem:
+                notes.append(problem)
+                continue
+            if kind not in UI_KINDS:
+                try:
+                    payload = _read_json(out, art)
+                    if not exact_equal(payload, {"correlation_id": manifest["correlation_id"], "actual": observed["actual"]}):
+                        notes.append(f"{aid}: evidence JSON disagrees with the captured actual value or correlation_id")
+                except (RecordError, OSError, ValueError, RecursionError) as exc:
+                    notes.append(f"{aid}: cannot read checkpoint evidence JSON ({exc})")
+        # A baseline may stop where the feature does not exist, but the checkpoints it did
+        # capture must still have their original media/data and the same entity/test identity.
+        item["evidence_ok"] = trusted and not notes
+        if notes:
+            result["integrity_ok"] = False
+        mismatch = not exact_equal(observed["actual"], item["expected"])
+        if mismatch:
+            notes.append("actual does not equal the planned expected JSON value")
+        head_failure = not before and trusted and observed["correlation_id"] == manifest["correlation_id"] and (
+            mismatch or (case and case["status"] in HEAD_FAILING))
+        if head_failure:
+            item["status"] = "failed"
+            result["failed_criteria"].append(checkpoint["criterion"])
+        elif notes or not trusted:
+            item["status"] = "weak"
+        else:
+            item["status"] = "ok"
+    for item in result["checkpoints"]:
+        problems.extend(f"{item['id']}: {note}" for note in item["problems"])
+    statuses = [item["status"] for item in result["checkpoints"]]
+    result["status"] = ("failed" if "failed" in statuses else "weak" if problems
+                        else "ok" if statuses and all(status == "ok" for status in statuses) else "missing")
+    return result
+
+
+def _inputs(out, record, evaluation=None, broken=None, invalid=None):
+    if evaluation is None:
+        from vrecord import evaluate_all
+        return evaluate_all(out, record, include_use_cases=False)
+    if broken is None:
+        broken = artifact_problems(out, record)
+    if invalid is None:
+        invalid = run_evidence_problems(out, record, broken)
+    return evaluation, broken, invalid
+
+
+def use_case_input_digest(out, record, use_case, run, evaluation=None):
+    """Freshness of a presentation; derived movies and their registration never hash themselves."""
+    if isinstance(use_case, str):
+        use_case = next((p for p in record.get("use_cases", []) if p["id"] == use_case), None)
+    if isinstance(run, str):
+        run = next((r for r in record["runs"] if r["id"] == run), None)
+    if use_case is None or run is None:
+        raise RecordError("cannot fingerprint an unknown use case or run")
+    relevant_runs = [r for r in record["runs"] if r.get("scenario", {}).get("use_case") == use_case["id"]]
+    run_ids = {r["id"] for r in relevant_runs}
+    criteria = [c for c in record["criteria"] if c["id"] in use_case["criteria"]]
+    levels = {check["level"] for c in criteria for check in c.get("checks", [])}
+    # The evaluator considers uncited repetitions and failures too. A newly recorded red
+    # run must invalidate a movie even when no criterion was edited to cite that run.
+    run_ids.update(r["id"] for r in record["runs"] if r["level"] in levels)
+    # Raw criteria evidence can come from unit/perf/manual captures as well as the scenario.
+    cited = {o["artifact"] for c in criteria for o in c.get("observations", [])}
+    run_ids.update(ch["run"] for c in criteria for ch in c.get("checks", []))
+    raw = [a for a in record["artifacts"] if a["kind"] not in ("review_video", "narration")
+           and (a.get("run") in run_ids or a["id"] in cited)]
+    source_ids = {a.get("derived_from") for a in raw}
+    raw.extend(a for a in record["artifacts"] if a["id"] in source_ids and a not in raw)
+    evaluation, problems, _ = _inputs(out, record, evaluation)
+    statuses = {}
+    for criterion in criteria:
+        item = evaluation[criterion["id"]]
+        statuses[criterion["id"]] = {
+            "computed": item.get("base_computed", item["computed"]),
+            "effective": item.get("base_effective", item["effective"]),
+            **{key: item[key] for key in ("levels", "checks", "observations", "before", "falsified")},
+        }
+    # Hash base evidence conclusions, never ceilings that depend on this movie's own presence.
+    return digest({"plan": use_case, "run": run["id"], "meta": record["meta"], "criteria": criteria,
+                   "runs": [r for r in record["runs"] if r["id"] in run_ids], "artifacts": raw,
+                   "evaluation": statuses,
+                   "integrity": {a["id"]: problems[a["id"]] for a in raw if a["id"] in problems}})
+
+
+def review_problems(out, record, plan, attempt, evaluation=None):
+    """A selected movie must show screen content that was actually reviewed against expectations."""
+    evaluation, _, _ = _inputs(out, record, evaluation)
+    criteria = {c["id"]: c for c in record["criteria"]}
+    arts = {a["id"]: a for a in record["artifacts"]}
+    systems = {s["id"]: s for s in plan["systems"]}
+    captured = {cp["id"]: cp for cp in (attempt.get("manifest") or {}).get("checkpoints", [])}
+    state = attempt["state"]
+    problems = []
+    for checkpoint in plan["checkpoints"]:
+        if systems[checkpoint["system"]]["kind"] not in UI_KINDS:
+            continue
+        actual = captured.get(checkpoint["id"])
+        if actual is None and state == "before":
+            continue  # This screen could not be reached without the feature.
+        video = (actual or {}).get("video")
+        criterion = criteria.get(checkpoint["criterion"])
+        reviewed = False
+        if video and criterion:
+            info = evaluation[criterion["id"]]
+            for observation, status in zip(criterion.get("observations", []), info["observations"]):
+                frame = arts.get(observation["artifact"], {})
+                timestamp = frame.get("at_s")
+                if (observation["level"] == "video" and observation.get("state", "after") == state
+                        and status[0] in (("ok", "failed") if state == "before" else ("ok",))
+                        and frame.get("derived_from") == video["artifact"] and not frame.get("at_s_estimated")
+                        and not frame.get("sheet") and finite_number(timestamp)
+                        and video["start_s"] <= timestamp < video["end_s"]):
+                    reviewed = True
+                    break
+        if not reviewed:
+            problems.append(f"{checkpoint['id']}: no reviewed {state} raw-video keyframe within its segment")
+    return problems
+
+
+def review_context(out, record, use_case_id, run_id, evaluation=None):
+    plan = next((p for p in record.get("use_cases", []) if p["id"] == use_case_id), None)
+    run = next((r for r in record["runs"] if r["id"] == run_id), None)
+    if not plan or not run or run.get("scenario", {}).get("use_case") != use_case_id:
+        raise RecordError("review requires a recorded attempt of the selected use case")
+    _, broken, invalid = _inputs(out, record, evaluation)
+    return _attempt(out, record, plan, run, {a["id"]: a for a in record["artifacts"]}, broken, invalid)
+
+
+def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, require_video=True):
+    evaluation, broken, invalid = _inputs(out, record, evaluation, broken, invalid)
+    arts = {a["id"]: a for a in record["artifacts"]}
+    results = {}
+    for plan in record.get("use_cases", []):
+        uid = plan["id"]
+        attempts = [_attempt(out, record, plan, run, arts, broken, invalid) for run in record["runs"]
+                    if run.get("scenario", {}).get("use_case") == uid]
+        head = [attempt for attempt in attempts if attempt["run"].get("label") == "head"]
+        before = [attempt for attempt in attempts if attempt["run"].get("label") == "base"]
+        result = {"status": "Unverified", "problems": [], "attempts": attempts, "before_gaps": [],
+                  "failed_criteria": [], "videos": [], "videos_by_state": {"before": [], "after": []}}
+        problems = result["problems"]
+        passed = [attempt for attempt in head if attempt["status"] == "ok"]
+        failed = [attempt for attempt in head if attempt["status"] == "failed"]
+        result["failed_criteria"] = sorted({cid for attempt in failed for cid in attempt["failed_criteria"]})
+        if len(passed) < MIN_E2E_REPEATS:
+            problems.append(f"{len(passed)} complete passing head attempts; {MIN_E2E_REPEATS} are required")
+        for attempt in head:
+            if attempt["status"] != "ok":
+                problems.extend(f"{attempt['run_id']}: {note}" for note in attempt["problems"])
+        tokens = [attempt["run"].get("scenario", {}).get("run_token") for attempt in attempts]
+        if len(tokens) != len(set(tokens)):
+            problems.append("scenario attempts reuse a run token")
+        usable_before = [attempt for attempt in before if attempt["integrity_ok"]
+                         and any(cp.get("evidence_ok") for cp in attempt["checkpoints"])]
+        if not usable_before:
+            problems.append("no valid recorded before attempt with observed evidence at the pinned base")
+        for attempt in before:
+            result["before_gaps"].extend(f"{attempt['run_id']}: {note}" for note in attempt["problems"])
+            if not attempt["integrity_ok"]:
+                problems.extend(f"{attempt['run_id']}: {note}" for note in attempt["problems"])
+        for cid in plan["criteria"]:
+            criterion = evaluation.get(cid)
+            if not criterion:
+                problems.append(f"unknown criterion {cid}")
+            elif criterion.get("base_effective", criterion["effective"]) != "Verified":
+                status = criterion.get("base_effective", criterion["effective"])
+                problems.append(f"{cid} is {status}")
+                if status == "Failed":
+                    result["failed_criteria"].append(cid)
+        video_problems = {"before": [], "after": []}
+        for artifact in record["artifacts"]:
+            if artifact["kind"] != "review_video" or artifact.get("use_case") != uid:
+                continue
+            owner = next((a for a in attempts if a["run_id"] == artifact.get("run")), None)
+            if not owner:
+                continue
+            problem = _owned(artifact, owner["run"], broken, ("review_video",))
+            if not problem and [c["checkpoint"] for c in artifact.get("chapters", [])] != [c["id"] for c in plan["checkpoints"]]:
+                problem = "review video chapters do not cover every planned checkpoint in order"
+            if not problem and owner["state"] == "after" and owner["status"] != "ok":
+                problem = "after review video does not show a complete passing attempt"
+            if not problem and owner["state"] == "before" and owner not in usable_before:
+                problem = "before review video has no valid observed baseline checkpoint"
+            if not problem and artifact.get("input_sha256") != use_case_input_digest(out, record, plan, owner["run"], evaluation):
+                problem = "review video is stale; regenerate it after the last evidence change"
+            if not problem and not artifact.get("sources"):
+                problem = "review video names no original evidence"
+            if not problem:
+                scenario = owner["run"].get("scenario", {})
+                required_sources = {scenario.get("source_artifact"), scenario.get("manifest_artifact")} - {None}
+                for cp in (owner.get("manifest") or {}).get("checkpoints", []):
+                    required_sources.update(cp.get("evidence", []))
+                    if cp.get("video"):
+                        required_sources.add(cp["video"]["artifact"])
+                if not required_sources <= set(artifact["sources"]):
+                    problem = "review video omits original checkpoint evidence"
+            if not problem:
+                for aid in artifact["sources"]:
+                    source = arts.get(aid)
+                    problem = _owned(source, owner["run"], broken)
+                    if not problem and source["kind"] in ("review_video", "narration"):
+                        problem = "review video source is another presentation"
+                    if problem:
+                        break
+            if not problem:
+                reviews = review_problems(out, record, plan, owner, evaluation)
+                if reviews:
+                    problem = "; ".join(reviews)
+            if not problem:
+                result["videos"].append(artifact["id"])
+                result["videos_by_state"][owner["state"]].append(artifact["id"])
+            else:
+                video_problems[owner["state"]].append(f"{artifact['id']}: {problem}")
+        if require_video:
+            for state in ("before", "after"):
+                if not result["videos_by_state"][state]:
+                    problems.append(f"no fresh saved {state} review video for this use case")
+                    problems.extend(video_problems[state])
+        result["status"] = ("Failed" if failed or result["failed_criteria"] else "Verified" if not problems
+                            else "Partial" if passed else "Unverified")
+        results[uid] = result
+    return results
+
+
+def apply_use_case_ceilings(record, evaluation, results):
+    """Keep the existing evaluation tuple API while making incomplete scenarios visible in AC verdicts."""
+    if not record.get("use_cases") and not record["meta"].get("require_use_cases"):
+        return
+    for criterion in record["criteria"]:
+        cid = criterion["id"]
+        item = evaluation[cid]
+        related = {plan["id"]: results[plan["id"]] for plan in record.get("use_cases", [])
+                   if cid in plan["criteria"]}
+        item["use_cases"] = related
+        item["base_computed"], item["base_effective"] = item["computed"], item["effective"]
+        if item["computed"] == "Failed":
+            continue
+        if any(cid in result["failed_criteria"] for result in related.values()):
+            item["computed"] = item["effective"] = "Failed"
+        elif item["computed"] == "NotApplicable":
+            continue
+        elif not related or any(result["status"] != "Verified" for result in related.values()):
+            if item["computed"] == "Verified":
+                item["computed"] = "Partial"
+            if item["effective"] == "Verified":
+                item["effective"] = "Partial"

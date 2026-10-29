@@ -7,6 +7,8 @@
     python3 run_capture.py OUT --level output --label head|base [--output PATH ...] -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level perf --label head|base [--repeat N] [--warmup K] \
         [--metrics PATH] -- COMMAND [ARG ...]
+    python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
+        --use-case UC-NNN --scenario-results PATH -- COMMAND [ARG ...]
 
 The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
@@ -39,6 +41,14 @@ command, and after every run, finished or timed out, its non-detached process gr
 is killed, so no background child outlives the capture. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
+
+For a planned use case, --scenario-results names the JSON written by the test.
+The command receives a fresh VERIFY_SCAN_RUN_TOKEN and VERIFY_SCAN_USE_CASE;
+the manifest must repeat both. Its video clips and raw checkpoint attachments
+must be fresh files inside --collect directories. The original manifest and a
+normalized manifest with run-owned artifact IDs are both preserved. Invalid or
+missing scenario evidence leaves the executed run recorded with a gap, never a
+fabricated pass. See reference/cross-application.md for the manifest contract.
 
 The command runs in its own process group with the caller's environment plus
 `CI=1` (so runners stay non-interactive; a repository config that reads `CI`,
@@ -73,6 +83,7 @@ record or input, 3 recorded but it cannot count (why is printed: a dirty or
 unreadable head run, a base or mutant run in which no case failed).
 """
 import argparse
+import copy
 import json
 import contextlib
 import fcntl
@@ -80,6 +91,7 @@ import math
 import os
 import platform
 import re
+import secrets
 from pathlib import Path, PurePosixPath
 import shutil
 import signal
@@ -96,6 +108,7 @@ from vrecord import (  # noqa: E402
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
+    parse_json,
 )
 from junit import parse_junit  # noqa: E402
 from git_attributes import pinned_attributes  # noqa: E402
@@ -105,6 +118,7 @@ OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js
 OVERLAY_TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
 # Seconds to wait for a test group this user may not kill (run through sudo) to end by itself.
 STOP_GRACE = 10
+SCENARIO_BYTES = 4 * 1024 * 1024
 
 
 def file_state(path):
@@ -214,7 +228,7 @@ def recorder_rss():
         return None
 
 
-def execute(command, cwd, log, timeout, lock_fd=None, usage=None):
+def execute(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
     the group's ID is kept in the capture lock while it runs. USAGE, a dict, gets the command's
     wall time, CPU time and peak memory, and the recorder's own memory as it starts the command."""
@@ -229,7 +243,7 @@ def execute(command, cwd, log, timeout, lock_fd=None, usage=None):
     try:
         # The tests themselves get the usual mask: browsers and servers are stopped with SIGTERM.
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                   env={**os.environ, "CI": "1"}, start_new_session=True,
+                                   env={**os.environ, "CI": "1", **(extra_env or {})}, start_new_session=True,
                                    preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred))
     except (OSError, subprocess.SubprocessError) as exc:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
@@ -565,12 +579,129 @@ def snapshot(source, destination):
     return destination
 
 
+def scenario_path(cwd, name, directories=None):
+    """Resolve a canonical checkout-relative path without following any symlink.
+
+    A manifest may refer only to the explicitly collected directories. This also
+    gives capture a complete pre-run snapshot, so a recent, unchanged attachment
+    cannot be borrowed from an earlier attempt.
+    """
+    if not isinstance(name, str) or not name or "\\" in name or "\x00" in name:
+        raise RecordError("scenario evidence needs a canonical relative path")
+    relative = PurePosixPath(name)
+    if relative.is_absolute() or ".." in relative.parts or relative.as_posix() != name:
+        raise RecordError(f"{name}: scenario evidence must be a canonical relative path inside the checkout")
+    path = cwd / name
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RecordError(f"{name}: cannot resolve scenario evidence without symlinks ({exc})") from exc
+    if resolved != path or path == cwd or cwd not in path.parents:
+        raise RecordError(f"{name}: scenario evidence must stay inside the checkout without symlinks")
+    if directories is not None and not any(directory in path.parents for directory in directories):
+        raise RecordError(f"{name}: scenario evidence must be inside a --collect directory")
+    return path
+
+
+def scenario_file_states(directories):
+    """All regular result files, including DB JSON that ordinary media collection skips."""
+    states = {}
+    def report_error(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+    for directory in directories:
+        for parent, children, files in os.walk(directory, followlinks=False, onerror=report_error):
+            children[:] = sorted(child for child in children if not (Path(parent) / child).is_symlink())
+            for name in sorted(files):
+                path = Path(parent) / name
+                state = file_state(path)
+                if state is not None:
+                    states[path] = state
+    return states
+
+
+def capture_scenario(path, plan, token, cwd, directories, before, wall, ended, scratch):
+    """Freeze test-written results and every referenced file before locking the record.
+
+    Keep the raw manifest even when its structure or attachments are unusable;
+    callers record the failure rather than erasing an already executed run.
+    """
+    from scenarios import validate_manifest
+    raw, manifest, attachments = None, None, []
+    try:
+        state = file_state(path)
+        if state is None or state == before.get(path) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+            raise RecordError(f"{path}: scenario results were not written by this run")
+        if state[2] > SCENARIO_BYTES:
+            raise RecordError(f"{path}: scenario results exceed {SCENARIO_BYTES} bytes")
+        raw = snapshot(path, scratch / "scenario" / "source.json")
+        manifest = parse_json(raw.read_text(encoding="utf-8"))
+        validate_manifest(manifest, plan)
+        if manifest["use_case"] != plan["id"] or manifest["run_token"] != token:
+            raise RecordError("scenario results do not identify this use case and recorder-issued run token")
+        names = set()
+        for checkpoint in manifest["checkpoints"]:
+            names.update(checkpoint.get("evidence", []))
+            if checkpoint.get("video"):
+                names.add(checkpoint["video"]["path"])
+        for index, name in enumerate(sorted(names)):
+            source = scenario_path(cwd, name, directories)
+            if source == path:
+                raise RecordError("scenario results cannot cite themselves as checkpoint evidence")
+            state = file_state(source)
+            if state is None or state == before.get(source) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                raise RecordError(f"{name}: scenario attachment was not written by this run")
+            frozen = snapshot(source, scratch / "scenario" / str(index) / source.name)
+            attachments.append((source, frozen))
+        return raw, manifest, attachments, None
+    except (RecordError, OSError, ValueError, RuntimeError) as exc:
+        return raw, None, attachments, str(exc)
+
+
+def register_scenario(out, record, run, plan, token, raw, manifest, collected, problem, scratch, origin):
+    """Only the recorder translates manifest paths into run-owned artifact IDs."""
+    from scenarios import plan_digest, validate_manifest
+    details = {"use_case": plan["id"], "run_token": token, "plan_sha256": plan_digest(plan)}
+    run["scenario"] = details
+    if raw is not None:
+        details["source_artifact"] = register_artifact(
+            out, record, raw, "other", run=run["id"], commit=run["commit"], origin=str(origin))["id"]
+    if manifest is not None and not problem:
+        try:
+            by_origin = {art.get("origin"): art for art in collected}
+            normalized = copy.deepcopy(manifest)
+            for checkpoint in normalized["checkpoints"]:
+                checkpoint["evidence"] = [by_origin[str(Path(run["cwd"]) / name)]["id"]
+                                          for name in checkpoint.get("evidence", [])]
+                if checkpoint.get("video"):
+                    clip = checkpoint["video"]
+                    art = by_origin[str(Path(run["cwd"]) / clip.pop("path"))]
+                    if art["kind"] != "video":
+                        raise RecordError(f"{checkpoint['id']}: video does not name a captured video")
+                    clip["artifact"] = art["id"]
+            validate_manifest(normalized, plan, normalized=True)
+            kept = scratch / "scenario" / "manifest.json"
+            kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            artifact = register_artifact(out, record, kept, "other", run=run["id"],
+                                         commit=run["commit"], origin="scenario-manifest.json")
+            details.update(manifest=normalized, manifest_artifact=artifact["id"])
+        except (RecordError, KeyError, OSError, ValueError) as exc:
+            problem = f"cannot bind scenario evidence to this run: {exc}"
+    if problem:
+        run["scenario_problem"] = problem
+    return problem
+
+
 def capture(args):
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= threading.TIMEOUT_MAX:
         raise RecordError(f"--timeout must be a number greater than zero and at most {threading.TIMEOUT_MAX:g} seconds")
     if not args.command:
         raise RecordError("no command given; put it after `--`")
+    if bool(args.use_case) != bool(args.scenario_results):
+        raise RecordError("--use-case and --scenario-results must be supplied together")
+    if args.use_case and args.level != "e2e":
+        raise RecordError("--use-case and --scenario-results belong to an e2e run")
     probe = args.level in PROBE_LEVELS
     if not args.junit and not probe:
         raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
@@ -588,8 +719,19 @@ def capture(args):
         if args.repeat < 1 or args.warmup < 0:
             raise RecordError("--repeat must be at least 1 and --warmup at least 0")
     out = Path(args.out)
-    meta = load(out)["meta"]
+    initial = load(out)
+    meta = initial["meta"]
+    if meta.get("require_use_cases") and args.level == "e2e" and not args.use_case:
+        raise RecordError("this record requires --use-case and --scenario-results for every e2e run")
+    args.scenario_plan = None
+    if args.use_case:
+        args.scenario_plan = next((plan for plan in initial.get("use_cases", [])
+                                   if plan["id"] == args.use_case), None)
+        if args.scenario_plan is None:
+            raise RecordError(f"{args.use_case}: merge its use-case plan before running it")
     cwd = Path(args.cwd or meta["repo"]).resolve()
+    if args.scenario_results:
+        scenario_path(cwd, args.scenario_results)
     # The command's results are lost if they cannot be written, so find that out before running it.
     with locked(out):
         try:
@@ -685,6 +827,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if directory not in directories:
             directories.append(directory)
     before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
+    scenario_directories = [directory.resolve() for directory in directories]
+    scenario_source = scenario_path(cwd, args.scenario_results) if args.scenario_plan else None
+    before_scenario = scenario_file_states(scenario_directories) if scenario_source else {}
+    if scenario_source:
+        before_scenario[scenario_source] = file_state(scenario_source)
+    scenario_token = secrets.token_hex(24) if scenario_source else None
     outputs = list(dict.fromkeys(cwd / name for name in args.output))
     before_outputs = {path: file_state(path) for path in outputs}
     metrics = (cwd / args.metrics) if args.metrics else None
@@ -701,6 +849,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         with log_path.open("wb") as log:
             if args.level == PERF_LEVEL:
                 exit_code, timed_out = timed_repetitions(args, cwd, log, lock_fd, metrics, samples, capture_problems)
+            elif scenario_source:
+                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
+                                               extra_env={"VERIFY_SCAN_RUN_TOKEN": scenario_token,
+                                                          "VERIFY_SCAN_USE_CASE": args.use_case})
             else:
                 exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
         ended = time.time()
@@ -777,6 +929,19 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
             except (RecordError, OSError) as exc:
                 # Collection failure must not erase a command that has already run.
                 capture_problems.append(str(exc))
+        scenario_raw, scenario_manifest, scenario_problem = None, None, None
+        scenario_kinds = {}
+        if scenario_source:
+            scenario_raw, scenario_manifest, attachments, scenario_problem = capture_scenario(
+                scenario_source, args.scenario_plan, scenario_token, cwd, scenario_directories,
+                before_scenario, wall, ended, scratch)
+            for source, frozen in attachments:
+                scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
+                # The manifest and its attachments use the same frozen collection.
+                media = [(path, kept) for path, kept in media if Path(os.path.abspath(path)) != source]
+                media.append((source, frozen))
+            if scenario_problem:
+                capture_problems.append(scenario_problem)
         with locked(out):
             record = load(out)
             with registering(out, record):
@@ -819,13 +984,20 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                                                                 origin="perf-samples.json")["id"]
                 collected = []
                 for path, frozen in media:
-                    kind = "output" if path in before_outputs else MEDIA_SUFFIXES[path.suffix.lower()]
+                    kind = ("output" if path in before_outputs else scenario_kinds[path]
+                            if path in scenario_kinds else MEDIA_SUFFIXES[path.suffix.lower()])
                     try:
                         collected.append(register_artifact(out, record, frozen, kind,
                                                            run=run_id, commit=commit, origin=str(path)))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
                         capture_problems.append(str(exc))
+                if scenario_source:
+                    scenario_problem = register_scenario(
+                        out, record, run, args.scenario_plan, scenario_token, scenario_raw,
+                        scenario_manifest, collected, scenario_problem, scratch, scenario_source)
+                    if scenario_problem and scenario_problem not in capture_problems:
+                        capture_problems.append(scenario_problem)
                 if capture_problems:
                     run["capture_problems"] = capture_problems
                 run["artifacts"] = [entry["id"] for entry in collected]
@@ -849,6 +1021,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"))
     for problem in run.get("capture_problems", []):
         print(f"  problem: {one_line(problem)}")
+    if run.get("scenario_problem"):
+        print(f"UNUSABLE scenario ({one_line(run['scenario_problem'])}): this use-case attempt is incomplete")
+        return 3
     if unusable and args.level == "output":
         # An output level has no checks: only an observation citing this run's files is weak.
         print(f"UNUSABLE ({one_line(unusable)}): this output run cannot be cited; fix the cause and capture it again")
@@ -901,6 +1076,8 @@ def main(argv=None):
     parser.add_argument("--repeat", type=int)
     parser.add_argument("--warmup", type=int)
     parser.add_argument("--metrics")
+    parser.add_argument("--use-case", help="planned UC-NNN recorded by this e2e invocation")
+    parser.add_argument("--scenario-results", help="fresh JSON results written by the use-case test")
     args = parser.parse_args(options)
     args.command = command
     # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's

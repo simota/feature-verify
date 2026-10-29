@@ -36,6 +36,64 @@ wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
 Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 `artifacts` from the capture scripts; everything else from fragments.
 
+## Use-case plans and captured scenarios
+
+Schema version 1 also accepts `use_cases`, an array of immutable plans
+(`reference/cross-application.md` has a full example). Each plan has an
+`id` (`UC-001`), `title`, `criteria`, `systems` and ordered `checkpoints`.
+Each system declares `id`, `name`, `kind` and `revisions.before`/`after`;
+each checkpoint declares `id` (`CP-001`), `system`, `criterion`, `description`,
+a qualified JUnit `test`, and JSON `expected.before`/`after` values.
+
+`record.py init --require-use-cases` pins `meta.require_use_cases`; fragments
+cannot disable it. The skill uses this mode so every in-scope criterion has
+use-case coverage. Old records without the option or plans retain their
+existing behavior. Plans are merged before scenario execution and cannot be
+edited, dropped or added retrospectively to fit the results.
+
+An e2e capture with `--use-case UC-001 --scenario-results <path>` owns the
+scenario's result, raw videos and output attachments. The raw result contains
+`use_case`, the recorder-issued `run_token`, one `correlation_id`, observed
+system revisions and ordered checkpoint `actual` values. Paths are normalized
+to same-run artifact IDs during capture; original and normalized JSON are
+retained as hashed artifacts. The `run.scenario` binding carries `use_case`,
+`run_token`, `plan_sha256`, `source_artifact`, `manifest_artifact` and the
+normalized `manifest`. No fragment can manufacture or replace this binding.
+
+The evaluator compares actual and expected JSON, checks each planned JUnit
+case, correlation identity, revisions, attachment ownership and contents,
+and raw-video ranges. UI/admin checkpoints need a recorded video segment;
+DB/API/worker checkpoints need a captured output attachment. A DB attachment
+must contain the same `correlation_id` and `actual` as its checkpoint. A
+self-declared pass or another attempt's result cannot satisfy a checkpoint.
+
+Every head use case requires at least two complete passing attempts; a
+known failure is retained and a missing checkpoint cannot be supplied from
+a different attempt. Each use case also needs a meaningful base attempt and
+current review videos for both head and base. Base can stop at the missing
+feature: its movie shows unreached checkpoints and preserves the before
+result without converting an expected base failure into a head failure.
+Missing or inconsistent use-case evidence limits the affected AC verdicts;
+the gate and dashboard expose the same gaps.
+
+The after review video's owner must be a complete passing head attempt.
+Every UI/admin checkpoint in that selected attempt needs a valid `video`
+observation in its associated AC, citing an intact keyframe of that
+checkpoint's raw recording with a measured `at_s` inside its interval and
+`matches: true`. Estimated times and another attempt's frames do not count.
+The selected base movie requires such a review for every reached UI/admin
+checkpoint with `state: "before"`; matching and mismatching observations
+both establish that it was reviewed. Unreached base checkpoints are displayed
+as gaps and require no frame. The other head repetition does not need a
+duplicate manual review of every checkpoint.
+
+`use_case_video.py` writes a `review_video` artifact with its use case, run,
+commit, source IDs, ordered chapters and an input digest. Changes to its
+source evidence or evaluated judgments make that movie stale. A generated
+movie is a presentation of recorded evidence and is never an artifact that
+can satisfy an ordinary `video` observation. Raw recordings and keyframes
+remain necessary under the existing rules.
+
 ## Level status
 
 | Status | Meaning |
@@ -248,5 +306,8 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | requires no automated level | Merging `unit` or `e2e` into its `levels` (levels may grow), with a check for it |
 | unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
+| required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
+| scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
+| missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
 
 Never edit `verification.json` by hand to make the gate pass.

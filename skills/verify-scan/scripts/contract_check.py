@@ -72,11 +72,36 @@ def violations_locked(out, allow, render):
             yield "dashboard.html was not rendered from the current verification.json; re-run render.py"
 
 
-def record_violations(record, evaluation, broken):
+def record_violations(record, evaluation, broken, use_case_evaluation=None):
     """The violations the record itself carries, apart from the output set and the dashboard stamp;
     render.py shows them on the page it draws."""
     for problem in broken.values():
         yield problem
+
+    if record.get("use_cases") or record["meta"].get("require_use_cases"):
+        plans = record.get("use_cases", [])
+        if not plans:
+            yield "no use-case plans recorded; plan the complete scenarios before capture"
+        covered = {cid for plan in plans for cid in plan["criteria"]}
+        for criterion in record["criteria"]:
+            if evaluation[criterion["id"]]["computed"] != "NotApplicable" and criterion["id"] not in covered:
+                yield f"{criterion['id']} is not covered by a planned use case"
+        known = {plan["id"] for plan in plans}
+        for run in record["runs"]:
+            uid = run.get("scenario", {}).get("use_case")
+            if uid and uid not in known:
+                yield f"{run['id']} names unknown use case {uid}"
+        cases = use_case_evaluation if use_case_evaluation is not None else {}
+        if use_case_evaluation is None:
+            for item in evaluation.values():
+                cases.update(item.get("use_cases", {}))
+        for plan in plans:
+            uid = plan["id"]
+            if uid not in cases:
+                yield f"{uid} has no evaluated use-case evidence"
+                continue
+            for problem in cases[uid]["problems"]:
+                yield f"{uid}: {problem}"
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
