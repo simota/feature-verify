@@ -60,8 +60,14 @@ cites a reviewed observation of each; without the before one it is `weak`
   onto white before fading it, so hidden colours do not become visible there.
   PNG decompression is bounded by the scanline size its dimensions require,
   and truncated or overfull image data is reported as unsupported before any
-  full-width rows are allocated. This does not impose a new pixel-count limit
-  on valid captures
+  full-width rows are allocated. Truncated chunks, checksum mismatches, a missing
+  end chunk, invalid image headers, or unknown critical chunks are also reported
+  as unsupported for comparison, never as identical pixels. This does not impose
+  a new pixel-count limit on valid captures. Known corruption, including invalid
+  dimensions, bit-depth/colour combinations or encoding methods, makes the PNG
+  broken evidence, so failure to compare it cannot strengthen a verdict. Valid
+  16-bit, Adam7 or low-bit-depth PNGs outside the pixel decoder's support keep
+  their existing visual-review path
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears

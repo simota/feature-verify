@@ -45,6 +45,21 @@ system and editor files (`.DS_Store`, `.idea/`) are the only exception. The
 Playwright template ignores `/test-results/` and `/playwright-report/`, so the
 commands below write there.
 
+Keep every `--collect` directory inside the checkout, with no symlink in the
+directory or any of its parents. The recorder checks the path before execution
+and again when collecting results: replacing a parent with a symlink cannot
+borrow recent files from another location as this run's evidence. An invalid
+collection path is not traversed; the recorder keeps the executed run's log and
+JUnit and records the collection problem.
+
+For an explicitly named JUnit, output or metrics file, keep its resolved parent
+location stable during execution (during each repetition for metrics). A stable
+parent symlink is allowed for these file options, but retargeting it cannot turn
+an older file into fresh evidence. The source file itself must be regular, never
+a symlink. Dot segments such as a new directory followed by `..` do not hide an
+existing result from the pre-run snapshot. Scenario manifests keep their stricter
+canonical path requirement, checked again after execution.
+
 ## Capture settings
 
 Make the test runner produce the evidence, so each picture belongs to a test

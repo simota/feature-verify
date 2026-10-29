@@ -139,9 +139,16 @@ unchanged base/head screenshots still have the existing visual-evidence limit.
 ```sh
 make link                 # symlink into every installed host's skills dir
 make link AGENT=claude    # one host only
+make link PROJECT="/path/to/project"  # this project's .claude/skills
+make link SKILLS_DIR="/path/to/skills" # one literal skills directory
 make status
 make unlink
 ```
+
+`PROJECT` and `SKILLS_DIR` accept paths with spaces and quotes. `SKILLS_DIR`
+takes precedence over `PROJECT`; both overrides ignore `AGENT`. Use the same
+override with `status` or `unlink`. Existing directories and links to another
+checkout are preserved.
 
 Then invoke `verify-scan` (or `/verify-scan`).
 

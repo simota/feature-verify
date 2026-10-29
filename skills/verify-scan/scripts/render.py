@@ -223,6 +223,7 @@ TEXT["ja"].update({
     "uc_scope": "宣言した確認項目の範囲を示します。派生動画は元の証拠の代わりにはなりません。",
     "uc_no_runs": "このユースケースはまだ実行されていません。", "uc_sources": "元の証拠",
     "uc_jump": "動画の該当箇所", "uc_before_gap": "変更前の未到達・不足項目",
+    "uc_mutant": "変異版（反証）",
 })
 TEXT["en"].update({
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
@@ -232,6 +233,7 @@ TEXT["en"].update({
     "uc_scope": "This covers the declared checkpoints. The derived movie does not replace source evidence.",
     "uc_no_runs": "This use case has not been run yet.", "uc_sources": "Source evidence",
     "uc_jump": "Jump to this checkpoint", "uc_before_gap": "Before: unreached or missing checkpoints",
+    "uc_mutant": "Mutant (counterexample)",
 })
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -604,12 +606,20 @@ def human_bytes(count):
     return f"{count / 1024:.1f} KB" if count < 1024 * 1024 else f"{count / 1024 / 1024:.1f} MB"
 
 
+def media_time(seconds):
+    """Round-trip decimal seconds: media fragments accept neither exponents nor rounded times."""
+    value = format(Decimal(str(seconds)), "f")
+    if "." in value:
+        value = value.rstrip("0").rstrip(".")
+    return "0" if value == "-0" else value
+
+
 def when(art, t):
     if art.get("sheet"):
         return t["sheet"]
     if "at_s" not in art:
         return ""
-    return f't={art["at_s"]:g}s' + (f' ({t["estimated"]})' if art.get("at_s_estimated") else "")
+    return f't={media_time(art["at_s"])}s' + (f' ({t["estimated"]})' if art.get("at_s_estimated") else "")
 
 
 def media(art, t=None, video=None, compact=False):
@@ -625,7 +635,7 @@ def media(art, t=None, video=None, compact=False):
         caption += f'<br><span title="{esc(art["origin"])}">{esc("/".join(Path(art["origin"]).parts[-2:]))}</span>'
     moment = when(art, t)
     if moment and video and "at_s" in art:
-        caption += f'<br><a href="{href(video)}#t={art["at_s"]:g}">▶ {esc(moment)}</a>'
+        caption += f'<br><a href="{href(video)}#t={media_time(art["at_s"])}">▶ {esc(moment)}</a>'
     elif moment:
         caption += f"<br>{esc(moment)}"
     if art["kind"] == "video":
@@ -1222,6 +1232,7 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             run = attempt["run"]
             manifest = attempt.get("manifest") or {}
             state = "before" if run["label"] == "base" else "after"
+            attempt_label = t["uc_mutant"] if run["label"] == "mutant" else t[state]
             correlation = manifest.get("correlation_id", t["uc_missing"])
             digest = scenarios.use_case_input_digest(out, record, plan, run, evaluation, broken)
             movies = [artifact for artifact in record["artifacts"] if artifact["kind"] == "review_video"
@@ -1232,14 +1243,14 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             current = bool(movie and movie in fresh)
             player_id = f'review-{plan["id"]}-{run["id"]}-{movie["id"]}' if movie else None
             parts.append(f'<details class="uc-attempt" open><summary><a href="#{esc(run["id"])}">{esc(run["id"])}</a>'
-                         f' · {esc(t[state])} · {chip(attempt["status"])} · {esc(correlation)}</summary>'
+                         f' · {esc(attempt_label)} · {chip(attempt["status"])} · {esc(correlation)}</summary>'
                          f'<p class="note">{esc(t["uc_correlation"])}: {esc(correlation)} · '
                          f'{esc(t["commit"])}: {esc(run.get("commit", t["uc_missing"]))}</p>')
             if movie and movie["id"] not in broken:
                 parts.append(f'<div class="uc-movie"><h4>{esc(t["uc_movie"])}</h4>'
                              + ('' if current else f'<p class="note weak">{esc(t["uc_stale"])}</p>')
                              + f'<video id="{esc(player_id)}" controls preload="metadata" tabindex="0" '
-                             f'aria-label="{esc(t["uc_movie"])} · {esc(plan["id"])} · {esc(t[state])} · {esc(run["id"])}" '
+                             f'aria-label="{esc(t["uc_movie"])} · {esc(plan["id"])} · {esc(attempt_label)} · {esc(run["id"])}" '
                              f'src="{href(movie)}"></video>'
                              f'<p class="note">{link(movie, movie["id"])} · sha256:{esc(movie["sha256"][:12])}</p></div>')
             else:
@@ -1271,16 +1282,17 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
                              f'<div><b>{esc(t["uc_actual"])}</b><pre>{esc(observed)}</pre></div></div>')
                 links = []
                 if cid in chapters:
-                    start = str(chapters[cid]["start_s"])
+                    start = media_time(chapters[cid]["start_s"])
                     links.append(f'<a href="{href(movie)}#t={start}" data-review-player="{esc(player_id)}" '
                                  f'data-review-start="{start}" aria-controls="{esc(player_id)}" '
-                                 f'aria-label="{esc(t["uc_jump"])}: {esc(cid)} · {esc(t[state])} · {esc(run["id"])}">'
+                                 f'aria-label="{esc(t["uc_jump"])}: {esc(cid)} · {esc(attempt_label)} · {esc(run["id"])}">'
                                  f'{esc(t["uc_jump"])}</a>')
                 video = actual.get("video", {})
                 if video.get("artifact") in arts and video["artifact"] not in broken:
                     source = arts[video["artifact"]]
-                    links.append(f'<a href="{href(source)}#t={video["start_s"]:g},{video["end_s"]:g}">{esc(t["uc_raw"])} '
-                                 f'{esc(source["id"])} · {video["start_s"]:g}–{video["end_s"]:g}s</a>')
+                    start, end = media_time(video["start_s"]), media_time(video["end_s"])
+                    links.append(f'<a href="{href(source)}#t={start},{end}">{esc(t["uc_raw"])} '
+                                 f'{esc(source["id"])} · {start}–{end}s</a>')
                 links.extend(link(arts[aid], aid) for aid in actual.get("evidence", []) if aid in arts and aid not in broken)
                 if links:
                     parts.append(f'<p class="note">{esc(t["uc_sources"])}: ' + ' · '.join(links) + '</p>')

@@ -18,6 +18,7 @@ from pathlib import Path
 
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
 CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+BIT_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
 # Colour of a changed pixel and of the box around the change; unchanged pixels fade towards white.
 MARK = (230, 0, 126)
 FADE = bytes(255 - (255 - v) * 2 // 5 for v in range(256))
@@ -41,14 +42,45 @@ class Unsupported(Exception):
     pass
 
 
+class Corrupt(Unsupported):
+    """A recognized PNG violates its format, rather than using a valid unsupported encoding."""
+
+
 def _chunks(data):
     if not data.startswith(SIGNATURE):
         raise Unsupported("not a PNG")
     pos = len(SIGNATURE)
-    while pos + 8 <= len(data):
+    while pos < len(data):
+        if pos + 12 > len(data):
+            raise Corrupt("truncated PNG chunk")
         length, kind = struct.unpack(">I4s", data[pos:pos + 8])
-        yield kind, data[pos + 8:pos + 8 + length]
-        pos += 12 + length
+        end = pos + 12 + length
+        if end > len(data):
+            raise Corrupt("truncated PNG chunk")
+        body = data[pos + 8:end - 4]
+        checksum, = struct.unpack(">I", data[end - 4:end])
+        if checksum != zlib.crc32(kind + body):
+            raise Corrupt("PNG chunk checksum mismatch")
+        yield kind, body
+        pos = end
+
+
+def _header(body):
+    if len(body) != 13:
+        raise Corrupt("invalid PNG header")
+    header = struct.unpack(">IIBBBBB", body)
+    width, height, depth, color, compression, filtering, interlace = header
+    # PNG 3e, 11.2.1: invalid headers must not take the valid-but-unsupported
+    # route, which still allows a human to review a 16-bit or Adam7 capture.
+    if not 0 < width < 2 ** 31 or not 0 < height < 2 ** 31:
+        raise Corrupt("invalid PNG dimensions")
+    if depth not in BIT_DEPTHS.get(color, ()):
+        raise Corrupt(f"invalid PNG bit depth {depth} for colour type {color}")
+    if compression != 0 or filtering != 0:
+        raise Corrupt(f"invalid PNG compression method {compression} or filter method {filtering}")
+    if interlace not in (0, 1):
+        raise Corrupt(f"invalid PNG interlace method {interlace}")
+    return header
 
 
 def _unfilter(raw, width, height, bpp):
@@ -58,7 +90,7 @@ def _unfilter(raw, width, height, bpp):
         kind, line = raw[pos], bytearray(raw[pos + 1:pos + 1 + stride])
         pos += 1 + stride
         if len(line) != stride:
-            raise Unsupported("truncated image data")
+            raise Corrupt("truncated image data")
         if kind == 1:
             for i in range(bpp, stride):
                 line[i] = (line[i] + line[i - bpp]) & 255
@@ -77,7 +109,7 @@ def _unfilter(raw, width, height, bpp):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
         elif kind != 0:
-            raise Unsupported(f"unknown PNG filter {kind}")
+            raise Corrupt(f"unknown PNG filter {kind}")
         rows.append(line)
         prev = line
     return rows
@@ -88,7 +120,7 @@ def _to_rgba(rows, color, palette, alphas):
     transparent = None
     if alphas and color in (0, 2):
         if len(alphas) != CHANNELS[color] * 2:
-            raise Unsupported("invalid PNG transparency key length")
+            raise Corrupt("invalid PNG transparency key length")
         # tRNS stores two bytes per sample even at depth 8. PNG requires unused high bits to be
         # masked, so the low bytes name the one grey value or RGB triple whose alpha is zero.
         transparent = alphas[1::2]
@@ -110,7 +142,7 @@ def _to_rgba(rows, color, palette, alphas):
         else:
             for i, index in enumerate(line):
                 if index * 3 + 3 > len(palette):
-                    raise Unsupported("palette index out of range")
+                    raise Corrupt("palette index out of range")
                 rgba[i * 4:i * 4 + 3] = palette[index * 3:index * 3 + 3]
                 rgba[i * 4 + 3] = alphas[index] if index < len(alphas) else 255
         if transparent is not None:
@@ -129,10 +161,14 @@ def decode(path):
     key = (str(path), stat.st_size, stat.st_mtime_ns)
     if key not in _cache:
         data = path.read_bytes()
-        header, idat, palette, alphas = None, [], b"", b""
+        header, idat, palette, alphas, ended = None, [], b"", b"", False
         for kind, body in _chunks(data):
             if kind == b"IHDR":
-                header = struct.unpack(">IIBBBBB", body[:13])
+                if header is not None:
+                    raise Corrupt("invalid PNG header")
+                header = _header(body)
+            elif header is None:
+                raise Corrupt("PNG header must be the first chunk")
             elif kind == b"PLTE":
                 palette = body
             elif kind == b"tRNS":
@@ -140,14 +176,19 @@ def decode(path):
             elif kind == b"IDAT":
                 idat.append(body)
             elif kind == b"IEND":
+                if body:
+                    raise Corrupt("invalid PNG end chunk")
+                ended = True
                 break
+            elif not kind[0] & 0x20:
+                raise Unsupported("unknown critical PNG chunk")
         if not header:
-            raise Unsupported("no PNG header")
+            raise Corrupt("no PNG header")
+        if not ended:
+            raise Corrupt("missing PNG end chunk")
         width, height, depth, color, _, _, interlace = header
-        if depth != 8 or color not in CHANNELS or interlace:
+        if depth != 8 or interlace:
             raise Unsupported(f"PNG with bit depth {depth}, colour type {color}, interlace {interlace}")
-        if not width or not height:
-            raise Unsupported("empty PNG dimensions")
         expected = height * (1 + width * CHANNELS[color])
         try:
             inflater = zlib.decompressobj()
@@ -155,9 +196,9 @@ def decode(path):
             # large dimensions need no allocation unless the stream really contains that much data.
             raw = inflater.decompress(b"".join(idat), min(expected + 1, sys.maxsize))
         except zlib.error as exc:
-            raise Unsupported(f"corrupt image data: {exc}") from None
+            raise Corrupt(f"corrupt image data: {exc}") from None
         if len(raw) != expected or not inflater.eof or inflater.unconsumed_tail:
-            raise Unsupported("PNG image data does not match its dimensions or is truncated")
+            raise Corrupt("PNG image data does not match its dimensions or is truncated")
         # PNG permits unused bytes after the final zlib stream; they are not pixel data.
         # Check the entire raw size before _unfilter allocates even its first full-width row.
         rows = _unfilter(raw, width, height, CHANNELS[color])
@@ -185,16 +226,19 @@ def compare(before, after):
       lists the separate places they differ as (x, y, width, height, changed pixels), top to bottom and
       left to right, and `unmarked` counts the regions too small or too many to list
     - resized: the sizes differ (`before_size`, `after_size`), so pixels are not compared
-    - unsupported: either file is not a PNG this module reads (`reason`)
+    - unsupported: either file is not a PNG this module reads (`reason`); `invalid`
+      is true only for known corruption, never for a valid unsupported encoding
     """
     try:
         bw, bh, brows = decode(before)
         aw, ah, arows = decode(after)
+    except Corrupt as exc:
+        return {"status": "unsupported", "reason": str(exc), "invalid": True}
     except (OSError, Unsupported) as exc:
         return {"status": "unsupported", "reason": str(exc)}
     except (struct.error, IndexError):
         # A file cut short inside a chunk header or the image data.
-        return {"status": "unsupported", "reason": "truncated PNG"}
+        return {"status": "unsupported", "reason": "truncated PNG", "invalid": True}
     if (bw, bh) != (aw, ah):
         return {"status": "resized", "before_size": (bw, bh), "after_size": (aw, ah)}
     changed, left, top, right, bottom = 0, aw, ah, -1, -1
