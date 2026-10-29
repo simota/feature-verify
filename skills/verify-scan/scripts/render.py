@@ -806,7 +806,8 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
         if check["level"] != PERF_LEVEL:
             continue
         parts.append(f'<h4>{esc(t["perf"])} · {run_link(check["run"], run_ids)} {chip(status)}</h4>')
-        runs = (details[0]["base_runs"], details[0]["head_runs"]) if details else ((), ())
+        # A metric whose regression one machine's runs prove compares only those; its note names them.
+        runs = [list(dict.fromkeys(r for d in details for r in d[key])) for key in ("base_runs", "head_runs")]
         if details:
             parts.append(f'<p class="note">{esc(t["before_result"])}: '
                          + " ".join(run_link(r, run_ids) for r in runs[0]) + f' · {esc(t["after_result"])}: '

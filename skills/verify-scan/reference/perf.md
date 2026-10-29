@@ -67,9 +67,14 @@ python3 <skill>/scripts/run_capture.py <out> --level perf --label head --repeat 
 
 Per timed repetition the recorder measures `wall_s`, `cpu_s` (user + system
 of the command and every descendant it waited for) and `peak_rss_bytes` (the
-largest single process's peak, not a sum over parallel workers). With
-`--metrics PATH`, the JSON object of numbers the command wrote there that
-repetition is kept too (`{"rows": 100000}`). Any failing repetition makes the
+largest single process's peak, not a sum over parallel workers). On Linux a
+forked command starts with the recorder's own pages, so its peak is never
+below the recorder's resident memory as it started the command; each sample
+keeps that as `recorder_rss_bytes`, and a `peak_rss_bytes` no larger than it
+measured the recorder, not the command, so it has no value. Budget the memory
+of a probe that needs more than the recorder (about 15 MB, more as the
+record grows). With `--metrics PATH`, the JSON object of numbers the command
+wrote there that repetition is kept too (`{"rows": 100000}`). Any failing repetition makes the
 run unusable (exit 3). The samples and the machine are hashed as an artifact.
 
 An unreadable metrics path is reported in `capture_problems`; the completed
@@ -106,7 +111,7 @@ Cite a head run: `{"run": "RUN-007", "level": "perf"}` (no `test`, no `proof`).
 | Result | When |
 |---|---|
 | `missing` | No budget, or no usable base run of the same argv from the same place in the repository |
-| `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric (or a derived one that does not divide to a finite number); an unusable head run of that probe; a base median of zero or less, which no relative change can be measured against; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
+| `weak` | Fewer than 5 samples on either side; head and base timed on different machines; a sample without the metric (or a derived one that does not divide to a finite number, or a `peak_rss_bytes` no larger than `recorder_rss_bytes`); an unusable head run of that probe; a base median of zero or less, which no relative change can be measured against; or the base spread (IQR / median) larger than `max_regression`, which the budget cannot tell apart from noise |
 | `failed` | A known head sample is past `limit`, whatever the base measured and even if another sample has no metric; or the head median is worse than the base median by more than `max_regression` (by more than `max_regression` plus the base spread, when the base is that noisy) |
 | `ok` | Otherwise; the note reads `wall_s 1.20 → 1.25 (+4.2%, budget +10%)` |
 
@@ -118,6 +123,16 @@ even if the usable samples are within budget. The same holds for a check
 citing a run that cannot count (a dirty head run, a base run): the clean head
 runs of that probe are still compared, so their failure stays `failed`, and
 otherwise the citation keeps the check `weak`.
+
+Usable runs that cannot be compared with the rest keep their samples in the
+pool, so the pooled comparison is `weak`: a head or base run of the probe
+without the metric (a run without `--metrics`, say), or a run timed on another
+machine. They still cannot erase a relative regression that the head and base
+runs of one machine already prove, with at least 5 samples on each side: that
+metric stays `failed`, its note names those runs, and its cited check cannot be
+removed. Only a run with no value of the metric at all is left out of that
+comparison; a machine where a run misses it in some samples proves nothing,
+since its other samples may contradict the regression.
 
 An absolute limit failure needs no base comparison: one usable head sample
 past the limit fails even if base is missing, either side has fewer than five

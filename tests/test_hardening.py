@@ -626,12 +626,22 @@ class EvidenceGate(unittest.TestCase):
                       "- AC-001 (Partial): not reviewed", "`AC-001` partial", "**AC-001**: partial",
                       "[AC-001] partial", "AC-002・AC-001: 未確認", "AC-001〜AC-003: 未確認",
                       "1. AC-001 (Partial): not reviewed", "2) AC-001: partial", "+ AC-001: partial",
-                      "・AC-001: 未確認"):
+                      "・AC-001: 未確認", "AC-002 (AC-001): partial", "**AC-002, AC-001 (Partial)**: partial",
+                      "- **`AC-002`**, **`AC-001`**: partial", "**[AC-002]**, **[AC-001]**: partial",
+                      "[`AC-002`], [`AC-001`]: partial", "***AC-002***, ***AC-001***: partial"):
             with self.subTest(entry=entry):
                 self.data["decisions"] = [entry]
                 vrecord.save(self.out, self.data)
                 code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
                 self.assertNotIn("AC-001 is Partial; name it", text)
+        # An ID inside a parenthesis that the leading ID opens is quoted text, not a second name.
+        for entry in ("AC-002 (AC-001 in the issue text is another ticket): done",
+                      "AC-002 [AC-001 is mentioned in the spec]: done"):
+            with self.subTest(entry=entry):
+                self.data["decisions"] = [entry]
+                vrecord.save(self.out, self.data)
+                code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+                self.assertIn("AC-001 is Partial; name it", text)
 
     def test_summary_lines_cannot_be_forged_by_record_text(self):
         run = self.add_run()

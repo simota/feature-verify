@@ -194,6 +194,8 @@ def validate_samples(run):
         require(type(sample.get("exit_code")) is int, f"{where}: invalid exit_code")
         for key in PERF_METRICS:
             number(sample.get(key), f"{where}.{key}", 0)
+        if "recorder_rss_bytes" in sample:
+            number(sample["recorder_rss_bytes"], f"{where}.recorder_rss_bytes", 0)
         object_value(sample.get("metrics", {}), f"{where}.metrics")
         for name, value in sample.get("metrics", {}).items():
             require(METRIC_NAME.fullmatch(name) is not None, f"{where}.metrics: invalid name {name!r}")
