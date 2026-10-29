@@ -43,10 +43,11 @@ VERDICTS = ("Verified", "Partial", "Unverified", "Failed", "NotApplicable")
 RANK = {"Unverified": 0, "Partial": 1, "Verified": 2}
 CRITERION_ID = re.compile(r"AC-[0-9]{3}")
 RUN_LABELS = ("head", "base", "mutant")
+COMPARISON_LABELS = ("head", "base")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 # A narration is a copy of a video with spoken captions (narrate.py): shown, never cited as evidence.
-ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "log", "junit", "output", "other")
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "review_video", "log", "junit", "output", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
 TEXT_KINDS = ("log", "junit", "output", "other")
 # Measured by run_capture.py itself for every timed repetition; lower is better for each.
@@ -1611,7 +1612,7 @@ def evaluate(out, record):
     return evaluate_all(out, record)[:2]
 
 
-def evaluate_all(out, record, junit_path_problems=None):
+def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True):
     """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
     parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
@@ -1672,4 +1673,8 @@ def evaluate_all(out, record, junit_path_problems=None):
                            "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
                            "before": [info.get("before", []) for info in shown], "perf": perf,
                            "observations": observations}
+    if include_use_cases and (record.get("use_cases") or record["meta"].get("require_use_cases")):
+        from scenarios import apply_use_case_ceilings, evaluate_use_cases
+        use_cases = evaluate_use_cases(out, record, result, broken, invalid)
+        apply_use_case_ceilings(record, result, use_cases)
     return result, broken, invalid

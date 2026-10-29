@@ -214,6 +214,25 @@ TEXT = {
                             "that anyone actually looked at a picture."},
 }
 
+TEXT["ja"].update({
+    "use_cases": "ユースケースごとの検証", "uc_attempts": "すべての実行", "uc_checkpoints": "確認項目",
+    "uc_correlation": "対象データ・照合ID", "uc_system": "アプリケーション・システム", "uc_actual": "実測値",
+    "uc_missing": "未収集", "uc_movie": "確認用の動画", "uc_raw": "元の録画", "uc_no_movie": "確認用の動画が未生成です",
+    "uc_stale": "この動画は現在の証拠・判定と一致しません。生成し直してください。",
+    "uc_scope": "宣言した確認項目の範囲を示します。派生動画は元の証拠の代わりにはなりません。",
+    "uc_no_runs": "このユースケースはまだ実行されていません。", "uc_sources": "元の証拠",
+    "uc_jump": "動画の該当箇所", "uc_before_gap": "変更前の未到達・不足項目",
+})
+TEXT["en"].update({
+    "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
+    "uc_correlation": "Entity / correlation", "uc_system": "Application / system", "uc_actual": "Actual",
+    "uc_missing": "Not captured", "uc_movie": "Review movie", "uc_raw": "Original recording", "uc_no_movie": "Review movie has not been generated",
+    "uc_stale": "This movie no longer matches the evidence or verdicts. Generate it again.",
+    "uc_scope": "This covers the declared checkpoints. The derived movie does not replace source evidence.",
+    "uc_no_runs": "This use case has not been run yet.", "uc_sources": "Source evidence",
+    "uc_jump": "Jump to this checkpoint", "uc_before_gap": "Before: unreached or missing checkpoints",
+})
+
 # Most urgent first: the order of the matrix when sorted by verdict.
 SEVERITY = {"Failed": 0, "Unverified": 1, "Partial": 2, "Verified": 3, "NotApplicable": 4}
 ICON = {"good": "✓", "warn": "!", "bad": "✕"}
@@ -433,6 +452,11 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .strip .cited img{outline:3px solid var(--cite);outline-offset:-3px}.tag{font-size:.72rem;font-weight:600;color:var(--cite)}
 .thumb{width:104px;border-radius:4px;border:1px solid var(--line)}
 .players{display:flex;flex-wrap:wrap;gap:16px}.player{flex:1 1 320px;max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
+.use-case{padding:20px;margin:16px 0}.use-case h3{font:650 1rem var(--sans)}
+.uc-attempt{margin-top:12px}.uc-movie{max-width:960px}.uc-movie video{width:100%;background:#000;border-radius:6px}
+.uc-checkpoints{display:grid;gap:12px;padding:0;list-style:none}.uc-checkpoint{border:1px solid var(--line);border-radius:6px;padding:14px}
+.uc-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.uc-values pre{font:.8rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;padding:10px;background:var(--surface-2)}
 td:first-child a,.chip,code,.nw{white-space:nowrap}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:0;border-bottom:1px solid var(--line);padding:6px 0}
@@ -612,6 +636,20 @@ def citations(record):
         for check in c.get("checks", []):
             if "test" in check:
                 tests.setdefault((check["run"], check["test"]), []).append(c["id"])
+    plans = {plan["id"]: plan for plan in record.get("use_cases", [])}
+    for run in record["runs"]:
+        plan = plans.get(run.get("scenario", {}).get("use_case"))
+        if not plan:
+            continue
+        for checkpoint in plan["checkpoints"]:
+            tests.setdefault((run["id"], checkpoint["test"]), []).append(plan["id"])
+        for checkpoint in run.get("scenario", {}).get("manifest", {}).get("checkpoints", []):
+            for aid in [*checkpoint.get("evidence", []), checkpoint.get("video", {}).get("artifact")]:
+                if aid:
+                    arts.setdefault(aid, []).append(plan["id"])
+    for artifact in record["artifacts"]:
+        if artifact.get("use_case") in plans and artifact["kind"] == "review_video":
+            arts.setdefault(artifact["id"], []).append(artifact["use_case"])
     return arts, tests
 
 
@@ -1138,6 +1176,88 @@ def filmstrip(video, arts, broken, cited, t, track=("", None, False), captions_l
     return "".join(parts)
 
 
+def use_cases_section(out, record, results, arts, broken, t):
+    """One review path per use case, retaining every head/base attempt and all gaps."""
+    if not record.get("use_cases"):
+        return ""
+    import scenarios
+    parts = [f'<h2 id="use-cases">{esc(t["use_cases"])} <span class="count">{len(record["use_cases"])}</span></h2>',
+             f'<p class="note">{esc(t["uc_scope"])}</p>']
+    for plan in record["use_cases"]:
+        result = results[plan["id"]]
+        parts.append(f'<section class="card use-case" id="{esc(plan["id"])}">'
+                     f'<h3>{esc(plan["id"])} · {esc(plan["title"])} {chip(result["status"])}</h3>')
+        parts.append('<p>' + " · ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in plan["criteria"]) + '</p>')
+        if result.get("problems"):
+            parts.append('<ul class="note">' + "".join(f'<li>{esc(problem)}</li>' for problem in result["problems"]) + '</ul>')
+        if result.get("before_gaps"):
+            parts.append(f'<details><summary>{esc(t["uc_before_gap"])}</summary><ul>'
+                         + "".join(f'<li>{esc(problem)}</li>' for problem in result["before_gaps"]) + '</ul></details>')
+        systems = {system["id"]: system for system in plan["systems"]}
+        if not result.get("attempts"):
+            parts.append(f'<p class="note">{esc(t["uc_no_runs"])}</p>')
+        for attempt in result.get("attempts", []):
+            run = attempt["run"]
+            manifest = attempt.get("manifest") or {}
+            state = "before" if run["label"] == "base" else "after"
+            correlation = manifest.get("correlation_id", t["uc_missing"])
+            digest = scenarios.use_case_input_digest(out, record, plan, run)
+            movies = [artifact for artifact in record["artifacts"] if artifact["kind"] == "review_video"
+                      and artifact.get("use_case") == plan["id"] and artifact.get("run") == run["id"]]
+            fresh = [movie for movie in movies if movie.get("input_sha256") == digest and movie["id"] not in broken
+                     and all(aid in arts and aid not in broken for aid in movie.get("sources", []))]
+            movie = fresh[-1] if fresh else movies[-1] if movies else None
+            current = bool(movie and movie in fresh)
+            parts.append(f'<details class="uc-attempt" open><summary><a href="#{esc(run["id"])}">{esc(run["id"])}</a>'
+                         f' · {esc(t[state])} · {chip(attempt["status"])} · {esc(correlation)}</summary>'
+                         f'<p class="note">{esc(t["uc_correlation"])}: {esc(correlation)} · '
+                         f'{esc(t["commit"])}: {esc(run.get("commit", t["uc_missing"]))}</p>')
+            if movie and movie["id"] not in broken:
+                parts.append(f'<div class="uc-movie"><h4>{esc(t["uc_movie"])}</h4>'
+                             + ('' if current else f'<p class="note weak">{esc(t["uc_stale"])}</p>')
+                             + f'<video controls preload="metadata" src="{href(movie)}"></video>'
+                             f'<p class="note">{link(movie, movie["id"])} · sha256:{esc(movie["sha256"][:12])}</p></div>')
+            else:
+                parts.append(f'<p class="note weak">{esc(t["uc_no_movie"])}</p>')
+            if attempt.get("problems"):
+                parts.append('<ul class="note">' + ''.join(f'<li>{esc(problem)}</li>' for problem in attempt["problems"]) + '</ul>')
+            actuals = {item["id"]: item for item in manifest.get("checkpoints", [])}
+            evaluated = {item["id"]: item for item in attempt.get("checkpoints", [])}
+            chapters = {item["checkpoint"]: item for item in movie.get("chapters", [])} if current else {}
+            parts.append(f'<h4>{esc(t["uc_checkpoints"])}</h4><ol class="uc-checkpoints">')
+            for checkpoint in plan["checkpoints"]:
+                cid = checkpoint["id"]
+                actual, item = actuals.get(cid, {}), evaluated.get(cid, {})
+                system = systems[checkpoint["system"]]
+                parts.append(f'<li class="uc-checkpoint"><strong>{esc(cid)} · {esc(checkpoint["description"])}</strong> '
+                             f'{chip(item.get("status", "missing"))}'
+                             f'<p class="note">{esc(t["uc_system"])}: {esc(system["id"])} / {esc(system["name"])} '
+                             f'({esc(system["kind"])}) · <a href="#{esc(checkpoint["criterion"])}">{esc(checkpoint["criterion"])}</a>'
+                             f'<br>{esc(t["test"])}: {esc(checkpoint["test"])}<br>{esc(t["uc_correlation"])}: '
+                             f'{esc(actual.get("correlation_id", t["uc_missing"]))}</p>')
+                expected = json.dumps(checkpoint["expected"][state], ensure_ascii=False, sort_keys=True, indent=2)
+                observed = json.dumps(actual["actual"], ensure_ascii=False, sort_keys=True, indent=2) if "actual" in actual else t["uc_missing"]
+                parts.append(f'<div class="uc-values"><div><b>{esc(t["expected"])}</b><pre>{esc(expected)}</pre></div>'
+                             f'<div><b>{esc(t["uc_actual"])}</b><pre>{esc(observed)}</pre></div></div>')
+                links = []
+                if cid in chapters:
+                    links.append(f'<a href="{href(movie)}#t={chapters[cid]["start_s"]:g}">{esc(t["uc_jump"])}</a>')
+                video = actual.get("video", {})
+                if video.get("artifact") in arts and video["artifact"] not in broken:
+                    source = arts[video["artifact"]]
+                    links.append(f'<a href="{href(source)}#t={video["start_s"]:g},{video["end_s"]:g}">{esc(t["uc_raw"])} '
+                                 f'{esc(source["id"])} · {video["start_s"]:g}–{video["end_s"]:g}s</a>')
+                links.extend(link(arts[aid], aid) for aid in actual.get("evidence", []) if aid in arts and aid not in broken)
+                if links:
+                    parts.append(f'<p class="note">{esc(t["uc_sources"])}: ' + ' · '.join(links) + '</p>')
+                if item.get("problems"):
+                    parts.append('<ul class="note">' + ''.join(f'<li>{esc(problem)}</li>' for problem in item["problems"]) + '</ul>')
+                parts.append('</li>')
+            parts.append('</ol></details>')
+        parts.append('</section>')
+    return ''.join(parts)
+
+
 def evidence_index(record, arts, broken, cited_arts, t):
     kinds = sorted({a["kind"] for a in record["artifacts"]})
     parts = [f'<h2 id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
@@ -1469,7 +1589,11 @@ def render_locked(out, lang):
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
     evaluation, broken, invalid = evaluate_all(out, record)
-    gate = list(record_violations(record, evaluation, broken))
+    use_case_results = {}
+    if record.get("use_cases"):
+        from scenarios import evaluate_use_cases
+        use_case_results = evaluate_use_cases(out, record, evaluation=evaluation, broken=broken, invalid=invalid)
+    gate = list(record_violations(record, evaluation, broken, use_case_evaluation=use_case_results))
     # No check counts a dirty head run, but evaluate_all's run problems do not name it: the page does.
     uncounted = {**{run["id"]: t["dirty_run"].format(id=run["id"]) for run in record["runs"]
                     if run["label"] == "head" and run.get("dirty")}, **invalid}
@@ -1485,6 +1609,7 @@ def render_locked(out, lang):
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
                 ("recheck", t["recheck"], None),
                 *((k, t[k], len(record.get(k, []))) for k in ("decisions", "limitations", "next_steps")),
+                *(([("use-cases", t["use_cases"], len(record["use_cases"]))]) if record.get("use_cases") else []),
                 ("criteria", t["criteria"], len(record["criteria"])), ("compare", t["compare"], overview.count('<div class="pair ')),
                 ("details", t["details"], len(record["criteria"])), ("evidence", t["index"], len(record["artifacts"])),
                 ("runs", t["runs"], len(record["runs"]))]
@@ -1516,6 +1641,7 @@ def render_locked(out, lang):
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main>',
              top, recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
+             use_cases_section(out, record, use_case_results, arts, broken, t),
              criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:
@@ -1535,6 +1661,8 @@ def render_locked(out, lang):
     print(one_line(f"rendered {out / 'dashboard.html'}"))
     for line in summary_lines(record, evaluation):
         print(line)
+    for uid, result in use_case_results.items():
+        print(one_line(f'{uid} {result["status"]}: ' + '; '.join(result.get("problems", []))))
 
 
 def main(argv=None):
