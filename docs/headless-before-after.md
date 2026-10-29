@@ -40,6 +40,7 @@
   - `wall_s`: 単調時計で計った経過時間
   - `cpu_s`: `os.wait4` が返す rusage の user + sys（子孫プロセスを含む）
   - `peak_rss_bytes`: 同じ rusage の `ru_maxrss` を単位補正したもの（Linux は KB、macOS は B）
+  - `recorder_rss_bytes`（Linux のみ）: コマンドを起動する直前の記録側プロセスの常駐メモリ。fork された子は親のページを引き継ぐため `ru_maxrss` はこの値を下回らない。`peak_rss_bytes` がこれ以下のサンプルは記録側を測っただけなので値なし（`weak`）として扱う
   - `metrics`: `--metrics PATH` を指定した場合、その回にコマンドが新しく書いた JSON オブジェクトの数値（例 `{"rows": 1000000}`）
 - 1 回でも終了コードが 0 以外なら、その実行は性能証拠にならない（exit 3、`UNUSABLE`）
 - 実行には環境情報 `host`（ホスト名、OS、アーキテクチャ、CPU 数、Python のバージョン）を記録する。head と base で一致しなければ比較しない

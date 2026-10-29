@@ -27,7 +27,8 @@ violation you do not understand.
 ```
 
 A perf run (`--level perf`) has no JUnit; it carries `samples` (one per timed
-repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`),
+repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`, and
+on Linux `recorder_rss_bytes`, the recorder's memory as it started the command),
 `host`, `warmup` and `samples_artifact`, the hashed copy the samples are
 compared with. An output run (`--level output`) has no JUnit; the files it
 wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
@@ -59,7 +60,8 @@ A criterion whose effective verdict is not `Verified` is named in
 `limitations` or `decisions`, with the reason in its `rationale`. An entry
 names the IDs it starts with (`AC-003 (Partial): …`, `AC-002, AC-004: …`); an
 ID quoted later in an entry, as in a sentence copied from an issue, names
-nothing.
+nothing, and so does one inside a parenthesis the entry opens after its first
+ID (`AC-001 (AC-002 in the issue is another ticket): …` names only AC-001).
 
 A JUnit case is `passed`, `failed`, `error`, `skipped` or `flaky` (Surefire's
 `flakyFailure`/`flakyError`: it failed, then passed on a rerun, so the build
