@@ -57,7 +57,7 @@ class ReviewEncoding(unittest.TestCase):
         # showinfo sees the original decoded size/rate before the small raw output.
         # No fps filter is used: duplicates, drops and timeline gaps stay observable.
         result = self.ffmpeg("-i", path, "-map", "0:v:0", "-an", "-vf", "showinfo,scale=2:2",
-                             "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1", verbose=True)
+                             "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1", verbose=True)
         log = result.stderr.decode("utf-8", "replace")
         frames = re.findall(r"\bn:\s*(\d+)\s+pts:\s*\S+\s+pts_time:(\S+).*?\bs:(\d+)x(\d+)", log)
         self.assertTrue(frames, log)
@@ -101,7 +101,7 @@ class ReviewEncoding(unittest.TestCase):
 
                 # 160x90 fits as 1120x630 at x=80, y=0; a source pixel is 7 output pixels.
                 # Inspect every output frame, not just the endpoints of a constant-colour clip.
-                rows = self.ffmpeg("-i", path, "-an", "-vf", "crop=1280:2:0:336", "-vsync", "0",
+                rows = self.ffmpeg("-i", path, "-an", "-vf", "crop=1280:2:0:336", "-fps_mode", "passthrough",
                                    "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1").stdout
                 row_bytes = 1280 * 2 * 3
                 self.assertEqual(len(rows), count * row_bytes)
