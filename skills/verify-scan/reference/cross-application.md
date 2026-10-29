@@ -263,19 +263,72 @@ marked `UNUSABLE` or `DIRTY` does not become verified by rendering a movie.
 After raw-keyframe observations and the final checks have been merged:
 
 ```sh
-python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002
-python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002  # head / After
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004  # base / Before
 python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
 Choose the actual IDs of a head attempt and its base comparison, not the
 example IDs. Generate a review video for every use case, including failed or
-partial attempts needed to explain the result. Each video shows the planned
-scope, ordered application clips, expected and actual checkpoint values,
-the correlation ID, and the computed status. Database results remain visible
-as evidence cards even though a DB query has no browser page. The dashboard
-groups the recordings, checkpoints and original evidence by use case.
+partial attempts needed to explain the result. The existing command creates
+one silent 1280 × 720, 24 fps MP4 for that selected attempt; Before and After
+are separate movies. The sequence is:
+
+1. **Result and scope first.** The use-case ID/name, Before/base or After/head,
+   run, systems, total checkpoint count and success/failure/weak/missing
+   counts precede the detail. The result comes from the shared evaluators,
+   alongside the declared verification scope.
+2. **Every planned checkpoint, in order.** The checkpoint ID/name and position
+   (for example, 2 / 5), system name/kind, AC, evaluated status and original
+   evidence IDs identify what to inspect. Measured times of recorded
+   raw-keyframe reviews appear when available.
+3. **Expected / Actual, side by side.** Corresponding JSON paths and array
+   positions align, and text labels distinguish a match, a difference and a
+   missing value. Types remain visible: `false`, `0`, `null`, `""`, a missing
+   key, an empty array and an empty object are distinct. A checkpoint that
+   was never captured says **NOT CAPTURED / 未収集** instead of supplying an
+   invented actual value. Database checks use these cards even when there
+   is no browser recording. The comparison explains the values; it never
+   changes the evaluated checkpoint, use-case or AC status. After these cards,
+   the source application clip plays its entire recorded `start_s` / `end_s`
+   interval at normal speed. Explanatory text uses the top margin instead of
+   covering the original UI. When a short clip cannot hold long metadata
+   legibly, it points to the preceding complete detail cards; it does not
+   extend or accelerate the recording to fit the text.
+4. **Final results and provenance.** The summary lists the use-case result,
+   every checkpoint, AC effective verdicts, failures and insufficient checks,
+   run/commit/correlation identities and the review input SHA-256. It also
+   identifies the movie as derived review material, not primary evidence.
+
+The main result and AC effective verdicts use the shared evaluators' snapshot
+immediately before generation, including the current review-video
+requirements. Saving this movie has not happened yet, so an initial movie can
+show Partial because one of the required movies is still missing. The
+newly rendered dashboard and gate show the current completion result after
+generation. The input digest continues to track original evidence and
+judgments, excluding derived movie registration; the video does not attempt
+to predict or overwrite its own completion status.
+
+Success is green, failure red, incomplete evidence yellow and missing capture
+grey; every status also has text. Long Japanese/English descriptions, keys
+and values wrap and continue across pages, without ellipses or dropped
+fields. Cards last at least five seconds, with additional time based on their
+wrapped lines and displayed character widths (18 display cells per second,
+plus setup time). Dense pages are not forced into a fixed six-second window.
+Braces, backslashes and control characters use visible escapes so
+external text cannot become subtitle commands. If complete rendering would
+exceed the safety limits, generation refuses instead of presenting a
+truncated success report; keep all required assertions when adjusting the
+captured fields.
+
+The dashboard groups recordings, checkpoints and original evidence by use
+case and run. Activate a checkpoint's chapter link to seek that run's
+embedded review player. Tab and Enter work as for an ordinary link; without
+JavaScript, the link opens the MP4 at its timestamp. A chapter never selects
+a different run or substitutes an After movie for a Before attempt. The
+dashboard remains self-contained, with its existing hash-authorized script
+and no external JavaScript dependency.
 
 The head movie used to complete the use case must belong to a complete passing
 head attempt. A movie of an incomplete attempt cannot count merely because
@@ -304,6 +357,32 @@ their cards. If evidence or judgments change after generation, regenerate
 the review video before rendering and gating. If ffmpeg is absent
 or generation fails, report the missing recording and the exact command;
 do not substitute an HTML page, storyboard, old recording or success-only clip.
+
+### 日本語での確認手順
+
+上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeを別々の
+MP4として保存します。冒頭で対象UC・RUN・システム・CP件数・判定を確認し、
+全CPを計画順にたどってください。各CPには名称、位置、対象AC、システム種別、
+判定、元証拠ID、記録済みキーフレームの測定時刻が表示されます。元映像は指定区間を
+通常速度で再生し、映像に存在しない操作や結果は補いません。
+短い映像の上部余白に長い情報を読みやすく収められない場合は、直前の詳細カードで
+全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
+
+期待値と実測値は同じJSONのパスを横並びにし、一致・不一致・欠落を区別します。
+`false`、`0`、`null`、空文字列、キー不存在は別の値です。未収集のCPに実測値を
+埋めることはありません。長い文章やJSONも全ページを確認でき、カードの表示時間は
+最低5秒で、改行後の行数と表示文字幅に応じて増えます。差分表示は説明用であり、
+判定を変更しません。
+
+最後のサマリーで全CP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
+ダイジェストを照合できます。ダッシュボードのCPリンクは同じRUNの動画へ移動し、
+キーボードでも利用できます。JavaScriptが無効でも時刻付きMP4リンクが残ります。
+主結果とAC実効判定は生成直前の評価なので、この動画自身の保存は未反映です。
+初回生成時に動画不足でPartialになる場合があります。最新の完了判定は動画生成後に
+再生成したダッシュボードとゲートで確認してください。
+baseで到達できなかったCPは欠落のまま、失敗したheadは失敗のまま確認します。
+レビュー動画は一次証拠ではありません。元の録画、測定時刻付きキーフレーム、
+DBの実測データを保ち、証拠や評価を変更した後は再生成・再描画・ゲート検証を行います。
 
 ## Interpret completeness and limits
 

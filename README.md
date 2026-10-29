@@ -36,13 +36,70 @@ attempt, with every UI/admin checkpoint reviewed through a raw-video keyframe
 inside that checkpoint's measured time range. The base movie similarly keeps
 reviews of the checkpoints it reached and labels the remaining gaps.
 
-`use_case_video.py` produces one MP4 per selected attempt: ordered application
-clips, expected/actual evidence cards (including DB results), the correlation
-ID and the computed result. Raw videos and output remain available beside it.
-The dashboard groups this evidence by use case. A generated review video is a
-presentation of the captured evidence, not independent proof or a replacement
-for reviewing raw keyframes. Its conclusion is explicitly scoped to the
-declared use cases, checkpoints and recorded builds.
+`use_case_video.py` produces one silent 1280 × 720, 24 fps MP4 per selected
+attempt. The opening summary identifies the use case, Before/base or
+After/head, run, systems, checkpoint counts and recorded results before the
+details. Each planned checkpoint then has its ID/name, position, system,
+acceptance criterion, status and source evidence, followed by a side-by-side
+Expected / Actual comparison and its complete recorded video interval when
+one exists. The ending lists checkpoint and AC results, failures and gaps,
+run/commit/correlation identities and the input digest.
+
+The main result and AC effective verdicts are the shared evaluation's snapshot
+immediately before generation; saving this movie has not yet been reflected.
+An initial movie may therefore show Partial while required review movies are
+still absent. Re-render the dashboard and run the gate after generation for
+the current completion result. Movie registration does not change its input
+digest, which tracks the original evidence and judgments rather than derived
+presentations.
+
+The comparison aligns nested JSON fields and array positions, highlights
+differences and distinguishes `false`, `0`, `null`, `""` and a missing key.
+Uncaptured checkpoints say **NOT CAPTURED / 未収集**. Long values and text are
+wrapped and paginated without ellipses; card timing grows with the amount to
+read. Display differences never determine or override a verdict. Status text
+accompanies green (success), red (failure), yellow (incomplete evidence) and
+grey (not captured), so color is not the only cue. Recorded intervals retain
+their planned `start_s` / `end_s` and playback speed; annotations use a separate
+top band instead of covering the source application's UI.
+
+The dashboard groups evidence by use case and run. A checkpoint's chapter
+link seeks the corresponding embedded review player; with JavaScript
+disabled, it remains a timestamped MP4 link. Use Tab and Enter to activate
+links. Before and After remain separate movies: an unreached base checkpoint
+is a visible gap, and a failed head attempt remains failed even when another
+attempt passes.
+
+Raw videos, images and output remain available beside the movie. A generated
+`review_video` is a presentation of the captured evidence, not independent
+proof or a replacement for reviewing raw keyframes. Its conclusion is scoped
+to the declared use cases, checkpoints and recorded builds. SHA-256 checks,
+run ownership and the input digest still reject changed sources and stale
+movies; regenerate after evidence or judgments change, then render and gate.
+Generation that cannot preserve the full content or produce a decodable movie
+fails without registering a successful artifact.
+
+### レビュー動画の見方
+
+冒頭でユースケース、Before（base）/ After（head）、対象RUN・システム、全CPの
+件数と記録済みの判定を確認できます。続いて全CPを計画順に表示し、期待値と
+実測値を横並びで比較します。ネスト・配列・値の型を保ち、不一致やキー欠落、
+未収集を文字と色で区別します。長い値は省略せずページ分割し、情報量に応じた
+表示時間を確保します。元映像は指定区間を通常速度で再生し、説明は上部余白に
+置きます。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
+ダイジェストを確認できます。
+
+主結果とAC実効判定は動画生成直前の評価で、この動画自身の保存は未反映です。
+初回生成時に必要なレビュー動画が未保存ならPartialになることがあります。
+生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
+
+ダッシュボードのCPリンクから同じRUNの埋め込み動画へ移動できます。リンクは
+キーボードでも操作でき、JavaScriptが無効でも時刻付きMP4リンクとして利用できます。
+BeforeとAfterは別動画で、baseで到達できないCPは未収集のまま表示されます。
+判定の情報源は `verification.json` であり、比較表示が成功判定を追加することは
+ありません。動画はレビュー用の派生成果物なので、元動画・キーフレーム・DBの
+実測証拠も確認してください。証拠や評価を更新したら動画を再生成し、
+ダッシュボード生成とゲート検証をやり直します。
 
 The skill initializes with `--require-use-cases`; old records and direct CLI
 calls without that option remain readable. See
@@ -99,7 +156,8 @@ python3 $S/run_capture.py out --level unit --label head --junit .pytest-out/juni
 python3 $S/keyframes.py out ART-012 --scene 0.02  # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/narrate.py out ART-012                 # after the last observations: spoken captions
-python3 $S/use_case_video.py out UC-001 --run RUN-002  # repeat for each use case and its base attempt
+python3 $S/use_case_video.py out UC-001 --run RUN-002  # selected head attempt (After)
+python3 $S/use_case_video.py out UC-001 --run RUN-004  # selected base attempt (Before); use its actual ID
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input
 ```
@@ -111,7 +169,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
-| `use_case_video.py` | A saved, silent MP4 for one use-case attempt: raw application segments, paginated expected/actual evidence cards and the scoped computed result. Original recordings remain intact; changed source evidence or judgments make an existing review video stale |
+| `use_case_video.py` | A saved, silent MP4 for one use-case attempt: results first, every ordered checkpoint, typed side-by-side Expected / Actual comparisons, full source intervals, and a final result/provenance summary. Cards wrap and paginate without omitting values, and their duration follows their reading load. Original recordings remain intact; changed source evidence or judgments make an existing review video stale |
 | `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index, a folded "check it yourself" panel with the gate command and SHA-256 values to compare, each observation labelled a self-review or another (declared) reviewer's; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base |
 

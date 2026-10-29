@@ -27,16 +27,19 @@ import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from keyframes import VIDEO_FORMATS, ffmpeg  # noqa: E402
+from review_text import MISSING, comparison_rows  # noqa: E402
 from vrecord import (COMPARISON_LABELS, RecordError, artifact_problems, finite_number, load, locked,  # noqa: E402
                      register_artifact, registering, safe_artifact_path, save,
                      sha256_file, wait_for_own_children)
 
 FPS = 24
 WIDTH, HEIGHT = 1280, 720
-CARD_SECONDS = 6
+MIN_CARD_SECONDS = 5
 LINE_WIDTH = 70
 TITLE_WIDTH = 58
 PAGE_LINES = 14
+COMPARE_WIDTH = 36
+OVERLAY_HEIGHT = 90
 MAX_PAGES = 240
 MAX_TEXT = 200_000
 TEXT = {
@@ -46,7 +49,7 @@ TEXT = {
         "expected": "Expected", "actual": "Actual", "missing": "NOT CAPTURED",
         "system": "Application / system", "test": "Test", "evidence": "Source evidence",
         "problems": "Gaps and failures", "summary": "Verification summary",
-        "attempt": "This attempt", "overall": "Recorded checks (movie delivery is checked separately)",
+        "attempt": "This attempt", "overall": "Recorded use-case evaluation before saving this movie",
         "raw": "Recorded source interval", "no_video": "No source video for this checkpoint",
         "scope_note": "This review covers only the declared criteria and checkpoints.",
         "derived": "Derived review; the original recordings and evidence are retained.",
@@ -54,6 +57,16 @@ TEXT = {
         "pending": "Missing or failed checks remain unverified; a movie does not prove them.",
         "page": "Page", "checkpoint": "Checkpoint", "result": "Result",
         "criteria": "Acceptance criterion results", "input": "Review input SHA-256", "visual_review": "Recorded visual review",
+        "total": "Checkpoints", "ok": "PASS", "failed": "FAIL", "weak": "WEAK EVIDENCE",
+        "position": "Position", "key_missing": "MISSING KEY / ITEM", "comparison": "Expected / Actual comparison",
+        "equal": "MATCH", "different": "DIFFERENT", "absent": "MISSING", "field": "Field",
+        "comparison_note": "Field differences explain the data; they do not replace the recorded verdict.",
+        "snapshot": "Evaluation snapshot before this movie is saved. Re-render and gate for the latest completion result.",
+        "no_reviews": "No measured, reviewed keyframe in this interval",
+        "review_gaps": "Raw-video review gaps", "continued": "Continued", "details": "Checkpoint details",
+        "Verified": "Verified", "Failed": "Failed", "Partial": "Partial", "Unverified": "Unverified",
+        "NotApplicable": "Not applicable", "sources_digest": "Input digest includes raw evidence and recorded judgments.",
+        "check": "Check", "observation": "Observation",
     },
     "ja": {
         "review": "ユースケースの検証動画", "run": "実行", "correlation": "対象データ・照合ID",
@@ -61,15 +74,53 @@ TEXT = {
         "expected": "期待値", "actual": "実測値", "missing": "未収集",
         "system": "アプリケーション・システム", "test": "テスト", "evidence": "元の証拠",
         "problems": "不足・失敗", "summary": "検証結果", "attempt": "この実行",
-        "overall": "記録済み検証の判定（動画の保存状況は別途確認）", "raw": "元の録画の該当区間",
+        "overall": "動画保存前の記録済みユースケース判定", "raw": "元の録画の該当区間",
         "no_video": "この確認項目の元動画はありません", "scope_note": "宣言した受け入れ基準と確認項目の範囲を示します。",
         "derived": "確認用の派生動画です。元の録画と証拠も保存されています。",
         "escaped": "波括弧・バックスラッシュは文字を表す Unicode エスケープで表示します。",
         "pending": "不足・失敗は未検証のままです。動画の存在だけでは確認済みになりません。",
         "page": "ページ", "checkpoint": "確認項目", "result": "結果",
         "criteria": "受け入れ基準の判定", "input": "検証内容の SHA-256", "visual_review": "記録された映像レビュー",
+        "total": "チェックポイント", "ok": "成功", "failed": "失敗", "weak": "弱い証拠",
+        "position": "位置", "key_missing": "キー・要素なし", "comparison": "期待値 / 実測値の比較",
+        "equal": "一致", "different": "不一致", "absent": "欠落", "field": "フィールド",
+        "comparison_note": "差分は値の説明です。記録された判定を書き換えません。",
+        "snapshot": "この動画の保存前の評価です。最新の完了判定は再描画・ゲートで確認してください。",
+        "no_reviews": "区間内の測定時刻を持つレビュー済みキーフレームなし",
+        "review_gaps": "元映像のレビュー不足", "continued": "続き", "details": "チェックポイントの詳細",
+        "Verified": "確認済み", "Failed": "失敗", "Partial": "一部確認", "Unverified": "未確認",
+        "NotApplicable": "対象外", "sources_digest": "入力ダイジェストは元証拠と記録済み評価を含みます。",
+        "check": "チェック", "observation": "観察",
     },
 }
+
+# Presentation colours only. Verdicts always come from scenarios/vrecord.
+COLOURS = {"ok": "70DB9B", "Verified": "70DB9B", "failed": "FF8C91", "Failed": "FF8C91",
+           "weak": "F4CA6A", "Partial": "F4CA6A", "missing": "A9B3C2", "Unverified": "A9B3C2",
+           "NotApplicable": "A9B3C2", "equal": "70DB9B", "different": "F4CA6A"}
+
+
+def status_text(status, labels):
+    label = labels.get(status, status)
+    return status if label == status else f"{status} / {label}"
+
+
+def measured_time(seconds):
+    # str(float) retains the recorded precision; :g silently rounds to six
+    # significant digits, which can misidentify a reviewed frame in a long clip.
+    return str(seconds).removesuffix(".0")
+
+
+def display_width(text):
+    return sum(0 if unicodedata.combining(char) else
+               2 if unicodedata.east_asian_width(char) in ("W", "F") else 1 for char in ass_text(text))
+
+
+def reading_duration(lines):
+    """Allow setup time plus reading at 18 display cells/second, never cap a dense page."""
+    cells = sum(display_width(line) for line in lines)
+    seconds = max(MIN_CARD_SECONDS, 2 + len(lines) * 0.7, 2 + cells / 18)
+    return math.ceil(seconds * FPS) / FPS
 
 
 def display_json(value):
@@ -82,23 +133,23 @@ def display_json(value):
 
 def wrapped(text, width=LINE_WIDTH):
     """Wrap also CJK/long JSON tokens, using display cells rather than byte lengths."""
-    text = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
     result = []
-    for paragraph in text.expandtabs(2).splitlines() or [""]:
+    # Only explicit paragraph newlines are layout. Tabs, CR, Unicode line
+    # separators and bidi controls are visible escapes, never silently lost.
+    for paragraph in str(text).split("\n"):
         line, count = "", 0
         for char in paragraph:
             # Measure the exact safe text libass will draw, including literal
             # Unicode escapes. Braces must not expand beyond the right edge.
-            shown = ass_text(char)
-            size = sum(0 if unicodedata.combining(c) else
-                       2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in shown)
-            if line and count + size > width:
+            size = display_width(char)
+            while line and count + size > width:
                 boundary = line.rfind(" ")
                 if boundary > len(line) // 2:
-                    result.append(line[:boundary])
+                    # Keep the boundary space: JSON string values can contain
+                    # significant repeated or trailing whitespace.
+                    result.append(line[:boundary + 1])
                     line = line[boundary + 1:]
-                    count = sum(0 if unicodedata.combining(c) else
-                                2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in ass_text(line))
+                    count = display_width(line)
                 else:
                     result.append(line)
                     line, count = "", 0
@@ -108,20 +159,106 @@ def wrapped(text, width=LINE_WIDTH):
     return result
 
 
-def pages(title, paragraphs, labels):
+def pages(title, paragraphs, labels, status="missing", page_lines=PAGE_LINES):
     text = "\n".join(str(value) for value in paragraphs)
     if len(text) > MAX_TEXT:
         raise RecordError("checkpoint text is too large for a complete review video; capture the required fields only")
     lines = wrapped(text)
-    chunks = [lines[i:i + PAGE_LINES] for i in range(0, len(lines), PAGE_LINES)]
+    chunks = [lines[i:i + page_lines] for i in range(0, len(lines), page_lines)]
     headings = wrapped(title, TITLE_WIDTH)
     if len(headings) > 2:
         # Preserve a long title in the paginated body rather than clipping it.
-        chunks = [*pages(labels["review"], [title, text], labels)]
+        chunks = [*pages(labels["review"], [title, text], labels, status, page_lines)]
         return chunks
     return [{"title": headings, "lines": chunk,
-             "footer": f'{labels["page"]} {i + 1}/{len(chunks)}', "duration_s": CARD_SECONDS}
+             "status": status, "footer": f'{labels["page"]} {i + 1}/{len(chunks)}',
+             "duration_s": reading_duration([*headings, *chunk])}
             for i, chunk in enumerate(chunks)]
+
+
+def summary_pages(title, paragraphs, labels, status, counts, run_id):
+    """Repeat the result, counts and run on each page, even for very long titles."""
+    run_label = run_id
+    if display_width(run_id) > 36:
+        paragraphs = [f'{labels["run"]}: {run_id}', *paragraphs]
+        run_label = labels["run"] + " / " + labels["details"]
+    cards = pages(title, paragraphs, labels, status, page_lines=8)
+    for card in cards:
+        card.update(layout="summary", result=status_text(status, labels), counts=counts,
+                    count_labels={key: labels[key] for key in counts}, run_id=run_id,
+                    run_label=run_label,
+                    total=f'{labels["total"]}: {sum(counts.values())}')
+        card["duration_s"] = reading_duration([*card["title"], card["result"], run_id,
+                                               *card["lines"], *card["count_labels"].values()])
+    return cards
+
+
+def comparison_pages(title, expected, actual, labels, status):
+    """Lay out complete aligned fields; a long field continues on subsequent pages."""
+    rows = comparison_rows(expected, actual, missing_label=labels["key_missing"], max_text=MAX_TEXT)
+    if len(title) > MAX_TEXT:
+        raise RecordError("checkpoint text is too large for a complete review video")
+    headings = wrapped(title, TITLE_WIDTH)
+    chunks, pending = [], []
+    if len(headings) > 2:
+        headings = wrapped(labels["comparison"], TITLE_WIDTH)
+        title_lines = [{"path": line, "status": "missing"} for line in wrapped(title)]
+        chunks.extend(title_lines[i:i + PAGE_LINES] for i in range(0, len(title_lines), PAGE_LINES))
+    for field_index, row in enumerate(rows, 1):
+        mark = labels["absent" if row["status"] == "missing" else row["status"]]
+        identifier = f'{labels["field"]} {field_index} | {mark}'
+        display = [{"path": line, "status": row["status"]}
+                   for line in wrapped(f'{identifier} | {row["path"]}')]
+        left = wrapped(row["expected"], COMPARE_WIDTH)
+        right = wrapped(labels["missing"] if actual is MISSING else row["actual"], COMPARE_WIDTH)
+        for index in range(max(len(left), len(right))):
+            display.append({"expected": left[index] if index < len(left) else "",
+                            "actual": right[index] if index < len(right) else "", "status": row["status"]})
+        if len(display) <= PAGE_LINES:
+            if len(pending) + len(display) > PAGE_LINES:
+                chunks.append(pending)
+                pending = []
+            pending.extend(display)
+        else:
+            if pending:
+                chunks.append(pending)
+                pending = []
+            chunks.append(display[:PAGE_LINES])
+            remaining = display[PAGE_LINES:]
+            while remaining:
+                continuation = {"path": f'{identifier} | {labels["continued"]}', "status": row["status"]}
+                chunks.append([continuation, *remaining[:PAGE_LINES - 1]])
+                remaining = remaining[PAGE_LINES - 1:]
+    if pending:
+        chunks.append(pending)
+    cards = []
+    for index, chunk in enumerate(chunks):
+        # lines is also a plain-text representation for accessibility/testing;
+        # rendering uses the aligned cells rather than this joined form.
+        lines = [item["path"] if "path" in item else item["expected"] + " | " + item["actual"] for item in chunk]
+        card = {"layout": "comparison", "title": headings, "lines": lines, "rows": chunk,
+                "status": status, "columns": [labels["expected"], labels["actual"]],
+                "note": labels["comparison_note"], "footer": f'{labels["page"]} {index + 1}/{len(chunks)}',
+                "duration_s": reading_duration([title, *lines, labels["comparison_note"]])}
+        cards.append(card)
+    return cards
+
+
+def clip_overlay(fields, duration, labels):
+    """Use only the reserved 90px band. Overflow rotates, never truncates the clip or text."""
+    lines = [line for field in fields for line in wrapped(field, 100)]
+    panels = [lines[i:i + 3] for i in range(0, len(lines), 3)]
+    # The full metadata is always present on preceding, readable cards. A
+    # short clip may not offer enough time to cycle it all; keep a stable CP
+    # identity and explicitly point to those cards instead of flashing text.
+    if len(panels) > 1 and len(panels) * 3 > duration:
+        identity = wrapped(fields[0], 100)
+        if len(identity) > 2:
+            short_id = fields[0].split(" | ", 1)[0]
+            identity = [short_id if display_width(short_id) <= 100 else labels["checkpoint"]]
+        panels = [[*identity, labels["details"]]]
+    return [{"start_s": duration * i / len(panels), "end_s": duration * (i + 1) / len(panels), "lines": panel}
+            for i, panel in enumerate(panels)]
 
 
 def source_ids(context):
@@ -148,63 +285,99 @@ def story(context, overall, input_digest, lang="ja", criteria=None):
     manifest = context.get("manifest") or {}
     state = "before" if run["label"] == "base" else "after"
     correlation = manifest.get("correlation_id", labels["missing"])
-    intro = [f'{labels["run"]}: {run["id"]} / {labels[state]}',
-             f'{labels["correlation"]}: {correlation}',
-             f'{labels["scope"]}: {", ".join(plan["criteria"])}',
-             f'Commit: {run.get("commit", labels["missing"])}', ""]
-    for system in plan["systems"]:
-        revision = manifest.get("systems", {}).get(system["id"], labels["missing"])
-        intro.append(f'{system["id"]} / {system["name"]} ({system["kind"]}): {revision}')
-    intro.extend(["", labels["scope_note"], labels["derived"], labels["escaped"]])
-    segments = [{"kind": "card", "card": card} for card in
-                pages(f'{plan["id"]}: {plan["title"]}', intro, labels)]
     systems = {system["id"]: system for system in plan["systems"]}
     observed = {item["id"]: item for item in manifest.get("checkpoints", [])}
     evaluated = {item["id"]: item for item in context.get("checkpoints", [])}
-    for checkpoint in plan["checkpoints"]:
+    counts = {key: sum(evaluated.get(cp["id"], {}).get("status", "missing") == key for cp in plan["checkpoints"])
+              for key in ("ok", "failed", "weak", "missing")}
+    overall_status = overall.get("status", "Unverified")
+    intro = [plan["title"], f'{labels["system"]}: ' + ", ".join(
+                 f'{system["name"]} ({system["kind"]})' for system in plan["systems"]),
+             f'{labels["review_gaps"]}: {len(context.get("review_problems", []))}',
+             labels["scope_note"], labels["snapshot"],
+             f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
+             f'{labels["correlation"]}: {correlation}',
+             f'{labels["scope"]}: {", ".join(plan["criteria"])}']
+    for system in plan["systems"]:
+        revision = manifest.get("systems", {}).get(system["id"], labels["missing"])
+        intro.append(f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]}): {revision}')
+    if context.get("review_problems"):
+        intro.extend(context["review_problems"])
+    intro.extend([f'Commit: {run.get("commit", labels["missing"])}', labels["derived"], labels["escaped"]])
+    segments = [{"kind": "card", "section": "intro", "card": card} for card in
+                summary_pages(f'{plan["id"]} / {labels[state]}', intro, labels, overall_status, counts, run["id"])]
+    for position, checkpoint in enumerate(plan["checkpoints"], 1):
         cid = checkpoint["id"]
         actual, result = observed.get(cid, {}), evaluated.get(cid, {})
         system = systems[checkpoint["system"]]
-        paragraphs = [checkpoint["description"],
+        status = result.get("status", "missing")
+        sources = list(dict.fromkeys([*actual.get("evidence", []),
+                                     *([actual["video"]["artifact"]] if actual.get("video") else [])]))
+        measured = ", ".join(measured_time(review["at_s"]) + "s" for review in result.get("reviews", []))
+        source_label = ", ".join(sources) or labels["missing"]
+        location = f'{position} / {len(plan["checkpoints"])}'
+        paragraphs = [f'{labels["position"]}: {location} / {labels["result"]}: {status_text(status, labels)}',
+                      checkpoint["description"],
                       f'{labels["system"]}: {system["id"]} / {system["name"]} ({system["kind"]})',
                       f'{checkpoint["criterion"]} / {labels["test"]}: {checkpoint["test"]}',
                       f'{labels["correlation"]}: {actual.get("correlation_id", labels["missing"])}',
-                      f'{labels["result"]}: {result.get("status", "missing")}',
-                      f'{labels["expected"]}:', display_json(checkpoint["expected"][state]),
-                      f'{labels["actual"]}:', display_json(actual["actual"]) if "actual" in actual else labels["missing"]]
+                      f'{labels["evidence"]}: {source_label}']
+        if "actual" not in actual:
+            paragraphs.append(f'{labels["actual"]}: {labels["missing"]}')
         paragraphs.extend(f'{labels["problems"]}: {problem}' for problem in result.get("problems", []))
         for review in result.get("reviews", []):
-            paragraphs.extend([f'{labels["visual_review"]}: {review["at_s"]:g}s / {review["status"]}',
+            paragraphs.extend([f'{labels["visual_review"]}: {measured_time(review["at_s"])}s / {status_text(review["status"], labels)}',
+                               f'{labels["evidence"]}: {review.get("artifact", source_label)}',
                                f'{labels["expected"]}: {review["expected"]}', f'{labels["actual"]}: {review["observed"]}'])
         paragraphs.extend(f'{labels["visual_review"]}: {problem}' for problem in context.get("review_problems", [])
                           if problem.startswith(cid + ":"))
-        sources = list(actual.get("evidence", []))
-        if actual.get("video", {}).get("artifact"):
-            sources.append(actual["video"]["artifact"])
-        paragraphs.append(f'{labels["evidence"]}: {", ".join(sources) or labels["missing"]}')
+        if actual.get("video"):
+            video = actual["video"]
+            paragraphs.append(f'{labels["raw"]}: {measured_time(video["start_s"])}s - {measured_time(video["end_s"])}s')
+            if not measured:
+                paragraphs.append(labels["no_reviews"])
         if system["kind"] in ("ui", "admin") and not actual.get("video"):
             paragraphs.append(labels["no_video"])
-        for card in pages(f'{cid}: {checkpoint["description"]}', paragraphs, labels):
-            segments.append({"kind": "card", "checkpoint": cid, "card": card})
+        for card in pages(f'{cid} / {location} / {labels["details"]}', paragraphs, labels, status):
+            segments.append({"kind": "card", "section": "checkpoint", "checkpoint": cid, "card": card})
+        for card in comparison_pages(f'{cid} / {labels["comparison"]}', checkpoint["expected"][state],
+                                     actual.get("actual", MISSING), labels, status):
+            segments.append({"kind": "card", "section": "comparison", "checkpoint": cid, "card": card})
         if actual.get("video"):
             segment = actual["video"]
+            fields = [f'{cid} | {location} | {status_text(status, labels)} | {checkpoint["description"]}',
+                      f'{system["name"]} ({system["kind"]}) | {checkpoint["criterion"]} | {run["id"]}',
+                      f'{labels["evidence"]}: {source_label} | {labels["visual_review"]}: {measured or labels["no_reviews"]}']
             segments.append({"kind": "clip", "checkpoint": cid, **segment,
-                             "label": f'{cid} / {system["name"]} / {correlation} / {labels["raw"]}'})
-    ending = [f'{labels["attempt"]}: {context.get("status", "missing")}',
-              f'{labels["overall"]}: {overall.get("status", "Unverified")}', ""]
+                             "status": status, "label": "\n".join(fields),
+                             "overlay": clip_overlay(fields, segment["end_s"] - segment["start_s"], labels)})
+    ending = [f'{plan["id"]}: {plan["title"]}',
+              f'{labels["attempt"]}: {status_text(context.get("status", "missing"), labels)}',
+              f'{labels["overall"]}: {status_text(overall_status, labels)}',
+              f'{labels["run"]}: {run["id"]} / {labels[state]}',
+              f'Commit: {run.get("commit", labels["missing"])}', f'{labels["correlation"]}: {correlation}', ""]
     for checkpoint in plan["checkpoints"]:
         result = evaluated.get(checkpoint["id"], {})
-        ending.append(f'{checkpoint["id"]}: {result.get("status", "missing")} / {checkpoint["description"]}')
+        ending.append(f'{checkpoint["id"]}: {status_text(result.get("status", "missing"), labels)} / {checkpoint["description"]}')
+        ending.extend(f'{checkpoint["id"]}: {note}' for note in result.get("problems", []))
+    ending.append(labels["criteria"])
     for cid in plan["criteria"]:
         result = (criteria or {}).get(cid, {})
-        ending.append(f'{cid}: {result.get("effective", result.get("computed", "Unverified"))}')
+        ending.append(f'{cid}: {status_text(result.get("effective", result.get("computed", "Unverified")), labels)}')
+        for level, (status, note) in result.get("levels", {}).items():
+            if status != "ok":
+                ending.append(f'{cid} / {level}: {status_text(status, labels)} / {note}')
+        for section, label in (("checks", "check"), ("observations", "observation")):
+            for index, (status, note) in enumerate(result.get(section, []), 1):
+                if status != "ok":
+                    ending.append(f'{cid} / {labels[label]} {index}: {status_text(status, labels)} / {note}')
     for problem in list(dict.fromkeys([*context.get("problems", []), *overall.get("problems", []),
-                                       *context.get("review_problems", [])])):
+                                       *overall.get("before_gaps", []), *context.get("review_problems", [])])):
         ending.append(f'{labels["problems"]}: {problem}')
-    ending.extend(["", labels["scope_note"], labels["pending"],
-                   f'{labels["input"]}: {input_digest}'])
-    segments.extend({"kind": "card", "card": card} for card in
-                    pages(f'{labels["summary"]}: {overall.get("status", "Unverified")}', ending, labels))
+    ending.extend(["", labels["scope_note"], labels["pending"], labels["snapshot"], labels["derived"],
+                   labels["sources_digest"], f'{labels["input"]}:', input_digest])
+    segments.extend({"kind": "card", "section": "summary", "card": card} for card in
+                    pages(f'{labels["summary"]}: {status_text(overall_status, labels)}', ending, labels, overall_status))
     if sum(segment["kind"] == "card" for segment in segments) > MAX_PAGES:
         raise RecordError("review requires too many text pages; reduce captured fields without omitting required checks")
     return segments
@@ -218,10 +391,11 @@ def ass_text(text):
     distinguishable from an original opening brace.
     """
     return "".join(("\\u%04x" % ord(char) if ord(char) <= 0xffff else "\\U%08x" % ord(char))
-                   if char in "{}\\" or unicodedata.category(char) in ("Cc", "Cf") else char for char in str(text))
+                   if char in "{}\\" or unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   else char for char in str(text))
 
 
-def subtitle_file(path, title, lines, footer, duration, overlay=False):
+def subtitle_file(path, title, lines, footer, duration, overlay=False, card=None, panels=None):
     header = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {WIDTH}", f"PlayResY: {HEIGHT}",
               "WrapStyle: 2", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
               "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
@@ -229,23 +403,73 @@ def subtitle_file(path, title, lines, footer, duration, overlay=False):
               "Alignment, MarginL, MarginR, MarginV, Encoding",
               "Style: Default,DejaVu Sans Mono,26,&H00F7F7F7,&H00F7F7F7,&H0010151C,&H0010151C,0,0,0,0,100,100,0,0,1,1,0,7,0,0,0,1",
               "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-    centis = math.ceil(duration * 100)
-    end = f"{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
-    entries = []
+    def stamp(seconds):
+        centis = math.ceil(seconds * 100)
+        return f"{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
+
+    def colour(status):
+        rgb = COLOURS.get(status, COLOURS["missing"])
+        return rgb[4:6] + rgb[2:4] + rgb[0:2]
+
+    def text(x, y, size, line, status=None, bold=False, start=0, end=duration):
+        override = f"\\pos({x},{y})\\fs{size}\\b{int(bold)}"
+        if status:
+            override += f"\\1c&H{colour(status)}&"
+        header.append(f"Dialogue: 1,{stamp(start)},{stamp(end)},Default,,0,0,0,,{{{override}}}{ass_text(line)}")
+
+    def box(x, y, width, height, status, alpha="00"):
+        header.append(f"Dialogue: 0,0:00:00.00,{stamp(duration)},Default,,0,0,0,,"
+                      f"{{\\pos({x},{y})\\p1\\bord0\\shad0\\1c&H{colour(status)}&\\1a&H{alpha}&}}"
+                      f"m 0 0 l {width} 0 l {width} {height} l 0 {height}")
+
+    card = card or {}
+    status = card.get("status", "missing")
     if overlay:
-        entries = [(26, 24 + index * 28, 23, line) for index, line in enumerate(wrapped(title, 76)[:2])]
+        for panel in panels or clip_overlay([title], duration, TEXT["en"]):
+            for index, line in enumerate(panel["lines"]):
+                text(24, 7 + index * 26, 20, line, start=panel["start_s"], end=panel["end_s"])
     else:
-        entries.extend((48, 35 + index * 40, 32, line) for index, line in enumerate(title))
-        entries.extend((48, 144 + index * 33, 26, line) for index, line in enumerate(lines))
-        entries.append((48, 660, 20, footer))
-    for x, y, size, line in entries:
-        header.append(f"Dialogue: 0,0:00:00.00,{end},Default,,0,0,0,,{{\\pos({x},{y})\\fs{size}}}{ass_text(line)}")
+        box(0, 0, WIDTH, 7, status)
+        for index, line in enumerate(title):
+            text(48, 32 + index * 40, 32, line, bold=True)
+        if card.get("layout") == "summary":
+            text(48, 132, 38, card["result"], status, bold=True)
+            text(48, 186, 22, card["run_label"])
+            text(664, 186, 22, card["total"])
+            for index, (key, count) in enumerate(card["counts"].items()):
+                x = 48 + index * 298
+                box(x, 226, 278, 77, key, "E8")
+                text(x + 14, 230, 18, card["count_labels"][key], key)
+                text(x + 14, 255, 32, str(count), key, bold=True)
+            for index, line in enumerate(lines):
+                text(48, 326 + index * 34, 26, line)
+        elif card.get("layout") == "comparison":
+            text(48, 120, 25, card["columns"][0], bold=True)
+            text(664, 120, 25, card["columns"][1], bold=True)
+            box(636, 156, 2, 440, "missing", "80")
+            for index, row in enumerate(card["rows"]):
+                y = 162 + index * 31
+                if "path" in row:
+                    text(48, y, 22, row["path"], row["status"], bold=True)
+                else:
+                    if row["status"] != "equal":
+                        box(44, y - 1, 1188, 30, row["status"], "ED")
+                    text(48, y, 24, row["expected"], row["status"])
+                    text(664, y, 24, row["actual"], row["status"])
+            for index, line in enumerate(wrapped(card["note"], 100)):
+                text(48, 614 + index * 23, 18, line, "missing")
+        else:
+            for index, line in enumerate(lines):
+                text(48, 148 + index * 33, 26, line)
+        text(48, 670, 18, footer, "missing")
     path.write_text("\n".join(header) + "\n", encoding="utf-8")
 
 
 def run_ffmpeg(binary, arguments, timeout):
-    result = ffmpeg(binary, ["-v", "info", "-y", "-threads", "1", "-filter_threads", "1", *arguments], timeout)
-    if result.returncode:
+    result = ffmpeg(binary, ["-v", "level+info", "-xerror", "-y", "-threads", "1", "-filter_threads", "1", *arguments], timeout)
+    # Some decoders log damaged frames but return zero, even with -xerror.
+    # Never turn error-concealed or duplicated source frames into successful evidence.
+    if result.returncode or re.search(r"\[(?:error|fatal|panic)\]", result.stderr, re.IGNORECASE):
         raise RecordError("ffmpeg could not build the review video: " + result.stderr.strip()[-800:], code=3)
     # libass first logs a missing glyph in the primary font, then may find a
     # suitable CJK fallback. Only the final failure means text is unreadable.
@@ -314,19 +538,20 @@ def encode(binary, scratch, segments, sources, timeout):
         if segment["kind"] == "card":
             card = segment["card"]
             duration = card["duration_s"]
-            subtitle_file(captions, card["title"], card["lines"], card["footer"], duration)
+            subtitle_file(captions, card["title"], card["lines"], card["footer"], duration, card=card)
             inputs = ["-f", "lavfi", "-i", f"color=c=0x10151c:s={WIDTH}x{HEIGHT}:r={FPS}"]
             filters = []
         else:
             duration = segment["end_s"] - segment["start_s"]
-            subtitle_file(captions, segment["label"], [], "", duration, overlay=True)
+            subtitle_file(captions, segment["label"], [], "", duration, overlay=True, panels=segment.get("overlay"))
             inputs = ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,
                       "-ss", str(segment["start_s"]), "-i", str(sources[segment["artifact"]])]
             # Reserve a separate heading band: source UI pixels must never be
             # hidden behind the role/correlation label.
-            filters = [f"scale={WIDTH}:{HEIGHT - 90}:force_original_aspect_ratio=decrease",
-                       f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:90+({HEIGHT - 90}-ih)/2", "setsar=1", f"fps={FPS}", "setpts=PTS-STARTPTS",
-                       "drawbox=x=0:y=0:w=iw:h=90:color=black@0.65:t=fill"]
+            filters = [f"scale={WIDTH}:{HEIGHT - OVERLAY_HEIGHT}:force_original_aspect_ratio=decrease",
+                       f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:{OVERLAY_HEIGHT}+({HEIGHT - OVERLAY_HEIGHT}-ih)/2",
+                       "setsar=1", f"fps={FPS}", "setpts=PTS-STARTPTS",
+                       f"drawbox=x=0:y=0:w=iw:h={OVERLAY_HEIGHT}:color=black@0.65:t=fill"]
         # Temporary names contain only controlled ASCII; subtitle syntax never sees record strings.
         filters.append("subtitles=" + str(captions))
         result = run_ffmpeg(binary, [*inputs, "-map", "0:v:0", "-an", "-map_metadata", "-1",
@@ -378,11 +603,12 @@ def create(out, use_case_id, run_id, timeout):
                 raise RecordError("a use-case review movie requires a head or base attempt")
             digest = scenarios.use_case_input_digest(out, record, context["plan"], context["run"],
                                                      evaluation=evaluation, broken=broken)
-            overall = scenarios.evaluate_use_cases(out, record, evaluation=evaluation, broken=broken,
-                                                   invalid=invalid, require_video=False)[use_case_id]
+            # Show the actual shared evaluation snapshot, including delivery gaps.
+            # The movie being encoded is not registered yet. Do not invent a
+            # movie-only success/Partial rule or predict that it will pass the gate.
+            use_cases = scenarios.evaluate_use_cases(out, record, evaluation=evaluation, broken=broken, invalid=invalid)
+            overall = use_cases[use_case_id]
             context["review_problems"] = scenarios.review_problems(out, record, context["plan"], context, evaluation=evaluation)
-            if context["review_problems"] and overall["status"] == "Verified":
-                overall = {**overall, "status": "Partial"}
             arts = {artifact["id"]: artifact for artifact in record["artifacts"]}
             criteria = {criterion["id"]: criterion for criterion in record["criteria"]}
             observed = {cp["id"]: cp for cp in (context.get("manifest") or {}).get("checkpoints", [])}
@@ -391,9 +617,12 @@ def create(out, use_case_id, run_id, timeout):
                 criterion = criteria.get(checkpoint["criterion"])
                 found = (scenarios.segment_reviews(criterion, evaluation[criterion["id"]], arts, video, context["state"])
                          if video and criterion else ())
-                result["reviews"] = [{"at_s": frame["at_s"], "status": status[0], "expected": observation["expected"],
+                result["reviews"] = [{"at_s": frame["at_s"], "artifact": frame["id"],
+                                      "status": status[0], "expected": observation["expected"],
                                       "observed": observation["observed"]} for observation, status, frame in found]
-            segments = story(context, overall, digest, record["meta"].get("lang", "ja"), evaluation)
+            effective = copy.deepcopy(evaluation)
+            scenarios.apply_use_case_ceilings(record, effective, use_cases)
+            segments = story(context, overall, digest, record["meta"].get("lang", "ja"), effective)
             origins, frozen = {}, {}
             for aid in source_ids(context):
                 artifact = arts.get(aid)

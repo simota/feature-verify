@@ -157,15 +157,58 @@ that show the state before, the transition and the state after, and cite each
 in its own observation (a sheet cited as evidence is `weak`), naming its time in `observed`. Without ffmpeg, the
 `video` level stays unverified and the limitation names the command.
 
-## Captions and narration
+## Use-case review movies
 
 Use-case review videos are a separate presentation produced by
-`scripts/use_case_video.py`. Their ordered clips, expected/actual evidence
-cards and computed summary are saved in a `review_video` artifact. It is
-silent and leaves the original video/audio untouched. Inspect every displayed
-checkpoint against the underlying raw recording or output attachment, and
-regenerate the movie if its evidence or judgments change. A review video or
-its success card never substitutes for a raw video's keyframe observation.
+`scripts/use_case_video.py`, saved as a `review_video` artifact. After the last
+checks and raw-keyframe observations have been merged, generate the selected
+head and base attempts separately, then render and gate:
+
+```sh
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002  # actual head ID
+python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004  # actual base ID
+python3 <skill>/scripts/render.py <out>
+python3 <skill>/scripts/contract_check.py <out>
+```
+
+The silent 1280 × 720, 24 fps movie begins with the selected use case,
+Before/base or After/head, run, systems, checkpoint counts and evaluated
+result. It then shows every planned checkpoint in order, even if execution
+stopped before reaching one. Its ID/name, position, system/kind, AC, status,
+source artifact IDs and available measured review times identify the check.
+The original clip's whole `start_s` / `end_s` interval plays at normal speed,
+with annotations in a separate top band so the source UI remains visible.
+The source video/audio, screenshots and output bytes are not edited.
+
+Expected / Actual cards align corresponding JSON fields and array positions,
+retain types and distinguish matches, differences and missing values. `false`,
+`0`, `null`, `""` and an absent key are never interchangeable; an uncaptured
+checkpoint says **NOT CAPTURED / 未収集**. Long values, keys and Japanese or
+English descriptions continue across wrapped, paginated cards with enough
+reading time for their content. Literal braces, backslashes and control
+characters are displayed as escapes, not interpreted as ASS commands.
+Safety limits cause an explicit refusal, not silent clipping or omission.
+The display comparison does not determine any verdict. Color reinforces
+status text: success green, failure red, incomplete evidence yellow and
+missing capture grey.
+
+The closing summary retains all checkpoint results, AC effective verdicts,
+failures/gaps and run/commit/correlation identities, along with the input
+digest and a derived-material notice. In the dashboard, checkpoint links
+seek the same use case and run's embedded movie; they are keyboard links and
+remain timestamped MP4 links when JavaScript is unavailable. Before and After
+never share a player target. Inspect every checkpoint against its underlying
+raw recording or output attachment. A review movie or its success card never
+substitutes for a raw video's keyframe observation.
+
+Both the main result and AC effective verdicts are a snapshot of the shared
+evaluation **immediately before generation**. They do not yet include saving
+this movie. A first movie can therefore say Partial because a required review
+movie was still absent. After generation, the newly rendered dashboard and
+`contract_check.py` give the current completion result. This does not weaken
+the gate: original-evidence SHA-256 checks, run ownership, complete ordered
+chapters and the input digest remain required. Regenerate after any evidence
+or judgment change; a stale movie is not made current by re-rendering HTML.
 
 For a use-case movie to satisfy completion, its selected head attempt must
 itself be complete and passing. Every UI/admin checkpoint in that movie needs
@@ -177,6 +220,28 @@ same review for every reached UI/admin checkpoint, with `state: "before"`;
 an observed match or mismatch counts as a review, while unreached checkpoints
 remain explicitly missing. Other repeated head attempts still need complete
 automatic evidence but do not require duplicate manual keyframe reviews.
+
+### レビュー動画と一次証拠の区別
+
+レビュー動画は、冒頭の結果・対象範囲、全CPの詳細と期待値/実測値比較、元映像の
+該当区間、最後の結果・根拠サマリーで構成します。Beforeはbase、Afterはheadの
+別動画です。到達できないbaseのCPは未収集と表示し、失敗や証拠不足を省略しません。
+JSONの型・ネスト・配列を保持し、長い値をページ分割して全表示します。色だけでなく
+文字でも判定と差分を示し、元映像のUIには字幕を重ねません。
+
+動画内の主結果とAC実効判定は生成直前の評価で、この動画自身の保存はまだ反映されて
+いません。初回生成時に必要な動画が未保存ならPartialと表示されることがあります。
+生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
+ダッシュボードのCPリンクは同じUC・RUNの動画へ移動し、JavaScriptが無効でも
+時刻付きMP4リンクとして利用できます。
+
+動画は確認しやすく並べた派生成果物で、一次証拠を増やすものではありません。
+元動画のキーフレームを測定時刻とともに確認し、DB・出力の実測データも照合します。
+比較表示だけでは判定を変更できません。元証拠や評価を変更した場合はレビュー動画を
+再生成してからダッシュボードを更新し、ゲートを実行します。生成失敗時は成功成果物を
+登録せず、不足と失敗理由を報告します。
+
+## Captions and narration
 
 Every raw video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each

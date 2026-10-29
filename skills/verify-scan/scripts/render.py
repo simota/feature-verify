@@ -49,8 +49,9 @@ the scroll), and cards for each section.
 The page reads completely without script. One fixed inline script, allowed by
 its SHA-256 in the Content-Security-Policy and no other, adds filtering by
 verdict and text, sortable tables, evidence filters, a theme switch, expand
-and collapse, the swipe and onion-skin sliders, the sidebar's position, and
-keyboard navigation in the image viewer (a CSS-only viewer without it).
+and collapse, the swipe and onion-skin sliders, the sidebar's position,
+checkpoint links that seek their own run's review player, and keyboard
+navigation in the image viewer (a CSS-only viewer without it).
 Record text is only ever escaped into the page, never handed to
 the script as code. The policy allows media only from the output directory,
 which opens offline as a unit, and inline captions. The page carries
@@ -454,6 +455,7 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .players{display:flex;flex-wrap:wrap;gap:16px}.player{flex:1 1 320px;max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
 .use-case{padding:20px;margin:16px 0}.use-case h3{font:650 1rem var(--sans)}
 .uc-attempt{margin-top:12px}.uc-movie{max-width:960px}.uc-movie video{width:100%;background:#000;border-radius:6px}
+.uc-movie video:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 .uc-checkpoints{display:grid;gap:12px;padding:0;list-style:none}.uc-checkpoint{border:1px solid var(--line);border-radius:6px;padding:14px}
 .uc-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .uc-values pre{font:.8rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;padding:10px;background:var(--surface-2)}
@@ -522,7 +524,25 @@ th.addEventListener("click",go);th.addEventListener("keydown",function(e){if(e.k
 d.addEventListener("input",function(e){var t=e.target,m=t.getAttribute&&t.getAttribute("data-mix"),v=t.closest&&t.closest(".view");
 if(!m||!v)return;if(m==="swipe")v.style.setProperty("--pos",t.value+"%");else v.style.setProperty("--op",String(t.value/100));});
 var lbs=all(".lb");function show(id){location.replace("#"+id);}
+var pendingReviewSeek=null;
+function seekReview(link,e){
+if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+var player=d.getElementById(link.getAttribute("data-review-player")),value=link.getAttribute("data-review-start"),start=Number(value);
+if(!player||player.tagName!=="VIDEO"||!value||!Number.isFinite(start)||start<0
+||player.closest(".uc-attempt")!==link.closest(".uc-attempt")
+||link.getAttribute("href")!==player.getAttribute("src")+"#t="+value)return;
+if(pendingReviewSeek)pendingReviewSeek();
+function apply(){if(!Number.isFinite(player.duration)||start>=player.duration)return false;
+try{player.currentTime=start;}catch(err){return false;}
+player.focus();player.scrollIntoView({block:"nearest"});return true;}
+if(player.readyState>0){if(apply())e.preventDefault();return;}
+function clear(){player.removeEventListener("loadedmetadata",ready);player.removeEventListener("error",failed);pendingReviewSeek=null;}
+function ready(){clear();if(!apply())location.href=link.href;}
+function failed(){clear();location.href=link.href;}
+pendingReviewSeek=clear;player.addEventListener("loadedmetadata",ready);player.addEventListener("error",failed);
+e.preventDefault();player.load();}
 d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
+var chapter=t.closest("a[data-review-player]");if(chapter){seekReview(chapter,e);return;}
 var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();show(lb.getAttribute("href").slice(1));return;}
 if(t.closest("a[href='#close']")||(t.classList&&t.classList.contains("lb"))){e.preventDefault();show("close");return;}
 var f=t.closest("[data-vf]");if(f){var want=f.getAttribute("data-vf");vf=(f.tagName==="A"&&vf===want)?"all":want;if(q&&f.tagName==="A")q.value="";filterCriteria();}
@@ -1208,6 +1228,7 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
                      and all(aid in arts and aid not in broken for aid in movie.get("sources", []))]
             movie = fresh[-1] if fresh else movies[-1] if movies else None
             current = bool(movie and movie in fresh)
+            player_id = f'review-{plan["id"]}-{run["id"]}-{movie["id"]}' if movie else None
             parts.append(f'<details class="uc-attempt" open><summary><a href="#{esc(run["id"])}">{esc(run["id"])}</a>'
                          f' · {esc(t[state])} · {chip(attempt["status"])} · {esc(correlation)}</summary>'
                          f'<p class="note">{esc(t["uc_correlation"])}: {esc(correlation)} · '
@@ -1215,7 +1236,9 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             if movie and movie["id"] not in broken:
                 parts.append(f'<div class="uc-movie"><h4>{esc(t["uc_movie"])}</h4>'
                              + ('' if current else f'<p class="note weak">{esc(t["uc_stale"])}</p>')
-                             + f'<video controls preload="metadata" src="{href(movie)}"></video>'
+                             + f'<video id="{esc(player_id)}" controls preload="metadata" tabindex="0" '
+                             f'aria-label="{esc(t["uc_movie"])} · {esc(plan["id"])} · {esc(t[state])} · {esc(run["id"])}" '
+                             f'src="{href(movie)}"></video>'
                              f'<p class="note">{link(movie, movie["id"])} · sha256:{esc(movie["sha256"][:12])}</p></div>')
             else:
                 parts.append(f'<p class="note weak">{esc(t["uc_no_movie"])}</p>')
@@ -1223,7 +1246,12 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
                 parts.append('<ul class="note">' + ''.join(f'<li>{esc(problem)}</li>' for problem in attempt["problems"]) + '</ul>')
             actuals = {item["id"]: item for item in manifest.get("checkpoints", [])}
             evaluated = {item["id"]: item for item in attempt.get("checkpoints", [])}
-            chapters = {item["checkpoint"]: item for item in movie.get("chapters", [])} if current else {}
+            # Shape/range validation happens on record load. A mismatched chapter list
+            # must not offer misleading jumps even while the gate reports the defect.
+            chapter_list = movie.get("chapters", []) if current else []
+            chapters = ({item["checkpoint"]: item for item in chapter_list}
+                        if [item["checkpoint"] for item in chapter_list] == [cp["id"] for cp in plan["checkpoints"]]
+                        else {})
             parts.append(f'<h4>{esc(t["uc_checkpoints"])}</h4><ol class="uc-checkpoints">')
             for checkpoint in plan["checkpoints"]:
                 cid = checkpoint["id"]
@@ -1241,7 +1269,11 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
                              f'<div><b>{esc(t["uc_actual"])}</b><pre>{esc(observed)}</pre></div></div>')
                 links = []
                 if cid in chapters:
-                    links.append(f'<a href="{href(movie)}#t={chapters[cid]["start_s"]:g}">{esc(t["uc_jump"])}</a>')
+                    start = str(chapters[cid]["start_s"])
+                    links.append(f'<a href="{href(movie)}#t={start}" data-review-player="{esc(player_id)}" '
+                                 f'data-review-start="{start}" aria-controls="{esc(player_id)}" '
+                                 f'aria-label="{esc(t["uc_jump"])}: {esc(cid)} · {esc(t[state])} · {esc(run["id"])}">'
+                                 f'{esc(t["uc_jump"])}</a>')
                 video = actual.get("video", {})
                 if video.get("artifact") in arts and video["artifact"] not in broken:
                     source = arts[video["artifact"]]
