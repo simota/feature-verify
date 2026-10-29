@@ -61,6 +61,29 @@ cites a reviewed observation of each; without the before one it is `weak`
 - A head picture, an earlier session's picture or a mock is never a before
   picture: the record ties each one to the base commit
 
+## Initial display and loading states
+
+For UI values and states (`reference/ui-state.md`), plan the exact observation
+point as well as the value: fresh entry before editing, a held pending
+response, settled data, or a specified reset/reopen path. Capture screenshots
+at those points and review keyframes spanning the relevant transition; a
+final screenshot after filling the form cannot establish its initial values.
+Use the same preconditions and observation point at both pinned revisions.
+
+The observation's `state: "before"` means the base revision, not the moment
+before a click or before data arrives. Both a head screenshot of the initial
+display and a head screenshot after loading have `state: "after"` (the
+default); distinguish their behaviour in the criteria and expectations, not
+by inventing new record states. Identical base/head pictures still leave the
+visual level weak under the existing rule; document that limitation for an
+unchanged default and retain its behavioural test evidence.
+
+A screenshot can show a value or apparent selection, but cannot by itself
+prove an input's stored value, disabled semantics or absence of an overwrite.
+Keep the corresponding unit/e2e assertions. A planned loading or empty state
+is reviewable evidence for that criterion; an unintended loading screen is
+not evidence for the settled result.
+
 ## Sources, in order of preference
 
 1. Media a head e2e run wrote, registered by `run_capture.py --collect` — the
@@ -169,8 +192,10 @@ record `narration not made: <reason>` in `limitations`.
    open the image with the image-reading tool and describe what is there in
    `observed`, in the same terms
 3. `matches` is true only when every part of `expected` is visibly present.
-   Unreadable, cropped, loading or blank images are `matches: false` with the
-   reason
+   Unreadable or cropped images, and loading or blank images when the
+   expectation requires a settled result, are `matches: false` with the
+   reason. A loading or empty state matches only when it is the explicitly
+   planned state and its expected indicators are visible
 4. Look beyond the criterion: overlapping text, an error toast, a console
    error banner, a broken layout. Each one goes in `limitations` or
    `decisions`, even when the criterion matches

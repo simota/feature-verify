@@ -73,6 +73,12 @@ export default defineConfig(base, {
 assertions. Playwright records video at a reduced size unless `size` is set;
 the setting above keeps keyframes at the viewport's size.
 
+An end-of-test screenshot after editing cannot show the original defaults.
+For initial-state criteria, use an existing initial-only test or usable video
+keyframes, a manual initial capture, or (when changes were requested) a named
+screenshot immediately after the initial assertions and before editing.
+An overlay still adds no assertions; missing initial assertions remain a gap.
+
 A check cites one head run; the gate finds the other head runs of the same
 test itself and requires every one to pass. Cite a case as
 `<classname>::<name>` as the JUnit file names it (Playwright's classname is the
@@ -120,3 +126,32 @@ With test changes committed, drop `--overlay` and `--config` and keep the rest.
 
 The assertion checks the state the criterion names (text, URL, stored record,
 response), not that a page loaded. Waiting for a selector is not an assertion.
+
+## Initial display and lifecycle
+
+For UI criteria, apply `reference/ui-state.md` at these observation points:
+
+- Enter with an isolated context and explicit URL, authentication and fixture
+  state. A fresh-entry case has no saved form values, stale query parameters
+  or application cache that could supply the expected default. Preserve the
+  authentication required by the criterion rather than blindly clearing all
+  storage. Test restoration separately with known saved values, including
+  conflicts between sources only when their precedence is specified.
+- After navigation or opening the component, assert actual input values,
+  selected options, checked/expanded states, enabled/disabled controls and
+  error visibility as specified, before filling, choosing or toggling them.
+  Inspect values and semantic states, not just placeholder text or CSS.
+- For data-driven defaults, control the response with the repository's
+  existing deferred fixture or request interception: hold it pending, assert
+  the pending UI, then resolve or reject it and assert the settled UI. A fixed
+  sleep or a retrying assertion that only waits for the final value misses
+  incorrect initial states. Cover late responses overwriting a user's edit
+  only when that interaction is in scope and its expected outcome is defined.
+- Change the value, then exercise the specified reset, clear, reopen, reload
+  or navigation path and assert whether values reset or persist. Reset to a
+  default and restoration of saved input are different contracts; do not
+  assume every path should clear the form.
+
+These are test-mapping requirements, not authorization to change tests or
+fixtures. If existing tests skip a required observation point and test changes
+were not requested, report that gap and the affected criterion's limitation.

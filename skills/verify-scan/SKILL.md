@@ -39,6 +39,18 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
   (`reference/criteria.md`). Criteria come from the request, issue, spec or
   PR text; tests are evidence for them, not their source. Reading tests first
   turns "what was tested" into "what was required"
+- **Check UI initial values and states before interaction**
+  (`reference/ui-state.md`). For each affected component and composed screen,
+  inventory the source-defined defaults and starting states before reading
+  tests: values, selections, enabled/disabled, visible/expanded, loading and
+  validation state. Cover first mount, pending/settled data, restoration and
+  reset/re-entry where applicable. Map each independent expectation to a
+  criterion and each missing assertion to a gap; a test that fills a field
+  first does not prove its initial value. Distinguish omitted inputs from
+  explicit `false`, `0`, empty strings and `null` according to the contract.
+  Record unspecified defaults or precedence as decisions, never invent them.
+  UI initial state is a moment within either revision; observation `state`
+  still means head (`after`) or base (`before`)
 - **Find how this repo runs its tests**: the unit and e2e commands, how each
   emits JUnit XML, where e2e writes screenshots and videos. Prefer the
   repository's own scripts and configuration over new tooling. Check a command
@@ -87,8 +99,8 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 
 | Phase | Do | Reference |
 |---|---|---|
-| SCOPE | `python3 <skill>/scripts/record.py init <out> --feature "<one line>" --repo <repo> --head <sha> --base <sha> --lang en --assessor "<host> (<model>)"` (or `--lang ja`: always passed, in the requester's language; `--assessor` names you, so the dashboard can tell your own reviews from another reviewer's). Derive criteria from the source (one observable behaviour each, with its source cited), assign levels, merge them without checks yet | `reference/criteria.md` |
-| PLAN | Map each criterion to existing tests by reading them; list gaps. Write missing tests only if asked; otherwise a gap stays a gap. A test change follows the *Test changes* row. Decide the e2e capture path (`reference/e2e.md`). Merge each visual/video/output criterion's `expected` text now, after and `before:`, and each perf criterion's `budget` | `reference/unit-tests.md`, `reference/e2e.md`, `reference/visual-evidence.md`, `reference/perf.md` |
+| SCOPE | `python3 <skill>/scripts/record.py init <out> --feature "<one line>" --repo <repo> --head <sha> --base <sha> --lang en --assessor "<host> (<model>)"` (or `--lang ja`: always passed, in the requester's language; `--assessor` names you, so the dashboard can tell your own reviews from another reviewer's). Derive criteria from the source (one observable behaviour each, with its source cited), including applicable UI initial values and states, assign levels, merge them without checks yet | `reference/criteria.md`, `reference/ui-state.md` |
+| PLAN | Map each criterion to existing tests by reading them; list gaps, including initial-state assertions missing before interaction and the relevant pending, restored and reset states. Write missing tests only if asked; otherwise a gap stays a gap. A test change follows the *Test changes* row. Decide the e2e capture path (`reference/e2e.md`). Merge each visual/video/output criterion's `expected` text now, after and `before:`, and each perf criterion's `budget` | `reference/unit-tests.md`, `reference/e2e.md`, `reference/visual-evidence.md`, `reference/perf.md`, `reference/ui-state.md` |
 | RUN | In this order: unit suite once → create the e2e overlay → e2e suite twice → (FALSIFY's e2e base/mutant runs) → delete the overlay → output and perf probe runs, base and head alternated (`reference/perf.md`) → manual captures, at head and (`--state before`) in the base worktree. Every run through `run_capture.py --label head` with `--junit` (required; relative to `--cwd`) and (e2e) `--collect`. Exit 3 means the run was recorded but cannot count, and its printed marker says what to do: `DIRTY` — clean the checkout and run again; `UNUSABLE` — fix the cause; after a head unit, e2e or perf run the level cannot be `ok` in this output directory, so start over in a new one, and any other run is captured again; `NO COUNTEREXAMPLE` — see `reference/falsification.md` | `reference/unit-tests.md`, `reference/e2e.md` |
 | FALSIFY | Every criterion's tests run in a `base` run (their before result), with `--collect` for e2e so its media are the before pictures. For each criterion's key tests: a `base` run in a worktree at `meta.base` with the new tests overlaid, or a `mutant` run in its own worktree at `meta.head` with the feature's non-test code (a file `git diff --name-only <base> <head>` lists) deliberately broken — both need the pinned base. Mark those checks `proof` | `reference/falsification.md` |
 | OBSERVE | `keyframes.py` for each cited video (`--scene 0.02` for transitions), before and after; open its contact sheet, then each screenshot and keyframe you consider; cite the usable ones in observations that repeat `expected`, a before one with `"state": "before"` | `reference/visual-evidence.md` |
