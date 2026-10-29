@@ -42,6 +42,7 @@ limitations; the dashboard still shows the captions).
 """
 import argparse
 import contextlib
+from fractions import Fraction
 import hashlib
 import math
 from pathlib import Path
@@ -53,7 +54,7 @@ import tempfile
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from keyframes import VIDEO_FORMATS, ffmpeg, recorded_video  # noqa: E402
+from keyframes import VIDEO_FORMATS, ffmpeg, ffmpeg_failed, recorded_video, validate_video  # noqa: E402
 from vrecord import (RecordError, artifact_problems, locked, register_artifact, registering,  # noqa: E402
                      safe_artifact_path, save, sha256_file, wait_for_own_children)
 
@@ -139,8 +140,16 @@ def one_line(text):
     return " ".join(str(text).split()).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def rounded_units(seconds, scale):
+    """Keep normal float rounding; use exact arithmetic only on overflow."""
+    value = seconds * scale
+    return round(value) if type(value) is int or math.isfinite(value) else round(Fraction(seconds) * scale)
+
+
 def stamp(seconds):
-    millis = round(seconds * 1000)
+    # Multiplying a finite timestamp by 1000 can overflow a float. The fallback
+    # keeps extreme-but-valid records renderable without changing old captions.
+    millis = rounded_units(seconds, 1000)
     return f"{millis // 3_600_000:02d}:{millis // 60_000 % 60:02d}:{millis // 1000 % 60:02d}.{millis % 1000:03d}"
 
 
@@ -157,11 +166,21 @@ def paged(lined):
     """Displayed cues from cue_lines: each heading or observation on its own line, at most PLAYER_LINES
     of them at a time, so a long cue takes turns at the bottom instead of covering the video. Display
     only: the narration speaks, and its digest covers, webvtt(cues(...))."""
+    def boundary(start, end, index, count):
+        offset = (end - start) * index
+        if type(offset) is int or math.isfinite(offset):
+            return start + offset / count
+        # Divide before multiplying only when the original operation would
+        # overflow; ordinary captions retain their existing rounding.
+        return end if index == count else start + (end - start) * (index / count)
+
     timed = []
     for start, end, lines in lined:
         pages = [lines[i:i + PLAYER_LINES] for i in range(0, len(lines), PLAYER_LINES)]
         for i, page in enumerate(pages):
-            timed.append((start + (end - start) * i / len(pages), start + (end - start) * (i + 1) / len(pages),
+            begin = boundary(start, end, i, len(pages))
+            finish = boundary(start, end, i + 1, len(pages))
+            timed.append((begin, finish,
                           "\n".join(page)))
     return timed
 
@@ -177,7 +196,7 @@ def ass(timed):
     drawn at size 0). `{\\` (an override block) and `\\n`/`\\N` (a line break) are split by
     WORD_JOINER, so each cue shows its text as written; a newline (paged) is a line break."""
     def stamp_cs(seconds):
-        centis = round(seconds * 100)
+        centis = rounded_units(seconds, 100)
         return f"{centis // 360_000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
     lines = [*ASS_HEADER]
     for start, end, text in timed:
@@ -267,6 +286,11 @@ def speak_all(timed, speak, scratch, timeout):
                 raise RecordError("speech synthesis wrote no audio", code=3)
             if len(audio) != frames * frame_bytes:
                 raise RecordError("speech synthesis wrote incomplete audio", code=3)
+            begin = max(position, rounded_units(start, shape[2]))
+            # PCM WAV has 32-bit RIFF/data sizes. Reject an impossible gap
+            # before allocating silence or opening a writer with that size.
+            if (begin + frames) * frame_bytes > 0xffffffff - 36:
+                raise RecordError("narration timeline is too long for a WAV audio track", code=3)
             if params is None:
                 # Opening the writer before the first valid clip makes its close() raise
                 # '# channels not specified', hiding the actual synthesis error.
@@ -275,8 +299,11 @@ def speak_all(timed, speak, scratch, timeout):
                 joined.setparams((*shape, 0, "NONE", "not compressed"))
             elif shape != params:
                 raise RecordError("speech synthesis wrote cues in different audio formats", code=3)
-            begin = max(position, round(start * shape[2]))
-            joined.writeframes(b"\x00" * (begin - position) * shape[0] * shape[1])
+            silence = (begin - position) * frame_bytes
+            while silence:
+                size = min(silence, max(1, 65536 // frame_bytes) * frame_bytes)
+                joined.writeframes(b"\x00" * size)
+                silence -= size
             joined.writeframes(audio)
             position = begin + frames
     return track, position / params[2]
@@ -284,7 +311,10 @@ def speak_all(timed, speak, scratch, timeout):
 
 def mux(binary, source, track, captions, lang, target, timeout):
     audio, subtitle, form = CODECS[source.suffix.lower()]
-    proc = ffmpeg(binary, ["-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+    # Stream copy never asks the video decoder to inspect damaged packets.
+    # Validate the complete source first, then retain its original video bytes.
+    validate_video(binary, source, timeout)
+    proc = ffmpeg(binary, ["-v", "level+info", "-xerror", "-y", "-protocol_whitelist", "file,pipe",
                            "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
                            "-f", "wav", "-i", str(track), "-f", form, "-i", str(captions),
                            "-map", "0:v", "-map", "1:a", "-map", "0:a?", "-map", "2:s",
@@ -294,7 +324,7 @@ def mux(binary, source, track, captions, lang, target, timeout):
                            "-disposition:a", "0", "-disposition:a:0", "default",
                            "-metadata:s:a:0", f"language={LANGUAGE_TAG.get(lang, 'und')}",
                            "-metadata:s:s:0", f"language={LANGUAGE_TAG.get(lang, 'und')}", str(target)], timeout)
-    if proc.returncode != 0 or not target.is_file():
+    if ffmpeg_failed(proc) or not target.is_file() or not target.stat().st_size:
         raise RecordError(f"ffmpeg could not add the narration: {proc.stderr.strip()[:300]}", code=3)
 
 

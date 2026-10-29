@@ -150,8 +150,11 @@ review it; do not guess a narrower range or use a duration beyond its end.
 The recorder checks freshness, copies the manifest and referenced files, and
 resolves their paths to run-owned artifact IDs. Re-evaluation uses the saved
 bytes, not the original checkout. Every checkpoint in one attempt must use
-that attempt's correlation ID and system revisions. Never combine checkpoints
-from different attempts to create a complete scenario.
+that attempt's correlation ID and system revisions, and the manifest must
+list the observed checkpoints in their planned order. A partial base attempt
+may omit checkpoints, but it must preserve the relative order of those it
+reached. Reordered results cannot count as a valid attempt.
+Never combine checkpoints from different attempts to create a complete scenario.
 
 ## Connect DB values to the same business entity
 

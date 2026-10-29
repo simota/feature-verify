@@ -282,9 +282,9 @@ def validate_record(record):
                 and re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]), f"{artifact['id']}: invalid SHA-256")
         require(type(artifact.get("bytes")) is int and artifact["bytes"] >= 0,
                 f"{artifact['id']}: invalid byte count")
-        for key in ("run", "derived_from"):
+        for key, prefix in (("run", "RUN"), ("derived_from", "ART"), ("use_case", "UC")):
             if key in artifact:
-                identifier(artifact[key], "RUN" if key == "run" else "ART", f"{artifact['id']}.{key}")
+                identifier(artifact[key], prefix, f"{artifact['id']}.{key}")
         if "manual" in artifact:
             require(type(artifact["manual"]) is bool, f"{artifact['id']}: invalid manual flag")
         for key in ("origin", "source", "note", "captured", "tts", "voice"):

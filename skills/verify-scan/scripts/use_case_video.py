@@ -26,7 +26,7 @@ import tempfile
 import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from keyframes import VIDEO_FORMATS, ffmpeg  # noqa: E402
+from keyframes import VIDEO_FORMATS, ffmpeg, ffmpeg_failed  # noqa: E402
 from review_text import MISSING, comparison_rows  # noqa: E402
 from vrecord import (COMPARISON_LABELS, RecordError, artifact_problems, finite_number, load, locked,  # noqa: E402
                      register_artifact, registering, safe_artifact_path, save,
@@ -501,11 +501,13 @@ def subtitle_file(path, title, lines, footer, duration, overlay=False, card=None
     path.write_text("\n".join(header) + "\n", encoding="utf-8")
 
 
-def run_ffmpeg(binary, arguments, timeout):
-    result = ffmpeg(binary, ["-v", "level+info", "-xerror", "-y", "-threads", "1", "-filter_threads", "1", *arguments], timeout)
+def run_ffmpeg(binary, arguments, timeout, cwd=None):
+    options = {} if cwd is None else {"cwd": cwd}
+    result = ffmpeg(binary, ["-v", "level+info", "-xerror", "-y", "-threads", "1", "-filter_threads", "1", *arguments],
+                    timeout, **options)
     # Some decoders log damaged frames but return zero, even with -xerror.
     # Never turn error-concealed or duplicated source frames into successful evidence.
-    if result.returncode or re.search(r"\[(?:error|fatal|panic)\]", result.stderr, re.IGNORECASE):
+    if ffmpeg_failed(result):
         raise RecordError("ffmpeg could not build the review video: " + result.stderr.strip()[-800:], code=3)
     # libass first logs a missing glyph in the primary font, then may find a
     # suitable CJK fallback. Only the final failure means text is unreadable.
@@ -557,6 +559,12 @@ def publish_encoded(source, target, expected_bytes=None):
 
 def encode(binary, scratch, segments, sources, timeout):
     """Return movie and chapter times, retaining every ordered checkpoint."""
+    # Resolve PATH entries relative to the caller before changing the encoder's
+    # cwd. shutil.which can itself return a relative path (e.g. PATH=bin).
+    executable = shutil.which(binary)
+    if executable is not None:
+        binary = os.path.abspath(executable)
+    scratch = scratch.resolve()
     duration_by_source = {}
     for segment in segments:
         if segment["kind"] != "clip":
@@ -589,7 +597,7 @@ def encode(binary, scratch, segments, sources, timeout):
             duration = segment["end_s"] - segment["start_s"]
             subtitle_file(captions, segment["label"], [], "", duration, overlay=True, panels=segment.get("overlay"))
             inputs = ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,
-                      "-ss", str(segment["start_s"]), "-i", str(sources[segment["artifact"]])]
+                      "-ss", str(segment["start_s"]), "-i", str(sources[segment["artifact"]].resolve())]
             # Reserve a separate caption band at the bottom: source UI pixels must
             # never be hidden behind the role/correlation label.
             filters = [f"scale={WIDTH}:{HEIGHT - OVERLAY_HEIGHT}:force_original_aspect_ratio=decrease"
@@ -597,13 +605,15 @@ def encode(binary, scratch, segments, sources, timeout):
                        f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:({HEIGHT - OVERLAY_HEIGHT}-ih)/2",
                        "setsar=1", f"fps={FPS}", "setpts=PTS-STARTPTS",
                        f"drawbox=x=0:y={HEIGHT - OVERLAY_HEIGHT}:w=iw:h={OVERLAY_HEIGHT}:color=black@0.72:t=fill", COLOR_TAGS]
-        # Temporary names contain only controlled ASCII; subtitle syntax never sees record strings.
-        filters.append("subtitles=" + str(captions))
+        # Only the generated basename enters filtergraph syntax. The temporary
+        # parent path can contain commas, quotes, brackets or colons; pass it
+        # as cwd instead of trying to escape it through two filter parsers.
+        filters.append("subtitles=" + captions.name)
         result = run_ffmpeg(binary, [*inputs, "-map", "0:v:0", "-an", "-map_metadata", "-1",
                                     "-vf", ",".join(filters), "-t", f"{duration:.9f}",
                                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
                                     "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "1",
-                                    "-progress", "pipe:1", str(working)], timeout)
+                                    "-progress", "pipe:1", str(working)], timeout, cwd=scratch)
         frames = progress(result, "frame")
         if frames / FPS < duration - 1 / FPS - 0.001:
             raise RecordError("ffmpeg did not encode the complete checkpoint interval", code=3)

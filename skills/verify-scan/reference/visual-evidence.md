@@ -148,6 +148,12 @@ to interval positions marked `at_s_estimated`, or unknown times in scene mode.
 Repeated frame numbers make the times ambiguous even past `--max`; multiple
 duration headers (including `N/A`) leave the duration unknown. This also
 rejects log lines imitated by metadata keys containing newlines.
+Extraction refuses decoder errors even when ffmpeg returns zero; a damaged
+recording cannot silently turn missing or concealed frames into registered
+keyframe evidence. Narration also decodes the complete source before copying
+its video stream, and refuses decoder or muxing errors without registering a
+narrated copy. Recapture damaged media instead of treating a playable fragment
+as a complete recording.
 The flag distinguishes a reported time from an estimate; it does not promise
 sub-millisecond precision. Distinct frames within one millisecond can share a
 recorded time and be grouped in the filmstrip or captions. A
@@ -274,7 +280,8 @@ no observation cites it, and a frame is still reviewed through its keyframe.
 When observations change after it was made, the dashboard marks it out of date;
 run `narrate.py` again. Without a synthesizer or ffmpeg, or when the synthesizer
 writes no audio (a sandboxed `say` can), an unreadable WAV, an unsupported PCM
-format or an incomplete payload (exit 3), no narration is registered and the captions still show;
+format, an incomplete payload, or a timeline that exceeds PCM WAV's size limit
+(exit 3), no narration is registered and the captions still show;
 record `narration not made: <reason>` in `limitations`.
 
 ## Review protocol

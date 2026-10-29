@@ -1,5 +1,6 @@
 """Scenario completeness, correlated data, immutable plans and review-movie gates."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -123,6 +124,91 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(len(result["videos_by_state"]["after"]), 1)
         self.assertEqual(len(result["videos_by_state"]["before"]), 1)
         self.assertEqual(evaluate_all(self.out, load(self.out))[0]["AC-001"]["effective"], "Verified")
+
+    def test_reordered_head_checkpoints_cannot_verify_a_planned_flow(self):
+        self.attempts()
+        self.review()
+        record = load(self.out)
+        for run in record["runs"][:2]:
+            self.change_manifest(record, run, lambda manifest: manifest["checkpoints"].reverse())
+        save(self.out, record)
+        self.movies()  # Current movies cannot turn the reversed evidence into the planned flow.
+        result = self.evaluated()
+        self.assertNotEqual(result["status"], "Verified")
+        self.assertIn("checkpoint order", " ".join(result["problems"]))
+        self.assertTrue(all(not attempt["integrity_ok"] for attempt in result["attempts"][:2]))
+        self.assertEqual(evaluate_all(self.out, load(self.out))[0]["AC-001"]["effective"], "Partial")
+
+    def test_partial_base_checkpoints_must_keep_their_planned_order(self):
+        self.attempts(before_mode="missing-db")
+        self.review()
+        record = load(self.out)
+        self.change_manifest(record, record["runs"][-1], lambda manifest: manifest["checkpoints"].reverse())
+        save(self.out, record)
+        self.movies()
+        result = self.evaluated()
+        self.assertNotEqual(result["status"], "Verified")
+        self.assertIn("checkpoint order", " ".join(result["problems"]))
+        self.assertFalse(result["attempts"][-1]["integrity_ok"])
+        self.assertEqual(result["videos_by_state"]["before"], [])
+
+    def test_surrogate_paths_plan_text_and_results_survive_capture(self):
+        # POSIX paths use surrogateescape; JSON also permits an escaped lone surrogate.
+        # Both are preserved by record.py, so digesting and normalizing must preserve them too.
+        unusual = chr(0xdcff)
+        moved = self.tmp / ("app-" + unusual)
+        self.repo.rename(moved)
+        self.repo = moved
+        suite = self.repo / "scenario_suite.py"
+        suite.write_text(suite.read_text().replace('correlation = "order-"',
+                         'actual["escaped"] = chr(0xdcff)\ncorrelation = "order-"'))
+        fixtures.git(self.repo, "commit", "-q", "-am", "exercise escaped JSON values")
+        self.out = self.tmp / "escaped-report"
+        code, message = fixtures.quiet(fixtures.record.main, "init", str(self.out), "--repo", str(self.repo),
+                                       "--head", "HEAD", "--base", "HEAD~1", "--feature", "escaped plan",
+                                       "--require-use-cases")
+        self.assertEqual(code, 0, message)
+        plan = capture_fixtures.plan()
+        plan["title"] += unusual
+        for checkpoint in plan["checkpoints"]:
+            checkpoint["expected"]["after"]["escaped"] = unusual
+        self.merge({"criteria": [{"id": "AC-001", "statement": "Values survive capture", "levels": ["e2e"]}],
+                    "use_cases": [plan]})
+        code, message = self.capture()
+        self.assertEqual(code, 0, message)
+        record = load(self.out)
+        self.assertEqual(len(record["runs"]), 1)
+        run = record["runs"][0]
+        self.assertEqual(record["use_cases"][0]["title"], plan["title"])
+        self.assertEqual(run["cwd"], str(self.repo))
+        self.assertEqual(run["scenario"]["manifest"]["checkpoints"][0]["actual"]["escaped"], unusual)
+        result = self.evaluated(False)
+        self.assertEqual(result["attempts"][0]["status"], "ok", result["problems"])
+
+    def test_digest_preserves_utf8_and_distinguishes_literal_surrogate_escapes(self):
+        value = {"text": "注文 🛒"}
+        previous = hashlib.sha256(scenarios.canonical(value).encode("utf-8")).hexdigest()
+        self.assertEqual(scenarios.digest(value), previous)
+        self.assertNotEqual(scenarios.digest({"text": chr(0xdcff)}),
+                            scenarios.digest({"text": "\\udcff"}))
+
+    def test_explicit_null_scenario_is_rejected_before_evaluation(self):
+        self.assertEqual(self.capture()[0], 0)
+        record = load(self.out)
+        record["runs"][0]["scenario"] = None
+        with self.assertRaisesRegex(RecordError, "scenario"):
+            save(self.out, record)
+        # A malformed external record receives a controlled error from every reader.
+        (self.out / vrecord.RECORD).write_text(json.dumps(record))
+        with self.assertRaisesRegex(RecordError, "scenario"):
+            load(self.out)
+        for command in (fixtures.render.main, fixtures.contract_check.main):
+            with self.subTest(command=command.__module__):
+                code, message = fixtures.quiet(command, str(self.out))
+                self.assertEqual(code, 2, message)
+                self.assertIn("scenario", message)
+        del record["runs"][0]["scenario"]
+        validation.validate_record(record)  # An omitted optional field is still well formed.
 
     def test_digest_agrees_for_raw_capped_and_omitted_evaluation(self):
         self.attempts()

@@ -62,7 +62,10 @@ def exact_equal(first, second):
 
 
 def digest(value):
-    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+    # Match the record writer: preserve escaped lone surrogates (including POSIX
+    # filenames), without changing existing UTF-8 digests. JSON already escapes
+    # literal backslashes, so an escaped surrogate cannot collide with its text.
+    return hashlib.sha256(canonical(value).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 def plan_digest(use_case):
@@ -179,9 +182,9 @@ def validate_manifest(manifest, plan=None, normalized=False):
 
 
 def validate_scenario(run):
-    scenario = run.get("scenario")
-    if scenario is None:
+    if "scenario" not in run:
         return
+    scenario = run["scenario"]
     required = {"use_case", "run_token", "plan_sha256"}
     allowed = required | {"manifest", "manifest_artifact", "source_artifact"}
     require(isinstance(scenario, dict) and required <= set(scenario) and not set(scenario) - allowed,
@@ -299,6 +302,12 @@ def _attempt(out, record, plan, run, arts, broken, invalid):
     unknown = sorted(set(actual) - set(planned))
     if unknown:
         problems.append(f"unknown checkpoints: {', '.join(unknown)}")
+    # Missing base checkpoints remain visible gaps, but the ones reached must still
+    # follow the planned flow. Keep manifest order rather than matching IDs alone.
+    captured_order = [cp["id"] for cp in manifest["checkpoints"] if cp["id"] in planned]
+    planned_order = [pid for pid in planned if pid in actual]
+    if captured_order != planned_order:
+        problems.append("captured checkpoint order does not follow the planned order")
     trusted = not problems
     result["integrity_ok"] = trusted
     for pid, checkpoint in planned.items():

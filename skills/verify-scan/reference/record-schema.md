@@ -94,6 +94,10 @@ movie is a presentation of recorded evidence and is never an artifact that
 can satisfy an ordinary `video` observation. Raw recordings and keyframes
 remain necessary under the existing rules.
 
+An artifact's optional `use_case` field must be a valid `UC-001`-style ID
+whenever present, including on raw evidence. Invalid optional metadata is
+an unreadable-record error; it cannot reach the dashboard as an unchecked value.
+
 ## Level status
 
 | Status | Meaning |

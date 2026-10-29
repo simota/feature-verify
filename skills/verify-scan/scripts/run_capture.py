@@ -335,7 +335,7 @@ def read_metrics(path, state_before, since, problems, label):
         if state is None or state == state_before or state[3] / 1e9 < since - 1:
             problems.append(f"{label}: {path} was not written by this repetition")
             return {}
-        found = json.loads(path.read_text(encoding="utf-8"))
+        found = parse_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as exc:
         problems.append(f"{label}: {path} is not readable JSON ({exc})")
         return {}
@@ -683,7 +683,8 @@ def register_scenario(out, record, run, plan, token, raw, manifest, collected, p
                     clip["artifact"] = art["id"]
             validate_manifest(normalized, plan, normalized=True)
             kept = scratch / "scenario" / "manifest.json"
-            kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True),
+                            encoding="utf-8", errors="backslashreplace")
             artifact = register_artifact(out, record, kept, "other", run=run["id"],
                                          commit=run["commit"], origin="scenario-manifest.json")
             details.update(manifest=normalized, manifest_artifact=artifact["id"])
