@@ -18,7 +18,7 @@ SCENARIO_SUITE = textwrap.dedent('''\
     import json, os, sys
     from pathlib import Path
     mode = os.environ.get("SCENARIO_MODE", "normal")
-    before = Path("status.txt").read_text().strip() == "fail"
+    before = Path("status.txt").read_text().strip() == "fail" and "SCENARIO_PASS" not in os.environ
     result = Path("out")
     result.mkdir(exist_ok=True)
     body = "<failure message='feature missing'/>" if before else ""
@@ -186,6 +186,28 @@ class ScenarioCapture(unittest.TestCase):
         run = load(self.out)["runs"][-1]
         self.assertEqual(run["exit_code"], 1)
         self.assertEqual(run["scenario"]["manifest"]["checkpoints"][1]["actual"]["state"], "missing")
+
+    def test_a_scenario_gap_does_not_replace_a_mutant_runs_own_outcome(self):
+        # A mutant is never a use-case attempt: its exit code and diagnosis are its tests'.
+        mutant = self.tmp / "mutant"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(mutant), "HEAD")
+        for status, expected, said in (("fail", 0, "never a use-case attempt"), ("other", 3, "NO COUNTEREXAMPLE")):
+            with self.subTest(status=status):
+                (mutant / "status.txt").write_text(status + "\n")
+                code, message = self.capture("stale-manifest", label="mutant", cwd=mutant)
+                self.assertEqual(code, expected, message)
+                self.assertIn(said, message)
+                self.assertNotIn("UNUSABLE scenario", message)
+                self.assertIn("not written by this run", load(self.out)["runs"][-1]["scenario_problem"])
+
+    def test_a_base_scenario_gap_still_names_a_base_that_proves_nothing(self):
+        base = self.tmp / "base"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(base), "HEAD~1")
+        with mock.patch.dict(os.environ, {"SCENARIO_PASS": "1"}):
+            code, message = self.capture("stale-manifest", label="base", cwd=base)
+        self.assertEqual(code, 3, message)
+        self.assertIn("UNUSABLE scenario", message)
+        self.assertIn("NO COUNTEREXAMPLE (every case passed)", message)
 
     def test_unplanned_use_case_is_refused_before_running(self):
         code, message = self.capture(options=("--use-case", "UC-099"))

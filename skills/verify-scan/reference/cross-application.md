@@ -118,6 +118,9 @@ Repeat that command for a second independent head attempt. Use the normal
 overlay arguments from `reference/e2e.md` when capture configuration is
 untracked. Base attempts use `--label base --cwd <base-worktree>` and the same
 use case and manifest arguments; e2e mutant captures keep them as well. Follow `reference/falsification.md` for unchanged head tests.
+A head or base attempt with a scenario gap exits 3 after the run's own diagnosis (read both lines: a base that
+proves nothing still says so). A mutant is never a use-case attempt: its scenario gap is a note, and its exit
+code is that of its tests.
 
 The harness writes this shape; it is not an agent-authored result fragment:
 

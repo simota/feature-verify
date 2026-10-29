@@ -1176,7 +1176,7 @@ def filmstrip(video, arts, broken, cited, t, track=("", None, False), captions_l
     return "".join(parts)
 
 
-def use_cases_section(out, record, results, arts, broken, t):
+def use_cases_section(out, record, results, evaluation, arts, broken, t):
     """One review path per use case, retaining every head/base attempt and all gaps."""
     if not record.get("use_cases"):
         return ""
@@ -1201,7 +1201,7 @@ def use_cases_section(out, record, results, arts, broken, t):
             manifest = attempt.get("manifest") or {}
             state = "before" if run["label"] == "base" else "after"
             correlation = manifest.get("correlation_id", t["uc_missing"])
-            digest = scenarios.use_case_input_digest(out, record, plan, run)
+            digest = scenarios.use_case_input_digest(out, record, plan, run, evaluation, broken)
             movies = [artifact for artifact in record["artifacts"] if artifact["kind"] == "review_video"
                       and artifact.get("use_case") == plan["id"] and artifact.get("run") == run["id"]]
             fresh = [movie for movie in movies if movie.get("input_sha256") == digest and movie["id"] not in broken
@@ -1641,7 +1641,7 @@ def render_locked(out, lang):
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main>',
              top, recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
-             use_cases_section(out, record, use_case_results, arts, broken, t),
+             use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
              criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:

@@ -80,7 +80,9 @@ worktree outside it.
 The test command's own exit code is recorded, not returned. Exit codes: 0
 recorded and usable, 1 refused before running (reason on stderr), 2 unreadable
 record or input, 3 recorded but it cannot count (why is printed: a dirty or
-unreadable head run, a base or mutant run in which no case failed).
+unreadable head run, a base or mutant run in which no case failed, a head or
+base use-case attempt with a scenario gap, printed after the run's own reason).
+A mutant run is never a use-case attempt: a scenario gap there is only a note.
 """
 import argparse
 import copy
@@ -1021,9 +1023,20 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"))
     for problem in run.get("capture_problems", []):
         print(f"  problem: {one_line(problem)}")
-    if run.get("scenario_problem"):
-        print(f"UNUSABLE scenario ({one_line(run['scenario_problem'])}): this use-case attempt is incomplete")
+    scenario_gap = run.get("scenario_problem")
+    if scenario_gap and args.label == "mutant":
+        # Only head and base runs are use-case attempts: a mutant's own tests decide what it shows.
+        print(f"  note: scenario ({one_line(scenario_gap)}): a mutant run is never a use-case attempt")
+    code = run_outcome(args, run, unusable, junit_path_problem)
+    if scenario_gap and args.label != "mutant":
+        # After the run's own diagnosis, which still holds for its checks (a base that proves nothing).
+        print(f"UNUSABLE scenario ({one_line(scenario_gap)}): this use-case attempt is incomplete")
         return 3
+    return code
+
+
+def run_outcome(args, run, unusable, junit_path_problem):
+    """The exit code of the recorded run by itself (0 it counts, 3 it cannot), printing why."""
     if unusable and args.level == "output":
         # An output level has no checks: only an observation citing this run's files is weak.
         print(f"UNUSABLE ({one_line(unusable)}): this output run cannot be cited; fix the cause and capture it again")
