@@ -20,6 +20,25 @@ style. A new test changes the tree: commit it with the requester's go-ahead and
 start over in a new output directory with `record.py init --head <that commit>`
 (`SKILL.md`, *Test changes*); runs from an uncommitted tree never count.
 
+## Initial values and component state
+
+For UI criteria, map the cases in `reference/ui-state.md` to tests of the
+real initializer or component. Assert the actual rendered value, selection,
+checked, disabled and validation state before the first state-changing user
+action; a placeholder, a successful render or a later filled value is not
+evidence of a default. Use an expectation derived from the source, not the
+component's exported default constant.
+
+Exercise omitted inputs, explicit `undefined` or `null`, and valid `false`,
+`0` or empty strings separately where the contract distinguishes them. A
+fixture that supplies the desired default bypasses the fallback under test.
+Keep external data mocks at the boundary; do not mock the initializer or
+prepopulate the state it should produce. Cover controlled/uncontrolled usage,
+prop changes and reset/remount only where the component's contract supports
+them. For asynchronous initialization, hold the dependency pending, assert
+that state, release or reject it, and assert the resulting state; an
+eventual-only assertion cannot establish what appeared while loading.
+
 ## Emit JUnit XML
 
 | Framework | Flag |

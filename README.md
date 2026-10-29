@@ -16,6 +16,31 @@ SCOPE ─► PLAN ─► RUN ─► FALSIFY ─► OBSERVE ─► JUDGE ─► R
 
 Design rationale: `docs/design.md` (Japanese).
 
+## UI initial values and states
+
+For UI changes, verification starts with the untouched screen as well as its
+later interactions. Inventory the affected components and their callers,
+derive expectations from the request/spec, and map each independent state to
+an acceptance criterion before reading tests. The checklist covers:
+
+- initial input values, selections, tabs/filters and enabled/disabled,
+  visible/expanded, loading and validation states;
+- omitted inputs versus valid `false`, `0`, empty strings or `null`, partial
+  data, and documented precedence between defaults, props, server data, URL
+  state and saved preferences;
+- fresh mount, pending/resolved/failed data loading, restoration,
+  reset/reopen/remount and switching records where relevant.
+
+Tests must assert the actual initial state before interaction can repair it;
+a filled form, a placeholder or a screenshot taken only after submission does
+not prove defaults. Missing assertions and unspecified defaults remain explicit
+gaps or decisions. See `skills/verify-scan/reference/ui-state.md` for the workflow.
+
+This expands the skill's coverage guidance, not the evidence gate's guarantees:
+coverage is still derived and reviewed by the agent, and only recorded evidence
+supports a verdict. Initial UI time is separate from before/after revisions;
+unchanged base/head screenshots still have the existing visual-evidence limit.
+
 ## Install
 
 ```sh

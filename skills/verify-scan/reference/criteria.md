@@ -26,11 +26,27 @@ Split a sentence with "and" into two criteria when each half could fail alone.
 Do not invent requirements the source does not imply; list suspected gaps as
 `decisions` instead.
 
+## UI values and states before interaction
+
+For a UI change, use `reference/ui-state.md` to inventory the affected
+components, including reused components whose defaults or data sources can
+change. Include their observable initial values and states as criteria before
+mapping tests: a successful edit or submission does not establish that the
+initial display was correct. Opening a screen or mounting a component may be
+the only action; no fill, selection or toggle is needed to make a criterion.
+
+Separate fresh entry, restored state, pending data, settled data and reset or
+reopen behaviour when the source defines them and each can fail independently.
+Name the preconditions, the observation point and the source of each expected
+value. An intentional empty value, `0` or `false` can be correct; an unspecified
+default is a decision to resolve, not permission to demand a non-empty value
+or copy the implementation's current value into the expected result.
+
 ## Levels
 
 | Level | Required when | Evidence |
 |---|---|---|
-| `unit` | The behaviour is logic that can run without the app: calculation, validation, state transition, formatting, permission rule | A passing test case in a head unit run |
+| `unit` | The behaviour is logic that can run without the app: calculation, validation, default resolution, component initialization, state transition, formatting, permission rule | A passing test case in a head unit run |
 | `e2e` | The behaviour crosses a boundary: UI to API, API to database, a full user flow, routing, auth | A passing test case in two head e2e runs |
 | `visual` | The result is something a user sees: layout, text, an error message, a disabled state, a chart | A screenshot from a head run, reviewed |
 | `video` | The result is a sequence or a transition: a multi-step flow, an animation, a loading state, a toast that disappears | Keyframes from a recorded head-run video, reviewed |

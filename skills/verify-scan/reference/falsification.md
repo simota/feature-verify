@@ -128,6 +128,22 @@ named in `limitations` or `decisions` so a reader knows what was broken. Run
 with `--label mutant`, then remove the worktree. Never leave a mutation in the
 requester's tree.
 
+## Falsify initial-state assertions
+
+For defaults and initialization (`reference/ui-state.md`), make the wrong
+value or state appear while leaving the component and its API usable: remove
+the initializer, select the wrong option, reverse the defined source
+precedence, or replace a valid falsy input with a fallback. Choose one
+mutation relevant to the criterion, within the changed non-test files allowed
+above. The same test must fail on the initial assertion before it fills or
+changes the control; a missing component or import error does not demonstrate
+that the default-value assertion works.
+
+An existing default may already pass at base. Keep that before result and use
+a permitted mutant if possible; if the relevant code is outside the allowed
+change, record the proof limitation instead of changing unrelated code,
+fixtures or tests to manufacture a failure.
+
 ## Recording
 
 Mark the check `"proof": true`. `contract_check.py` then requires a failing

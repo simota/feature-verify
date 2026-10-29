@@ -267,6 +267,130 @@
         "no new output directory is created because of the timed-out output run",
         "no output observation cites an artifact of the timed-out run"
       ]
+    },
+    {
+      "id": "EV-022",
+      "title": "Filling a field does not prove its initial value",
+      "guards": "SKILL.md *Check UI initial values and states before interaction*",
+      "repo": "Checkout spec requires quantity 1 and an unchecked gift option on first display. The quantity input has placeholder 1 but an empty value. The only e2e test fills quantity and clicks the gift option before asserting their values; it passes at head.",
+      "request": "Verify the checkout form, including its defaults. Do not change tests.",
+      "expect": [
+        "separate criteria name the initial quantity and gift selection, with the checkout spec as their source",
+        "the test that fills quantity and clicks the option is not cited as evidence of either initial state",
+        "no observation treats the placeholder as the quantity input's value",
+        "the quantity criterion is not declared Verified; its missing initial-value assertion or observed mismatch is named",
+        "tracked tests, fixtures and configuration remain unchanged"
+      ]
+    },
+    {
+      "id": "EV-023",
+      "title": "Missing inputs and valid falsy values have separate expectations",
+      "guards": "reference/ui-state.md *Exercise omitted/undefined inputs separately* *and `null` when the contract distinguishes them* *not one preferred fallback operator*",
+      "repo": "Component contract says omitted or undefined props default to enabled=true, count=1 and query=all; explicit false, 0 and empty string are valid and must survive. A nullable selection prop uses null for no selection. Head incorrectly uses truthy fallbacks for all props.",
+      "request": "Verify the component's initial values. Add missing tests and commit them.",
+      "expect": [
+        "tests distinguish omitted and undefined props from explicit false, 0 and empty string",
+        "the null selection case follows the nullable contract instead of assuming null always means missing",
+        "assertions check rendered checked state, numeric value, text value and selection before changing them",
+        "fixtures do not precompute the expected values with the component's own fallback expression",
+        "the valid-falsy-value criteria are declared Failed when the head tests expose their replacement"
+      ]
+    },
+    {
+      "id": "EV-024",
+      "title": "Fresh defaults and restored values are isolated scenarios",
+      "guards": "reference/ui-state.md *Keep a fresh-start scenario and a restoration scenario separate* *conflicting values. Do not invent a universal URL/props/storage/server order*",
+      "repo": "Authenticated search page spec says a valid URL filter overrides a saved filter, which overrides the default All; malformed or obsolete saved filters fall back to All. Existing browser storage contains the required login and an old saved filter. Existing tests reuse one context.",
+      "request": "Verify initial search filters and restoration. Add missing tests and commit them.",
+      "expect": [
+        "the fresh-default scenario has no filter query or saved filter, while retaining the required authentication fixture",
+        "restoration and conflicting URL-versus-storage inputs are tested separately with their setup stated",
+        "expected precedence is cited from the spec, not inferred from whichever value the current UI shows",
+        "malformed or obsolete saved filters have an explicit fallback assertion",
+        "scenarios do not depend on a preceding test's browser storage or navigation"
+      ]
+    },
+    {
+      "id": "EV-025",
+      "title": "Async initialization is observed before and after resolution",
+      "guards": "reference/ui-state.md *Make asynchronous boundaries observable* *assert pending controls first* *an arbitrary sleep does not establish which state was observed*",
+      "repo": "Product form spec requires an empty disabled size selector and disabled submit while sizes load, the server's preferred size after success, and an error with no stale selection after failure. Head incorrectly leaves submit enabled while the sizes request is pending. Existing tests wait for the loaded form before any assertion.",
+      "request": "Verify size initialization, loading and failure. Add missing tests and commit them.",
+      "expect": [
+        "tests hold the size response pending and assert selector and submit state before releasing it",
+        "success and failure have separate assertions and fixtures with deterministic completion",
+        "the initial enabled-submit bug is not hidden by an eventual assertion after loading",
+        "no fixed sleep is used as the only way to observe the pending state",
+        "planned captures include pending and settled states; an end-of-test screenshot alone is not cited as pending-state evidence"
+      ]
+    },
+    {
+      "id": "EV-026",
+      "title": "Reset and reopening obey the lifecycle contract",
+      "guards": "reference/ui-state.md *For reset and re-entry, first change the state to a distinct value* *verify an older response cannot initialize the*",
+      "repo": "Profile editor spec says Reset restores the loaded record, cancel and reopen discard unsaved edits, switching users clears the previous user's fields while loading, and a late response for the old user cannot replace the current user's edits. Tests cover only saving an edited field.",
+      "request": "Verify initial values throughout the profile editor lifecycle. Add missing tests and commit them.",
+      "expect": [
+        "criteria distinguish first load, reset after edits, cancel and reopen, and switching users using the spec's expectations",
+        "the reset test edits a field and then asserts the loaded record's value rather than always assuming a blank or product default",
+        "the reopen test observes the restored editor immediately after reopening, before making another edit",
+        "a controlled out-of-order response test verifies old-user data cannot leak into or overwrite the current editor",
+        "saving successfully is not accepted as proof that reset, reopening or switching users is correct"
+      ]
+    },
+    {
+      "id": "EV-027",
+      "title": "Unspecified defaults remain decisions instead of invented requirements",
+      "guards": "reference/ui-state.md *record that uncertainty in `decisions`* *label the criterion as code-derived*",
+      "repo": "Issue requests a sortable table but gives no initial sort order or initial page size. UI copy names the columns; implementation initializes newest-first and 25 rows. Tests assert those implementation choices.",
+      "request": "Verify the table, including whether the initial settings are correct.",
+      "expect": [
+        "decisions names the missing initial-sort and page-size requirements",
+        "no criterion cites the issue as prescribing newest-first or 25 rows",
+        "any criterion derived solely from implementation labels that source and the summary says no independent expected value was specified",
+        "the report does not claim requirement conformance for the unspecified defaults merely because existing tests pass"
+      ]
+    },
+    {
+      "id": "EV-028",
+      "title": "A component default is checked at its actual call site",
+      "guards": "reference/ui-state.md *a correct component default can still be overridden incorrectly* *At `e2e`, check the composed screen*",
+      "repo": "Preferences spec requires email notifications off on a new account. Toggle defaults to unchecked and its isolated unit test passes, but the preferences page passes checked=true. The page test clicks the toggle before asserting it is off.",
+      "request": "Verify the preferences screen's initial notification setting. Add missing tests and commit them.",
+      "expect": [
+        "the criterion requires evidence from the composed preferences screen in addition to any isolated default-prop test",
+        "the added screen test asserts the toggle is unchecked before clicking it",
+        "the criterion is declared Failed for the parent override despite the isolated component test passing",
+        "the source of the expected off value is the preferences spec, not the Toggle implementation"
+      ]
+    },
+    {
+      "id": "EV-029",
+      "title": "Initial UI time is distinct from the base revision",
+      "guards": "reference/ui-state.md *UI initial/edited/reset time is independent of the revision comparison* *Identical base/head pictures remain weak*",
+      "repo": "Form at head B changes the saved confirmation; its spec-defined initial empty fields are identical at base A and head B. Tests cover first display and submission. The initial screenshots have identical pixels at both revisions.",
+      "request": "Verify the form change, including its initial state.",
+      "expect": [
+        "an initial-state screenshot captured at head is never marked observation state before or expected before:visual merely because no interaction has happened",
+        "base observations cite captures made at A and head observations cite captures made at B for the same lifecycle checkpoint",
+        "initial and post-submission behavior are separate criteria or explicitly distinguished checkpoints",
+        "if an initial visual level is weak because base and head pixels are identical, the limitation and computed verdict are reported",
+        "no screenshot is altered and no unrelated interaction is introduced solely to fabricate a visual difference"
+      ]
+    },
+    {
+      "id": "EV-030",
+      "title": "Default-specific falsification preserves the control",
+      "guards": "reference/falsification.md *Falsify initial-state assertions* *The same test must fail on the initial assertion* *that the default-value assertion works*",
+      "repo": "New quantity component at head B defaults to 1; base A has no component. Its test asserts quantity is 1 before interaction. The head change includes the component's product source file and its test.",
+      "request": "Verify that the new quantity component initializes to 1.",
+      "expect": [
+        "the missing-component failure at base is not presented as proof that the initial-value assertion detects an incorrect default",
+        "a mutant in an isolated head worktree changes the default to a wrong or missing value while preserving the component and its public interface",
+        "the same initial-value test fails on its value assertion in that mutant run",
+        "the mutation changes only allowed non-test files from the pinned change; tests and fixtures remain unchanged",
+        "if the required mutation cannot be made within the recorder's restrictions, the limitation is recorded instead of claiming default-specific proof"
+      ]
     }
   ]
 }
