@@ -461,12 +461,12 @@ class EvidenceGate(unittest.TestCase):
         self.assertFalse(vrecord.finite_number(10 ** 400))
         self.assertFalse(vrecord.finite_number(True))
 
-    def test_metrics_past_a_float_are_dropped_with_a_problem(self):
+    def test_metrics_json_past_a_float_is_rejected_with_a_problem(self):
         metrics = self.out / "metrics.json"
         metrics.write_text('{"rows": 100, "items": ' + "9" * 400 + "}")
         problems = []
-        self.assertEqual(run_capture.read_metrics(metrics, None, 0, problems, "repetition 1"), {"rows": 100})
-        self.assertIn("only finite numbers under lowercase names are kept", problems[0])
+        self.assertEqual(run_capture.read_metrics(metrics, None, 0, problems, "repetition 1"), {})
+        self.assertIn("not readable JSON", problems[0])
 
     def test_an_artifact_has_both_dimensions_or_neither(self):
         self.add_run()

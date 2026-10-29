@@ -49,12 +49,15 @@ from vrecord import (RecordError, artifact_problems, load, locked, register_arti
 
 # Metadata and decoder messages may contain these field names too. Only read the
 # showinfo frame records and the input's own Duration header, never substrings.
-PTS_TIME = re.compile(r"^\[Parsed_showinfo_[0-9]+ @ [^\]\r\n]+\][ \t]+n:[ \t]*([0-9]+)"
+PTS_TIME = re.compile(r"^\[Parsed_showinfo_[0-9]+ @ [^\]\r\n]+\][ \t]+(?:\[info\][ \t]+)?n:[ \t]*([0-9]+)"
                       r"[ \t]+pts:[ \t]*\S+[ \t]+pts_time:[ \t]*(\S+)", re.MULTILINE)
 TIME_VALUE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-DURATION_HEADERS = re.compile(r"^  Duration:[^\r\n]*", re.MULTILINE)
-DURATION = re.compile(r"^  Duration:[ \t]*([0-9]+):([0-5][0-9]):([0-5][0-9](?:\.[0-9]+)?),",
+DURATION_HEADERS = re.compile(r"^(?:\[info\] )?  Duration:[^\r\n]*", re.MULTILINE)
+DURATION = re.compile(r"^(?:\[info\] )?  Duration:[ \t]*([0-9]+):([0-5][0-9]):([0-5][0-9](?:\.[0-9]+)?),",
                       re.MULTILINE)
+FFMPEG_ERRORS = re.compile(
+    r"^(?:\[(?!(?:trace|debug|verbose|info|warning|error|fatal|panic)\])[^\]\r\n]+\][ \t]+)*"
+    r"\[(?:error|fatal|panic)\]", re.MULTILINE | re.IGNORECASE)
 # Containers a recorded video can be. ffmpeg picks the demuxer from the content, not the suffix:
 # without this, a playlist or manifest saved as .webm (DASH, HLS, concat) would make it read
 # other local files and register their frames as this video's keyframes.
@@ -74,13 +77,33 @@ def recorded_video(out, video_id):
     return record, video
 
 
-def ffmpeg(binary, arguments, timeout):
+def ffmpeg(binary, arguments, timeout, cwd=None):
     try:
         return subprocess.run([binary, "-nostdin", "-hide_banner", "-nostats", *arguments],
-                              capture_output=True, text=True, errors="replace", timeout=timeout,
+                              capture_output=True, text=True, errors="replace", timeout=timeout, cwd=cwd,
                               env={**os.environ, "AV_LOG_FORCE_NOCOLOR": "1"})
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RecordError(f"ffmpeg failed: {exc}", code=3) from exc
+
+
+def ffmpeg_failed(result):
+    """A zero exit status does not guarantee that ffmpeg decoded every frame.
+
+    Callers enable level-prefixed logs; match their actual log prefix, not a
+    word such as 'error' or '[error]' in ordinary input metadata.
+    """
+    return result.returncode != 0 or bool(FFMPEG_ERRORS.search(result.stderr))
+
+
+def validate_video(binary, source, timeout):
+    """Decode a complete source before stream-copying it into a presentation."""
+    result = ffmpeg(binary, ["-v", "level+info", "-xerror", "-protocol_whitelist", "file,pipe",
+                             "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
+                             "-map", "0:v", "-an", "-sn", "-dn", "-progress", "pipe:1",
+                             "-f", "null", "-"], timeout)
+    frames = re.findall(r"^frame=\s*([0-9]+)\s*$", result.stdout, re.MULTILINE)
+    if ffmpeg_failed(result) or not frames or not int(frames[-1]):
+        raise RecordError("source video did not decode completely: " + result.stderr.strip()[-800:], code=3)
 
 
 def extract(binary, source, scratch, args):
@@ -99,7 +122,7 @@ def extract(binary, source, scratch, args):
         # takes a frame up to half an interval later, labelled with the tick's earlier time.
         selections = [["-vf", f"fps=1/{args.every}:round=up,showinfo"]]
     for selection in selections:
-        proc = ffmpeg(binary, ["-v", "info", "-protocol_whitelist", "file,pipe",
+        proc = ffmpeg(binary, ["-v", "level+info", "-xerror", "-protocol_whitelist", "file,pipe",
                                "-format_whitelist", VIDEO_FORMATS, "-i", str(source),
                                *selection, "-frames:v", str(args.max), str(scratch / "frame-%03d.png")],
                       args.timeout)
@@ -107,7 +130,7 @@ def extract(binary, source, scratch, args):
             break
     # By number: past frame-999 the names stop sorting in time order (frame-1000 < frame-101).
     frames = sorted(scratch.glob("frame-*.png"), key=lambda frame: int(frame.stem.partition("-")[2]))
-    if proc.returncode != 0 or not frames:
+    if ffmpeg_failed(proc) or not frames:
         errors = [line for line in proc.stderr.splitlines() if "error" in line.lower()]
         raise RecordError(f"ffmpeg failed: {' '.join(errors)[:300] or 'no frames'}", code=3)
     # A metadata key can contain newlines and mimic complete log lines. The input
@@ -161,10 +184,10 @@ def contact_sheet(binary, scratch, count, timeout):
     columns = min(SHEET_COLUMNS, count)
     rows = math.ceil(count / columns)
     sheet = scratch / "contact-sheet.png"
-    proc = ffmpeg(binary, ["-v", "error", "-framerate", "1", "-i", str(scratch / "frame-%03d.png"),
+    proc = ffmpeg(binary, ["-v", "level+error", "-xerror", "-framerate", "1", "-i", str(scratch / "frame-%03d.png"),
                            "-vf", f"scale='min({SHEET_WIDTH},iw)':-2,tile={columns}x{rows}:padding=4:margin=4:color=white",
                            "-frames:v", "1", str(sheet)], timeout)
-    if proc.returncode != 0 or not sheet.is_file():
+    if ffmpeg_failed(proc) or not sheet.is_file():
         raise RecordError(f"ffmpeg could not tile a contact sheet: {proc.stderr.strip()[:300]}", code=3)
     return sheet
 

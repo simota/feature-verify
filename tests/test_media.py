@@ -829,6 +829,8 @@ class Narration(unittest.TestCase):
                     clip.setsampwidth(2)
                     clip.setframerate(8000)
                     clip.writeframes(speech)
+            elif command[-1] == "-":                                # ffmpeg: decode validation
+                return subprocess.CompletedProcess(command, 0, "frame=40\nprogress=end\n", "")
             else:                                                    # ffmpeg: the narrated copy
                 Path(command[-1]).write_bytes(fixtures.WEBM + b" narrated")
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -867,7 +869,7 @@ class Narration(unittest.TestCase):
         self.observed_video()
         code, text, calls = self.narrate()
         self.assertEqual(code, 0, text)
-        self.assertEqual([c[0] for c in calls], ["say", "say", "ffmpeg"])
+        self.assertEqual([c[0] for c in calls], ["say", "say", "ffmpeg", "ffmpeg"])
         self.assertIn("Kyoko", calls[0])
         mux = calls[-1]
         self.assertIn("-c:v", mux)

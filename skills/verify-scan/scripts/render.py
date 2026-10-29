@@ -1450,8 +1450,15 @@ def verdict_reason(c, result):
         return f"declared {result['effective']} (evidence: {result['computed']}); {c.get('rationale', '')}".rstrip("; ")
     if result["computed"] == "Verified":
         return ""   # every required level is ok: nothing to explain
-    return ("; ".join(f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok")
-            or "no required levels")
+    reasons = [f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok"]
+    if "use_cases" in result:
+        if not result["use_cases"]:
+            reasons.append("not covered by a planned use case")
+        for uid, use_case in result["use_cases"].items():
+            if use_case["status"] != "Verified":
+                reasons.extend(f"{uid}: {problem}" for problem in
+                               (use_case.get("problems") or [use_case["status"]]))
+    return "; ".join(reasons) or ("incomplete evidence" if result["levels"] else "no required levels")
 
 
 def verdict_tally(evaluation):

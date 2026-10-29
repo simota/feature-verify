@@ -79,6 +79,9 @@ run unusable (exit 3). The samples and the machine are hashed as an artifact.
 
 An unreadable metrics path is reported in `capture_problems`; the completed
 repetitions and their built-in timing/resource measurements are still saved.
+Metrics must be strict JSON: duplicate keys, NaN/Infinity and numbers outside
+the supported finite range reject all custom values for that repetition,
+with the reason recorded. A repeated key never silently replaces a measurement.
 If the path cannot be inspected before a repetition, that repetition's custom
 metrics remain empty even if the command repairs the path: freshness could not
 be established. A later repetition with a readable starting state can collect

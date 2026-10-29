@@ -129,6 +129,35 @@ class Probes(unittest.TestCase):
         self.assertEqual([s["metrics"] for s in run["samples"]], [{}] * 5)
         self.assertIn("out/metrics.json is not readable JSON", text)
 
+    def test_duplicate_metrics_cannot_hide_a_budget_regression(self):
+        self.perf_criterion({"cost": {"max_regression": 0.1, "limit": 2}})
+        self.probe.write_text(textwrap.dedent('''\
+            from pathlib import Path
+            Path("out").mkdir(exist_ok=True)
+            head = Path("status.txt").read_text().strip() == "pass"
+            Path("out/metrics.json").write_text('{"cost": 99999, "cost": 1}' if head else '{"cost": 1}')
+        '''))
+        self.assertEqual(self.timed("base")[0], 0)
+        code, text = self.timed("head")
+        self.assertEqual(code, 0, text)  # Keep the run's real built-in measurements and log.
+        record = fixtures.vrecord.load(self.out)
+        run = record["runs"][-1]
+        self.assertEqual([sample["metrics"] for sample in run["samples"]], [{}] * 5)
+        self.assertIn("duplicate JSON key", text)
+        self.assertTrue(run["capture_problems"])
+        self.assertEqual(self.cite(run["id"])[0], 0)
+        self.assertNotEqual(self.evaluate()["effective"], "Verified")
+
+    def test_nonfinite_metrics_json_is_rejected_without_partial_custom_values(self):
+        metrics = self.scratch / "metrics.json"
+        for invalid in ("NaN", "Infinity", "-Infinity", "1e999", "9" * 400):
+            with self.subTest(value=invalid[:20]):
+                metrics.write_text('{"rows": 100, "invalid": ' + invalid + '}')
+                problems = []
+                values = fixtures.run_capture.read_metrics(metrics, None, 0, problems, "repetition 1")
+                self.assertEqual(values, {})
+                self.assertIn("not readable JSON", problems[0])
+
     def test_unreadable_metrics_keep_completed_repetitions_and_warmup_logs(self):
         self.probe.write_text(textwrap.dedent("""\
             import os
