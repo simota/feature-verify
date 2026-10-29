@@ -40,6 +40,10 @@ TITLE_WIDTH = 58
 PAGE_LINES = 14
 COMPARE_WIDTH = 36
 OVERLAY_HEIGHT = 90
+# Every segment carries the same colour tags. A clip from a recording (often bt470bg) next to an
+# untagged card makes a decoder reconfigure its filter graph at the join, restarting fps-filter
+# timestamps, so the finished movie fails its own decode check.
+COLOR_TAGS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 MAX_PAGES = 240
 MAX_TEXT = 200_000
 TEXT = {
@@ -540,7 +544,7 @@ def encode(binary, scratch, segments, sources, timeout):
             duration = card["duration_s"]
             subtitle_file(captions, card["title"], card["lines"], card["footer"], duration, card=card)
             inputs = ["-f", "lavfi", "-i", f"color=c=0x10151c:s={WIDTH}x{HEIGHT}:r={FPS}"]
-            filters = []
+            filters = [COLOR_TAGS]
         else:
             duration = segment["end_s"] - segment["start_s"]
             subtitle_file(captions, segment["label"], [], "", duration, overlay=True, panels=segment.get("overlay"))
@@ -548,10 +552,11 @@ def encode(binary, scratch, segments, sources, timeout):
                       "-ss", str(segment["start_s"]), "-i", str(sources[segment["artifact"]])]
             # Reserve a separate heading band: source UI pixels must never be
             # hidden behind the role/correlation label.
-            filters = [f"scale={WIDTH}:{HEIGHT - OVERLAY_HEIGHT}:force_original_aspect_ratio=decrease",
+            filters = [f"scale={WIDTH}:{HEIGHT - OVERLAY_HEIGHT}:force_original_aspect_ratio=decrease"
+                       ":out_color_matrix=bt709:out_range=tv",
                        f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:{OVERLAY_HEIGHT}+({HEIGHT - OVERLAY_HEIGHT}-ih)/2",
                        "setsar=1", f"fps={FPS}", "setpts=PTS-STARTPTS",
-                       f"drawbox=x=0:y=0:w=iw:h={OVERLAY_HEIGHT}:color=black@0.65:t=fill"]
+                       f"drawbox=x=0:y=0:w=iw:h={OVERLAY_HEIGHT}:color=black@0.65:t=fill", COLOR_TAGS]
         # Temporary names contain only controlled ASCII; subtitle syntax never sees record strings.
         filters.append("subtitles=" + str(captions))
         result = run_ffmpeg(binary, [*inputs, "-map", "0:v:0", "-an", "-map_metadata", "-1",
