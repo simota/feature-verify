@@ -273,29 +273,32 @@ Choose the actual IDs of a head attempt and its base comparison, not the
 example IDs. Generate a review video for every use case, including failed or
 partial attempts needed to explain the result. The existing command creates
 one silent 1280 × 720, 24 fps MP4 for that selected attempt; Before and After
-are separate movies. The sequence is:
+are separate movies. The recordings carry it; the sequence is:
 
 1. **Result and scope first.** The use-case ID/name, Before/base or After/head,
    run, systems, total checkpoint count and success/failure/weak/missing
    counts precede the detail. The result comes from the shared evaluators,
    alongside the declared verification scope.
-2. **Every planned checkpoint, in order.** The checkpoint ID/name and position
-   (for example, 2 / 5), system name/kind, AC, evaluated status and original
-   evidence IDs identify what to inspect. Measured times of recorded
-   raw-keyframe reviews appear when available.
-3. **Expected / Actual, side by side.** Corresponding JSON paths and array
-   positions align, and text labels distinguish a match, a difference and a
+2. **Every planned checkpoint, in order, on its own screen.** A recorded
+   checkpoint plays its source application clip's entire `start_s` / `end_s`
+   interval at normal speed as soon as it is reached. Its ID/name, position
+   (for example, 2 / 5), evaluated status, description and the reviewed
+   expected / actual sit in a bottom band, two lines at a time, instead of
+   covering the original UI. When a short clip cannot hold long metadata
+   legibly, it points to the complete detail cards that follow; it does not
+   extend or accelerate the recording to fit the text. A checkpoint without a
+   recording shows its detail and Expected / Actual cards here instead.
+3. **Details and Expected / Actual, side by side.** After the last checkpoint,
+   each recorded checkpoint's detail cards (system name/kind, AC, original
+   evidence IDs, measured times of raw-keyframe reviews) and comparison follow.
+   Corresponding JSON paths and array positions align, and text labels
+   distinguish a match, a difference and a
    missing value. Types remain visible: `false`, `0`, `null`, `""`, a missing
    key, an empty array and an empty object are distinct. A checkpoint that
    was never captured says **NOT CAPTURED / 未収集** instead of supplying an
    invented actual value. Database checks use these cards even when there
    is no browser recording. The comparison explains the values; it never
-   changes the evaluated checkpoint, use-case or AC status. After these cards,
-   the source application clip plays its entire recorded `start_s` / `end_s`
-   interval at normal speed. Explanatory text uses the top margin instead of
-   covering the original UI. When a short clip cannot hold long metadata
-   legibly, it points to the preceding complete detail cards; it does not
-   extend or accelerate the recording to fit the text.
+   changes the evaluated checkpoint, use-case or AC status.
 4. **Final results and provenance.** The summary lists the use-case result,
    every checkpoint, AC effective verdicts, failures and insufficient checks,
    run/commit/correlation identities and the review input SHA-256. It also
@@ -362,11 +365,12 @@ do not substitute an HTML page, storyboard, old recording or success-only clip.
 
 上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeを別々の
 MP4として保存します。冒頭で対象UC・RUN・システム・CP件数・判定を確認し、
-全CPを計画順にたどってください。各CPには名称、位置、対象AC、システム種別、
-判定、元証拠ID、記録済みキーフレームの測定時刻が表示されます。元映像は指定区間を
-通常速度で再生し、映像に存在しない操作や結果は補いません。
-短い映像の下部余白に長い情報を読みやすく収められない場合は、直前の詳細カードで
-全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
+全CPを計画順にたどってください。録画のあるCPは実際の画面が主役で、元映像の指定区間を
+すぐ通常速度で再生し、下部余白にCPの名称・位置・判定・内容とレビューした期待値/実測値を
+表示します。映像に存在しない操作や結果は補いません。対象AC、システム種別、元証拠ID、
+記録済みキーフレームの測定時刻を含む詳細と比較は、全CPの後にまとめて表示します
+（録画のないCPはその場に表示）。短い映像の下部余白に長い情報を読みやすく収められない
+場合は、後に続く詳細カードで全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
 
 期待値と実測値は同じJSONのパスを横並びにし、一致・不一致・欠落を区別します。
 `false`、`0`、`null`、空文字列、キー不存在は別の値です。未収集のCPに実測値を

@@ -171,14 +171,18 @@ python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-The silent 1280 × 720, 24 fps movie begins with the selected use case,
-Before/base or After/head, run, systems, checkpoint counts and evaluated
-result. It then shows every planned checkpoint in order, even if execution
-stopped before reaching one. Its ID/name, position, system/kind, AC, status,
-source artifact IDs and available measured review times identify the check.
-The original clip's whole `start_s` / `end_s` interval plays at normal speed,
-with annotations in a separate bottom band, at most two lines at a time, so the
-source UI remains visible.
+The silent 1280 × 720, 24 fps movie is carried by the recordings. It opens
+with the selected use case, Before/base or After/head, run, systems,
+checkpoint counts and evaluated result, then shows every planned checkpoint in
+order, even if execution stopped before reaching one. A recorded checkpoint
+plays its original clip's whole `start_s` / `end_s` interval at normal speed
+straight away, with its ID, position, status, description and the reviewed
+expected / actual in a separate bottom band, at most two lines at a time, so
+the source UI remains visible. A checkpoint without a recording shows its
+detail and Expected / Actual cards in its place. After the last checkpoint,
+the recorded checkpoints' full detail cards (system/kind, AC, source artifact
+IDs, measured review times) and Expected / Actual cards follow, then the
+summary and provenance.
 The source video/audio, screenshots and output bytes are not edited.
 
 Expected / Actual cards align corresponding JSON fields and array positions,
@@ -224,8 +228,10 @@ automatic evidence but do not require duplicate manual keyframe reviews.
 
 ### レビュー動画と一次証拠の区別
 
-レビュー動画は、冒頭の結果・対象範囲、全CPの詳細と期待値/実測値比較、元映像の
-該当区間、最後の結果・根拠サマリーで構成します。Beforeはbase、Afterはheadの
+レビュー動画は実際の画面を主軸にします。冒頭の結果・対象範囲のあと、全CPを計画順に
+たどり、録画のあるCPは元映像の該当区間をすぐ再生します（録画のないCPは詳細と
+期待値/実測値比較のカード）。録画のあるCPの詳細と比較はその後にまとめ、最後に
+結果・根拠サマリーを置きます。Beforeはbase、Afterはheadの
 別動画です。到達できないbaseのCPは未収集と表示し、失敗や証拠不足を省略しません。
 JSONの型・ネスト・配列を保持し、長い値をページ分割して全表示します。色だけでなく
 文字でも判定と差分を示し、元映像のUIには字幕を重ねません。

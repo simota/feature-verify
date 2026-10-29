@@ -44,7 +44,7 @@ def story_text(segments):
 def comparison_cells(segments, checkpoint):
     """All laid-out comparison rows, including continuations on later cards."""
     return [row for segment in segments if segment.get("section") == "comparison"
-            and segment.get("checkpoint") == checkpoint for row in segment["card"]["rows"]]
+            and segment.get("detail_of") == checkpoint for row in segment["card"]["rows"]]
 
 
 def field_pair(rows, field):
@@ -119,9 +119,28 @@ class Story(unittest.TestCase):
             self.assertEqual(card["count_labels"]["missing"], "NOT CAPTURED")
         text = story_text(intro)
         for value in ("UC-001", ctx["plan"]["title"], "After (head)",
-                      "Shop (ui)", "Db (database)", "Admin (admin)", "only the declared",
+                      "Shop (ui)", "Db (database)", "Admin (admin)",
                       "no reviewed after raw-video keyframe"):
             self.assertIn(value, text)
+        ending = story_text([s for s in segments if s.get("section") == "summary"])
+        for value in ("only the declared", "Entity / correlation", "Commit:", "Braces and backslashes"):
+            self.assertIn(value, ending)
+
+    def test_recordings_play_first_and_their_details_follow_every_checkpoint(self):
+        ctx = context()
+        segments = movie.story(ctx, {"status": "Partial"}, "a" * 64, "en")
+        recorded = {cp["id"] for cp in ctx["manifest"]["checkpoints"] if cp.get("video")}
+        self.assertTrue(recorded)
+        main = [s for s in segments if "checkpoint" in s]
+        self.assertEqual(list(dict.fromkeys(s["checkpoint"] for s in main)),
+                         [cp["id"] for cp in ctx["plan"]["checkpoints"]])
+        for cid in recorded:
+            self.assertEqual([s["kind"] for s in main if s["checkpoint"] == cid], ["clip"])
+        last_main = max(i for i, s in enumerate(segments) if "checkpoint" in s)
+        first_detail = min(i for i, s in enumerate(segments) if s.get("detail_of") in recorded)
+        self.assertGreater(first_detail, last_main)
+        self.assertEqual({s["detail_of"] for s in segments[last_main + 1:] if "detail_of" in s}, recorded)
+        self.assertEqual(segments[-1]["section"], "summary")
 
     def test_comparison_explains_differences_without_replacing_recorded_verdicts(self):
         ctx = context()
@@ -132,7 +151,7 @@ class Story(unittest.TestCase):
         segments = movie.story(ctx, {"status": "Partial"}, "a" * 64, "en")
         self.assertEqual(ctx, before)
         for checkpoint, verdict, difference in (("CP-001", "weak", "equal"), ("CP-002", "ok", "different")):
-            cards = [s["card"] for s in segments if s.get("checkpoint") == checkpoint and s["kind"] == "card"]
+            cards = [s["card"] for s in segments if s.get("detail_of") == checkpoint]
             self.assertTrue(all(card["status"] == verdict for card in cards))
             self.assertEqual(field_pair(comparison_cells(segments, checkpoint), '$["state"]')["status"], difference)
         self.assertEqual(segments[0]["card"]["status"], "Partial")
@@ -164,7 +183,7 @@ class Story(unittest.TestCase):
                                              "expected": "one order", "observed": "two orders"}]
         segments = movie.story(ctx, {"status": "Failed"}, "a" * 64, "en")
         details = story_text([s for s in segments if s.get("section") == "checkpoint"
-                              and s.get("checkpoint") == "CP-001"])
+                              and s.get("detail_of") == "CP-001"])
         for value in ("CP-001", "1 / 3", "Shop (ui)", "AC-001", "ok / PASS", "ART-003",
                       "ART-012", "0.625s", "failed / FAIL", "one order", "two orders", "0.25s - 2.75s"):
             self.assertIn(value, details)
@@ -208,7 +227,7 @@ class Story(unittest.TestCase):
                                              "expected": "one order", "observed": "one order"}]
         segments = movie.story(ctx, {"status": "Partial"}, "a" * 64, "en")
         details = story_text([s for s in segments if s.get("section") == "checkpoint"
-                              and s.get("checkpoint") == "CP-001"])
+                              and s.get("detail_of") == "CP-001"])
         for value in ("12345.123456789s", "12345.120001s", "12346.120009s"):
             self.assertIn(value, details)
         clip = next(s for s in segments if s["kind"] == "clip" and s["checkpoint"] == "CP-001")
@@ -540,8 +559,7 @@ class ReviewVideos(unittest.TestCase):
         segments = self.generated_story()
         self.assertEqual(segments[0]["card"]["result"], "Failed")
         self.assertEqual(segments[0]["card"]["counts"], {"ok": 0, "failed": 3, "weak": 0, "missing": 0})
-        self.assertTrue(all(s["card"]["status"] == "failed" for s in segments
-                            if s.get("checkpoint") and s["kind"] == "card"))
+        self.assertTrue(all(s["card"]["status"] == "failed" for s in segments if s.get("detail_of")))
         ending = story_text([s for s in segments if s.get("section") == "summary"])
         self.assertIn("AC-001: Failed", ending)
         self.assertIn("actual does not equal the planned expected JSON value", ending)
