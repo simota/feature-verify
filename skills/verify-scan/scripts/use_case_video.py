@@ -127,7 +127,7 @@ def pages(title, paragraphs, labels):
 def source_ids(context):
     run, manifest = context["run"], context.get("manifest") or {}
     ids = set(run.get("artifacts", []))
-    for key in ("log", "junit_artifact", "junit_paths_artifact", "scenario_artifact", "scenario_binding_artifact"):
+    for key in ("log", "junit_artifact", "junit_paths_artifact"):
         if isinstance(run.get(key), str):
             ids.add(run[key])
     for key in ("source_artifact", "manifest_artifact"):
@@ -372,10 +372,12 @@ def create(out, use_case_id, run_id, timeout):
         with locked(out):
             record = load(out)
             evaluation, broken, invalid = evaluate_all(out, record, include_use_cases=False)
-            context = scenarios.review_context(out, record, use_case_id, run_id, evaluation=evaluation)
+            context = scenarios.review_context(out, record, use_case_id, run_id, evaluation=evaluation,
+                                               broken=broken, invalid=invalid)
             if context["run"]["label"] not in COMPARISON_LABELS:
                 raise RecordError("a use-case review movie requires a head or base attempt")
-            digest = scenarios.use_case_input_digest(out, record, context["plan"], context["run"], evaluation=evaluation)
+            digest = scenarios.use_case_input_digest(out, record, context["plan"], context["run"],
+                                                     evaluation=evaluation, broken=broken)
             overall = scenarios.evaluate_use_cases(out, record, evaluation=evaluation, broken=broken,
                                                    invalid=invalid, require_video=False)[use_case_id]
             context["review_problems"] = scenarios.review_problems(out, record, context["plan"], context, evaluation=evaluation)
@@ -385,17 +387,12 @@ def create(out, use_case_id, run_id, timeout):
             criteria = {criterion["id"]: criterion for criterion in record["criteria"]}
             observed = {cp["id"]: cp for cp in (context.get("manifest") or {}).get("checkpoints", [])}
             for checkpoint, result in zip(context["plan"]["checkpoints"], context["checkpoints"]):
-                video = observed.get(checkpoint["id"], {}).get("video", {})
-                criterion = criteria.get(checkpoint["criterion"], {})
-                result["reviews"] = []
-                for observation, status in zip(criterion.get("observations", []), evaluation.get(criterion.get("id"), {}).get("observations", [])):
-                    frame = arts.get(observation["artifact"], {})
-                    at = frame.get("at_s")
-                    if (observation["level"] == "video" and observation.get("state", "after") == context["state"]
-                            and video and frame.get("derived_from") == video["artifact"] and finite_number(at)
-                            and video["start_s"] <= at <= video["end_s"]):
-                        result["reviews"].append({"at_s": at, "status": status[0], "expected": observation["expected"],
-                                                  "observed": observation["observed"]})
+                video = observed.get(checkpoint["id"], {}).get("video")
+                criterion = criteria.get(checkpoint["criterion"])
+                found = (scenarios.segment_reviews(criterion, evaluation[criterion["id"]], arts, video, context["state"])
+                         if video and criterion else ())
+                result["reviews"] = [{"at_s": frame["at_s"], "status": status[0], "expected": observation["expected"],
+                                      "observed": observation["observed"]} for observation, status, frame in found]
             segments = story(context, overall, digest, record["meta"].get("lang", "ja"), evaluation)
             origins, frozen = {}, {}
             for aid in source_ids(context):

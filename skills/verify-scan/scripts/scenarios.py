@@ -382,8 +382,9 @@ def _inputs(out, record, evaluation=None, broken=None, invalid=None):
     return evaluation, broken, invalid
 
 
-def use_case_input_digest(out, record, use_case, run, evaluation=None):
-    """Freshness of a presentation; derived movies and their registration never hash themselves."""
+def use_case_input_digest(out, record, use_case, run, evaluation=None, broken=None):
+    """Freshness of a presentation; derived movies and their registration never hash themselves.
+    Pass the EVALUATION and BROKEN artifacts already computed: otherwise every artifact is hashed again."""
     if isinstance(use_case, str):
         use_case = next((p for p in record.get("use_cases", []) if p["id"] == use_case), None)
     if isinstance(run, str):
@@ -404,7 +405,10 @@ def use_case_input_digest(out, record, use_case, run, evaluation=None):
            and (a.get("run") in run_ids or a["id"] in cited)]
     source_ids = {a.get("derived_from") for a in raw}
     raw.extend(a for a in record["artifacts"] if a["id"] in source_ids and a not in raw)
-    evaluation, problems, _ = _inputs(out, record, evaluation)
+    if evaluation is None:
+        evaluation, problems, _ = _inputs(out, record)
+    else:
+        problems = artifact_problems(out, record) if broken is None else broken
     statuses = {}
     for criterion in criteria:
         item = evaluation[criterion["id"]]
@@ -420,9 +424,23 @@ def use_case_input_digest(out, record, use_case, run, evaluation=None):
                    "integrity": {a["id"]: problems[a["id"]] for a in raw if a["id"] in problems}})
 
 
+def segment_reviews(criterion, info, arts, video, state):
+    """The CRITERION's STATE video observations of an exactly timed keyframe of this raw VIDEO segment,
+    with their evaluated status (INFO) and frame: the gate and the saved movie select the same ones."""
+    for observation, status in zip(criterion.get("observations", []), info["observations"]):
+        frame = arts.get(observation["artifact"], {})
+        timestamp = frame.get("at_s")
+        if (observation["level"] == "video" and observation.get("state", "after") == state
+                and frame.get("derived_from") == video["artifact"] and not frame.get("at_s_estimated")
+                and not frame.get("sheet") and finite_number(timestamp)
+                and video["start_s"] <= timestamp < video["end_s"]):
+            yield observation, status, frame
+
+
 def review_problems(out, record, plan, attempt, evaluation=None):
     """A selected movie must show screen content that was actually reviewed against expectations."""
-    evaluation, _, _ = _inputs(out, record, evaluation)
+    if evaluation is None:
+        evaluation, _, _ = _inputs(out, record)
     criteria = {c["id"]: c for c in record["criteria"]}
     arts = {a["id"]: a for a in record["artifacts"]}
     systems = {s["id"]: s for s in plan["systems"]}
@@ -440,27 +458,19 @@ def review_problems(out, record, plan, attempt, evaluation=None):
         reviewed = False
         if video and criterion:
             info = evaluation[criterion["id"]]
-            for observation, status in zip(criterion.get("observations", []), info["observations"]):
-                frame = arts.get(observation["artifact"], {})
-                timestamp = frame.get("at_s")
-                if (observation["level"] == "video" and observation.get("state", "after") == state
-                        and status[0] in (("ok", "failed") if state == "before" else ("ok",))
-                        and frame.get("derived_from") == video["artifact"] and not frame.get("at_s_estimated")
-                        and not frame.get("sheet") and finite_number(timestamp)
-                        and video["start_s"] <= timestamp < video["end_s"]):
-                    reviewed = True
-                    break
+            reviewed = any(status[0] in (("ok", "failed") if state == "before" else ("ok",))
+                           for _, status, _ in segment_reviews(criterion, info, arts, video, state))
         if not reviewed:
             problems.append(f"{checkpoint['id']}: no reviewed {state} raw-video keyframe within its segment")
     return problems
 
 
-def review_context(out, record, use_case_id, run_id, evaluation=None):
+def review_context(out, record, use_case_id, run_id, evaluation=None, broken=None, invalid=None):
     plan = next((p for p in record.get("use_cases", []) if p["id"] == use_case_id), None)
     run = next((r for r in record["runs"] if r["id"] == run_id), None)
     if not plan or not run or run.get("scenario", {}).get("use_case") != use_case_id:
         raise RecordError("review requires a recorded attempt of the selected use case")
-    _, broken, invalid = _inputs(out, record, evaluation)
+    _, broken, invalid = _inputs(out, record, evaluation, broken, invalid)
     return _attempt(out, record, plan, run, {a["id"]: a for a in record["artifacts"]}, broken, invalid)
 
 
@@ -519,7 +529,8 @@ def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, 
                 problem = "after review video does not show a complete passing attempt"
             if not problem and owner["state"] == "before" and owner not in usable_before:
                 problem = "before review video has no valid observed baseline checkpoint"
-            if not problem and artifact.get("input_sha256") != use_case_input_digest(out, record, plan, owner["run"], evaluation):
+            if not problem and artifact.get("input_sha256") != use_case_input_digest(out, record, plan, owner["run"],
+                                                                                      evaluation, broken):
                 problem = "review video is stale; regenerate it after the last evidence change"
             if not problem and not artifact.get("sources"):
                 problem = "review video names no original evidence"

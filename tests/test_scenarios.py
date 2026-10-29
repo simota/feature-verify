@@ -4,12 +4,15 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 import test_pipeline as fixtures
 import test_scenario_capture as capture_fixtures
 
+import render
 import scenarios
 import validation
+import vrecord
 from vrecord import (RecordError, evaluate_all, load, register_artifact, safe_artifact_path,
                      save, sha256_file)
 
@@ -132,6 +135,31 @@ class Scenarios(unittest.TestCase):
                    for evaluation in (raw, capped, None)]
         self.assertEqual(len(set(digests)), 1)
 
+    def test_gate_and_dashboard_hash_each_artifact_once(self):
+        # Movies, their reviews and every attempt reuse one integrity pass: recordings are large.
+        self.complete()
+        record = load(self.out)
+        hashed = []
+        def counted(path):
+            hashed.append(Path(path).name)
+            return sha256_file(path)
+        with mock.patch.object(vrecord, "sha256_file", counted):
+            evaluate_all(self.out, record)
+            self.assertEqual(len(hashed), len(record["artifacts"]))
+            hashed.clear()
+            code, message = fixtures.quiet(render.main, str(self.out))
+            self.assertEqual(code, 0, message)
+            self.assertEqual(len(hashed), len(record["artifacts"]))
+
+    def test_digest_agrees_with_or_without_the_broken_artifacts_passed(self):
+        self.complete()
+        record = load(self.out)
+        evaluation, broken, _ = evaluate_all(self.out, record)
+        run = record["runs"][1]
+        self.assertEqual(scenarios.use_case_input_digest(self.out, record, capture_fixtures.plan(), run, evaluation),
+                         scenarios.use_case_input_digest(self.out, record, capture_fixtures.plan(), run,
+                                                         evaluation, broken))
+
     def test_missing_database_checkpoint_is_a_gap_even_if_the_test_passes(self):
         self.assertEqual(self.capture("missing-db")[0], 0)
         result = self.evaluated(False)
@@ -234,6 +262,23 @@ class Scenarios(unittest.TestCase):
                 save(self.out, record)
                 self.movies()
                 self.assertIn("no reviewed after raw-video keyframe", " ".join(self.evaluated()["problems"]))
+
+    def test_saved_movie_names_as_reviewed_only_frames_the_gate_counts(self):
+        import test_use_case_video as movie_tests
+        import use_case_video
+        self.attempts()
+        self.review(estimated=True)
+        segments = []
+        def encode(binary, scratch, parts, sources, timeout):
+            segments.extend(parts)
+            return movie_tests.ReviewVideos.fake_encode(binary, scratch, parts, sources, timeout)
+        with mock.patch.object(use_case_video.shutil, "which", return_value="ffmpeg"), \
+                mock.patch.object(use_case_video, "encode", side_effect=encode):
+            code, message = fixtures.quiet(use_case_video.main, str(self.out), "UC-001", "--run", "RUN-002")
+        self.assertEqual(code, 0, message)
+        text = movie_tests.story_text(segments)
+        self.assertIn("no reviewed after raw-video keyframe", text)
+        self.assertNotIn("Recorded visual review: 1s / ok", text)
 
     def test_movie_requires_all_checkpoint_chapters_and_original_sources(self):
         self.complete()
