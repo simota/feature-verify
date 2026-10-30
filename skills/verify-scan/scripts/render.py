@@ -58,7 +58,8 @@ which opens offline as a unit, and inline captions. The page carries
 <meta name="verify-scan-source" content="sha256:..."> with the digest of the
 record it was rendered from; contract_check.py compares it.
 
-After writing the page, the summary for the chat is printed: verdict counts,
+After the page, summary.py writes summary.html, the client-facing summary, from the same evaluation.
+Then the summary for the chat is printed: verdict counts,
 then each criterion that is not Verified with its reason.
 
 Exit codes: 0 rendered, 2 unreadable record.
@@ -1712,6 +1713,8 @@ def render_locked(out, lang):
     parts.append(f"<script>{SCRIPT}</script></body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
     print(one_line(f"rendered {out / 'dashboard.html'}"))
+    from summary import render_summary
+    render_summary(out, record, evaluation, broken, gate, digest, lang)
     for line in summary_lines(record, evaluation):
         print(line)
     for uid, result in use_case_results.items():

@@ -5,9 +5,9 @@
 
 Checks what can be checked mechanically, not whether the feature is good:
 
-- the output set is exactly verification.json, evidence/ and dashboard.html
-  (plus each --allow NAME); --no-render, for JUDGE, accepts a missing or
-  stale dashboard.html and skips its stamp check
+- the output set is exactly verification.json, evidence/, dashboard.html and
+  summary.html (plus each --allow NAME); --no-render, for JUDGE, accepts a
+  missing or stale dashboard.html or summary.html and skips their stamp check
 - every artifact is still the bytes that were captured (SHA-256)
 - every criterion except a NotApplicable one names required levels including at
   least one automated level (unit, e2e or perf); every criterion carries a declared verdict, and that verdict is never stronger
@@ -25,7 +25,7 @@ Checks what can be checked mechanically, not whether the feature is good:
   base run or a manual capture at the pinned base: the output always shows the feature and what changed
 - every criterion with unit or e2e tests cites one whose result is also recorded in a base run: the
   result before the change beside the result after it
-- dashboard.html carries the SHA-256 stamp of the current verification.json
+- dashboard.html and summary.html carry the SHA-256 stamp of the current verification.json
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
 """
@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
                      STATES, RecordError, evaluate, load, locked, one_line)
 
+PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
 
@@ -49,15 +50,15 @@ def violations(out, allow, render):
 
 def violations_locked(out, allow, render):
     record = load(out)
-    expected = {RECORD, "evidence", "dashboard.html"} | set(allow)
-    optional = set(allow) | (set() if render else {"dashboard.html"})
+    expected = {RECORD, "evidence", *PAGES} | set(allow)
+    optional = set(allow) | (set() if render else set(PAGES))
     present = {p.name for p in out.iterdir() if p.name != LOCK}
     for name in sorted(present - expected):
         yield f"unexpected output {name}; the output set is fixed (use --allow NAME if it was asked for)"
     for name in sorted(expected - present - optional):
         yield f"missing output {name}"
 
-    for name in sorted(present & {RECORD, "evidence", "dashboard.html"}):
+    for name in sorted(present & {RECORD, "evidence", *PAGES}):
         path = out / name
         if path.is_symlink() or not (path.is_dir() if name == "evidence" else path.is_file()):
             yield f"{name} has the wrong file type or is a symlink"
@@ -65,11 +66,13 @@ def violations_locked(out, allow, render):
     evaluation, broken = evaluate(out, record)
     yield from record_violations(record, evaluation, broken)
 
-    if render and (out / "dashboard.html").is_file() and not (out / "dashboard.html").is_symlink():
+    if render:
         digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
-        match = STAMP.search((out / "dashboard.html").read_text(encoding="utf-8", errors="replace"))
-        if not match or match.group(1) != digest:
-            yield "dashboard.html was not rendered from the current verification.json; re-run render.py"
+        for name in PAGES:
+            if (out / name).is_file() and not (out / name).is_symlink():
+                match = STAMP.search((out / name).read_text(encoding="utf-8", errors="replace"))
+                if not match or match.group(1) != digest:
+                    yield f"{name} was not rendered from the current verification.json; re-run render.py"
 
 
 def record_violations(record, evaluation, broken, use_case_evaluation=None):
