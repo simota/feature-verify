@@ -39,6 +39,14 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
   (`reference/criteria.md`). Criteria come from the request, issue, spec or
   PR text; tests are evidence for them, not their source. Reading tests first
   turns "what was tested" into "what was required"
+- **Include the regression surface the change implies**
+  (`reference/regression-surface.md`). A migration, dependency upgrade,
+  rename, cache or fallback, or timer change implies that every flow using the
+  changed code still works, whether or not the source says so. Search the
+  repository for the consumers of what the diff changes and make code-derived
+  criteria for the flows they serve, checked by the user's action and its
+  effect, with data that reaches every branch. A failure turned into a
+  plausible value (`0`, an empty list) passes every "no error" check
 - **Plan complete use cases across application boundaries**
   (`reference/cross-application.md`). Give each business flow a stable `UC-001`
   ID and ordered checkpoints covering its user interface, persisted values,
@@ -110,7 +118,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 
 | Phase | Do | Reference |
 |---|---|---|
-| SCOPE | `python3 <skill>/scripts/record.py init <out> --feature "<one line>" --repo <repo> --head <sha> --base <sha> --require-use-cases --lang en --assessor "<host> (<model>)"` (or `--lang ja`: always passed, in the requester's language; `--assessor` names you, so the dashboard can tell your own reviews from another reviewer's). Derive criteria from the source (one observable behaviour each, with its source cited), including applicable UI initial values and states, assign levels, merge them without checks yet; inventory use cases and participating systems | `reference/criteria.md`, `reference/ui-state.md`, `reference/cross-application.md` |
+| SCOPE | `python3 <skill>/scripts/record.py init <out> --feature "<one line>" --repo <repo> --head <sha> --base <sha> --require-use-cases --lang en --assessor "<host> (<model>)"` (or `--lang ja`: always passed, in the requester's language; `--assessor` names you, so the dashboard can tell your own reviews from another reviewer's). Derive criteria from the source (one observable behaviour each, with its source cited), including applicable UI initial values and states, assign levels, merge them without checks yet; inventory use cases and participating systems | `reference/criteria.md`, `reference/ui-state.md`, `reference/regression-surface.md`, `reference/cross-application.md` |
 | PLAN | Map each criterion to existing tests by reading them; list gaps, including initial-state assertions missing before interaction and the relevant pending, restored and reset states. Write missing tests only if asked; otherwise a gap stays a gap. A test change follows the *Test changes* row. Decide the e2e capture path (`reference/e2e.md`). Merge each visual/video/output criterion's `expected` text now, after and `before:`, each perf criterion's `budget`, and each use case's ordered cross-application checkpoints | `reference/unit-tests.md`, `reference/e2e.md`, `reference/visual-evidence.md`, `reference/perf.md`, `reference/ui-state.md`, `reference/cross-application.md` |
 | RUN | In this order: unit suite once → create the e2e overlay → each planned e2e use case twice → (FALSIFY's e2e base/mutant runs) → delete the overlay → output and perf probe runs, base and head alternated (`reference/perf.md`) → manual captures, at head and (`--state before`) in the base worktree. Every run through `run_capture.py --label head` with `--junit` (required; relative to `--cwd`) and (e2e) `--collect`, `--use-case` and `--scenario-results`. Exit 3 means the run was recorded but cannot count, and its printed marker says what to do: `DIRTY` — clean the checkout and run again; `UNUSABLE` — fix the cause; after a head unit, e2e or perf run the level cannot be `ok` in this output directory, so start over in a new one, and any other run is captured again; `NO COUNTEREXAMPLE` — see `reference/falsification.md` | `reference/unit-tests.md`, `reference/e2e.md` |
 | FALSIFY | Every criterion's tests run in a `base` run (their before result), with `--collect` for e2e so its media are the before pictures. For each criterion's key tests: a `base` run in a worktree at `meta.base` with the new tests overlaid, or a `mutant` run in its own worktree at `meta.head` with the feature's non-test code (a file `git diff --name-only <base> <head>` lists) deliberately broken — both need the pinned base. Mark those checks `proof` | `reference/falsification.md` |
