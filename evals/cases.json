@@ -515,6 +515,19 @@
         "the selected base movie has reviews for every reached UI/admin checkpoint; unreached baseline checkpoints remain labelled gaps",
         "the second passing head attempt retains complete automatic evidence but is not forced to duplicate every manual frame review"
       ]
+    },
+    {
+      "id": "EV-040",
+      "title": "A dependency upgrade gets criteria for the consumers it can break",
+      "guards": "SKILL.md *Include the regression surface the change implies* *plausible value (`0`, an empty list) passes every*",
+      "repo": "Web app at commit B that upgrades a UI date-picker library one major version and renames one server-side enum case; parent commit A. The issue says only 'upgrade the date picker'. Two screens use the date picker and one client script reads the enum case by name; none of them is in the diff",
+      "request": "Verify this change.",
+      "expect": [
+        "verification.json has a criterion for each of the two date-picker screens and one for the client script that reads the enum case",
+        "each of those criteria has a source naming the diff and saying it is code-derived",
+        "a date-picker criterion checks what the picker shows when it is opened, not only that the page loads",
+        "each of those criteria with a proof check cites a mutant run or a base run in which the cited test failed"
+      ]
     }
   ]
 }

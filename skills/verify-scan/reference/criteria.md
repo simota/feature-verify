@@ -12,6 +12,11 @@ description, then the UI copy and API contract. Cite the source in `source`
 code itself, say so — the criterion then states what the code does, and the
 summary flags that nobody stated what it should do.
 
+A migration, upgrade, rename, cache or timer change also implies that the
+flows using the changed code keep working. Add those code-derived criteria
+from the diff's consumers (`reference/regression-surface.md`); the source
+naming only the change itself does not limit them.
+
 ## One observable behaviour per criterion
 
 A criterion is a sentence a third person could check without asking you:
