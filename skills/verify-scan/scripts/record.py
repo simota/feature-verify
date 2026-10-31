@@ -228,6 +228,11 @@ def merge_locked(out, fragments):
             string_list(fragment.get(section, []), section)
         if PINNED_META & set(meta):
             raise RecordError(f"{path}: meta keys {sorted(PINNED_META & set(meta))} are pinned by `record.py init`")
+        # Who the assessor is tells the dashboard which reviews are self-reviews: renamed after a
+        # review, it would relabel the assessor's own reviews as another reviewer's. `init` without
+        # --assessor records "", which names no one yet.
+        if "assessor" in meta and record["meta"].get("assessor") and meta["assessor"] != record["meta"]["assessor"]:
+            raise RecordError(f"{path}: meta.assessor is recorded and cannot change")
         record["meta"].update(meta)
         known_cases = {p["id"]: p for p in record.get("use_cases", [])}
         for use_case in use_cases:

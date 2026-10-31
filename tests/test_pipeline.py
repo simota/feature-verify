@@ -183,6 +183,18 @@ class Pipeline(unittest.TestCase):
         page = (self.out / "dashboard.html").read_text()
         self.assertIn("evidence/screenshot/ART-006-cart.png", page)
 
+    def test_an_assessor_init_left_empty_can_be_named_once(self):
+        # `init` without --assessor records "": a merge may name the assessor, never rename one.
+        self.assertEqual(vrecord.load(self.out)["meta"]["assessor"], "")
+        code, text = self.merge({"meta": {"assessor": "Host (model-x)"}})
+        self.assertEqual(code, 0, text)
+        before = (self.out / vrecord.RECORD).read_bytes()
+        for renamed in ("someone else", ""):
+            code, text = self.merge({"meta": {"assessor": renamed}})
+            self.assertEqual(code, 1, text)
+            self.assertIn("meta.assessor is recorded and cannot change", text)
+        self.assertEqual((self.out / vrecord.RECORD).read_bytes(), before)
+
     def test_tampered_screenshot_is_caught(self):
         self.full_run()
         self.merge_criterion()

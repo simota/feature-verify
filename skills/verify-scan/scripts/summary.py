@@ -10,8 +10,8 @@ did not run the verification:
 - the feature, the pinned commits, the number of criteria, and the effective verdicts as a bar with
   their counts
 - every criterion that is not Verified or NotApplicable, most urgent first, with why in fixed words:
-  which required level is not `ok` and its state, an open use case, or that the declared verdict is
-  more cautious than the evidence
+  which required level is not `ok` and its state, a use case that failed it or is still open, or that the
+  declared verdict is more cautious than the evidence
 - every criterion with its statement, effective verdict and the state of each required level, then
   what each state means
 
@@ -54,7 +54,8 @@ TEXT = {
            "status_notes": {"ok": "記録された証拠で確認", "weak": "実施したが回数・再現性などが基準に届かない",
                             "failed": "要求と異なる結果を確認", "missing": "証拠がない"},
            "reason": "{level}が{status}", "reason_sep": "・",
-           "use_case_open": "利用シナリオの検証が未完了", "declared": "検証者が証拠より慎重な判定としました",
+           "use_case_open": "利用シナリオの検証が未完了", "use_case_failed": "利用シナリオで要求と異なる結果を確認",
+           "declared": "検証者が証拠より慎重な判定としました",
            "no_evidence": "証拠が不足しています",
            "not_required": "今回の検証範囲外として合意済み", "none": "受け入れ基準はありません。",
            "integrity": "照合情報",
@@ -88,6 +89,7 @@ TEXT = {
                             "failed": "a result contrary to the requirement", "missing": "no evidence"},
            "reason": "{level} {status}", "reason_sep": "; ",
            "use_case_open": "use-case verification not complete",
+           "use_case_failed": "a use-case scenario showed a result contrary to the requirement",
            "declared": "the assessor recorded a more cautious verdict than the evidence",
            "no_evidence": "the evidence is incomplete",
            "not_required": "agreed to be out of scope for this verification", "none": "There are no acceptance criteria.",
@@ -148,14 +150,17 @@ footer b{color:var(--fg)}footer code{font-size:11px;word-break:break-all}
 """
 
 
-def reasons(result, t):
-    """Why a criterion is not Verified, in fixed words: no test name, run or command can reach the page."""
+def reasons(cid, result, t):
+    """Why a criterion is not Verified, in fixed words: no test name, run or command can reach the page.
+    A use case that failed this criterion is named as a failure, not as unfinished work."""
     if result["effective"] != result["computed"]:
         return [t["declared"]]
     found = [t["reason"].format(level=t["level_names"][lvl], status=t["status_names"][result["levels"][lvl][0]])
              for lvl in LEVELS if lvl in result["levels"] and result["levels"][lvl][0] != "ok"]
-    if "use_cases" in result and (not result["use_cases"]
-                                  or any(u["status"] != "Verified" for u in result["use_cases"].values())):
+    if any(cid in u.get("failed_criteria", ()) for u in result.get("use_cases", {}).values()):
+        found.append(t["use_case_failed"])
+    elif "use_cases" in result and (not result["use_cases"]
+                                    or any(u["status"] != "Verified" for u in result["use_cases"].values())):
         found.append(t["use_case_open"])
     return found or [t["no_evidence"]]
 
@@ -192,7 +197,7 @@ def pending(record, evaluation, t):
     items = [f'<li class="pend {esc(evaluation[c["id"]]["effective"])}"><div class="head">'
              f'<span class="cid">{esc(c["id"])}</span>{verdict(evaluation[c["id"]]["effective"], t)}</div>'
              f'<p class="stmt">{esc(c.get("statement", ""))}</p>'
-             f'<p class="why">{esc(t["reason_sep"].join(reasons(evaluation[c["id"]], t)))}</p></li>'
+             f'<p class="why">{esc(t["reason_sep"].join(reasons(c["id"], evaluation[c["id"]], t)))}</p></li>'
              for c in by_urgency(record, evaluation)
              if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")]
     return f'<h2>{esc(t["pending"])}</h2><ol class="pending">{"".join(items)}</ol>' if items else ""

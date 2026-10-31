@@ -344,4 +344,5 @@ when you reviewed it yourself, the fresh reviewer's name when it did. The
 dashboard labels each observation a self-review (no reviewer, or the assessor)
 or another reviewer's (declared), and counts the latter beside the conclusion.
 Both names are declared text: the label never changes a level or a verdict, so
-never name a reviewer that did not open the image.
+never name a reviewer that did not open the image. A recorded assessor cannot be renamed by a merge,
+so the assessor's own reviews never come to read as another reviewer's.

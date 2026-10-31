@@ -12,6 +12,7 @@ import test_scenario_capture as capture_fixtures
 
 import render
 import scenarios
+import summary
 import validation
 import vrecord
 from vrecord import (RecordError, evaluate_all, load, register_artifact, safe_artifact_path,
@@ -281,6 +282,12 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(self.evaluated(False)["status"], "Failed")
         self.merge({"criteria": [{"id": "AC-001", "verdict": "NotApplicable", "rationale": "attempt to hide failure"}]})
         self.assertEqual(evaluate_all(self.out, load(self.out))[0]["AC-001"]["computed"], "Failed")
+        # The client summary names the failure as one, not as unfinished use-case work.
+        self.assertEqual(fixtures.quiet(render.main, str(self.out))[0], 0)
+        page = (self.out / "summary.html").read_text()
+        self.assertIn('<li class="pend Failed">', page)
+        self.assertIn(f'<p class="why">Video not done; {summary.TEXT["en"]["use_case_failed"]}</p>', page)
+        self.assertNotIn(summary.TEXT["en"]["use_case_open"], page)
 
     def test_attachment_cannot_be_borrowed_from_another_attempt(self):
         self.attempts()

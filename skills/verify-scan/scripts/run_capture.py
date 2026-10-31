@@ -312,8 +312,20 @@ def stop_group(process):
     except PermissionError:
         # Only zombies left in the group (macOS), which the wait reaps at once, or a group running as
         # another user. Its ID stays in the capture lock, so the next capture refuses while it runs.
+        # The leader ending is not enough: it may leave a server behind that still writes.
+        deadline = time.monotonic() + STOP_GRACE
         try:
             process.wait(timeout=STOP_GRACE)
+            while True:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    break
+                except PermissionError:
+                    pass
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(process.args, STOP_GRACE)
+                time.sleep(0.05)
         except subprocess.TimeoutExpired:
             raise RecordError(f"the test process group {process.pid} runs as another user and could not be "
                               f"stopped; stop it (sudo kill -- -{process.pid}) and capture again") from None
