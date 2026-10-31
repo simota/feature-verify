@@ -784,6 +784,17 @@ class EvidenceGate(unittest.TestCase):
         self.assertIn("shows a failure and stays cited", text)
         self.assertEqual((self.out / vrecord.RECORD).read_bytes(), before)
 
+    def test_an_unknown_run_names_a_failure_its_ambiguous_selector_matches(self):
+        # Another clean head run holds two cases the selector matches: the failure is not counted, as
+        # for a cited run, but the note still names it so a reviewer sees it before re-citing.
+        failed = self.add_run(failed=True)
+        self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='a.py'/>"
+                         "<testcase classname='cart' name='total' file='b.py'/></testsuite>")
+        self.criterion(failed)["checks"][0]["run"] = "RUN-999"
+        status, note = self.result()["checks"][0]
+        self.assertEqual(status, "missing")
+        self.assertIn(f"a case it matches failed in {failed['id']}", note)
+
     def test_unknown_run_failure_lookup_requires_usable_evidence_at_the_same_level(self):
         failed = self.add_run(failed=True)
         criterion = self.criterion(failed)
@@ -806,13 +817,15 @@ class EvidenceGate(unittest.TestCase):
         criterion = self.criterion(failed)
         criterion["checks"][0].update(run="RUN-999", test="total")
         self.add_run(xml="<testsuite><testcase classname='other' name='total'/></testsuite>")
-        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
+        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999; a case it matches failed "
+                                                    "in RUN-001; cite the test as classname::name"))
         criterion["checks"][0]["test"] = "cart::total"
         self.assertEqual(self.result()["checks"][0][0], "failed")
         # Even a qualified selector must not select one of two files in the same clean run.
         self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='a.py'/>"
                           "<testcase classname='cart' name='total' file='b.py'/></testsuite>")
-        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999"))
+        self.assertEqual(self.result()["checks"][0], ("missing", "cites unknown run RUN-999; a case it matches failed "
+                                                    "in RUN-001; cite the test as classname::name"))
 
     def test_damaged_run_evidence_cannot_release_a_failed_check(self):
         failed = self.add_run(failed=True)
@@ -911,6 +924,17 @@ class EvidenceGate(unittest.TestCase):
         self.assertEqual(saved["criteria"][0]["checks"], [*criterion["checks"], added_check])
         self.assertEqual(saved["criteria"][0]["observations"], [*criterion["observations"], added_observation])
         self.assertEqual(saved["meta"]["assessor"], "reviewer")
+        # Once recorded, the assessor stays: renamed, the assessor's own reviews would read as another's.
+        rename = self.out / "rename.json"
+        rename.write_text(json.dumps({"meta": {"assessor": "reviewer"}}))
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(rename))
+        self.assertEqual(code, 0, text)
+        before = (self.out / vrecord.RECORD).read_bytes()
+        rename.write_text(json.dumps({"meta": {"assessor": "someone else"}}))
+        code, text = fixtures.quiet(record.main, "merge", str(self.out), str(rename))
+        self.assertEqual(code, 1, text)
+        self.assertIn("meta.assessor is recorded and cannot change", text)
+        self.assertEqual((self.out / vrecord.RECORD).read_bytes(), before)
         self.assertEqual(saved["limitations"], ["AC-001: log is missing"])
         self.assertEqual(saved["decisions"], ["AC-001: restore the captured log"])
         fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "checks": []}]}))
@@ -1387,7 +1411,16 @@ class EvidenceGate(unittest.TestCase):
                     run_capture.parse_junit(source)
 
     def test_a_group_of_zombies_does_not_lose_the_run(self):
-        with mock.patch.object(run_capture.os, "killpg", side_effect=PermissionError("EPERM")), \
+        # macOS refuses to signal a group of zombies; once the leader is reaped the group is gone.
+        real_killpg = os.killpg
+        calls = []
+
+        def killpg(pgid, sig):
+            calls.append(sig)
+            if len(calls) == 1:
+                raise PermissionError("EPERM")
+            return real_killpg(pgid, sig)
+        with mock.patch.object(run_capture.os, "killpg", side_effect=killpg), \
                 (self.out / "process.log").open("wb") as log:
             status, timed_out = run_capture.execute([sys.executable, "-c", "pass"], self.out, log, 10)
         self.assertEqual((status, timed_out), (0, False))
@@ -1413,6 +1446,38 @@ class EvidenceGate(unittest.TestCase):
                 run_capture.execute([sys.executable, "-c", "import time; time.sleep(30)"], self.out, log, 0.2, lock)
         self.assertLess(time.monotonic() - began, 10)
         # The group stays in the capture lock, so the next capture refuses while it runs.
+        self.assertTrue(os.pread(lock, 32, 0).decode().startswith(f"{started[0].pid} "))
+
+    def test_a_group_that_outlives_its_leader_and_cannot_be_killed_stays_in_the_lock(self):
+        # Through sudo, the leader exits but leaves a server running as another user: the run cannot
+        # count, and the group stays in the capture lock so the next capture refuses while it runs.
+        real_killpg = os.killpg
+        started = []
+        real_popen = run_capture.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+
+        def killpg(pgid, sig):
+            if sig == signal.SIGKILL:
+                raise PermissionError("EPERM")
+            return real_killpg(pgid, sig)
+        def stop():
+            for p in started:
+                try:
+                    real_killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(stop)
+        lock = os.open(self.out / "capture.lock", os.O_CREAT | os.O_RDWR)
+        self.addCleanup(os.close, lock)
+        with mock.patch.object(run_capture.os, "killpg", side_effect=killpg), \
+                mock.patch.object(run_capture.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(run_capture, "STOP_GRACE", 0.5), \
+                (self.out / "process.log").open("wb") as log:
+            with self.assertRaisesRegex(vrecord.RecordError, "could not be stopped"):
+                run_capture.execute(["sh", "-c", "sleep 30 & exit 0"], self.out, log, 10, lock)
         self.assertTrue(os.pread(lock, 32, 0).decode().startswith(f"{started[0].pid} "))
 
     def test_a_busy_checkout_refuses_a_second_capture(self):

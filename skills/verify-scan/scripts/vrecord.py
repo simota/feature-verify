@@ -1151,7 +1151,11 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         if counted:
             return "failed", (f"{check['test']} failed in {', '.join(counted)}; "
                               f"cites unknown run {check['run']}")
-        return "missing", f"cites unknown run {check['run']}"
+        # A selector that names several cases does not count their failure, but names it, as below.
+        failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
+                                                 for c in (r.get("junit") or {}).get("cases", []))]
+        seen = f"; a case it matches failed in {', '.join(failing)}; cite the test as classname::name" if failing else ""
+        return "missing", f"cites unknown run {check['run']}{seen}"
     # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
     # a bad head run never reads as a missing falsification.
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
