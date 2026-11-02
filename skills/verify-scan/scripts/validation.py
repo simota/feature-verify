@@ -315,6 +315,29 @@ def validate_record(record):
             list_value(artifact["frames"], f"{artifact['id']}.frames")
             for frame in artifact["frames"]:
                 identifier(frame, "ART", f"{artifact['id']}.frames")
+        if artifact["kind"] == "demo_video":
+            require(isinstance(artifact.get("input_sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", artifact["input_sha256"]),
+                    f"{artifact['id']}: invalid input_sha256")
+            for key, prefix in (("runs", "RUN"), ("sources", "ART")):
+                list_value(artifact.get(key), f"{artifact['id']}.{key}")
+                for value in artifact[key]:
+                    identifier(value, prefix, f"{artifact['id']}.{key}")
+                require(len(artifact[key]) == len(set(artifact[key])), f"{artifact['id']}: duplicate demo-video {key}")
+            duration = artifact.get("video_duration_s")
+            require(finite_number(duration) and duration > 0, f"{artifact['id']}: demo video needs a positive duration")
+            list_value(artifact.get("chapters"), f"{artifact['id']}.chapters")
+            end, seen = 0.0, set()
+            for chapter in artifact["chapters"]:
+                require(isinstance(chapter, dict) and set(chapter) == {"use_case", "start_s", "end_s"},
+                        f"{artifact['id']}: invalid demo-video chapter")
+                identifier(chapter["use_case"], "UC", f"{artifact['id']}.chapters.use_case")
+                start, finish = chapter["start_s"], chapter["end_s"]
+                require(finite_number(start) and finite_number(finish) and end <= start < finish <= duration,
+                        f"{artifact['id']}: chapters must be ordered nonoverlapping ranges inside the video")
+                require(chapter["use_case"] not in seen, f"{artifact['id']}: duplicate chapter")
+                seen.add(chapter["use_case"])
+                end = finish
         if artifact["kind"] == "review_video":
             identifier(artifact.get("use_case"), "UC", f"{artifact['id']}.use_case")
             identifier(artifact.get("run"), "RUN", f"{artifact['id']}.run")

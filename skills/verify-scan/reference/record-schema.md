@@ -94,6 +94,11 @@ movie is a presentation of recorded evidence and is never an artifact that
 can satisfy an ordinary `video` observation. Raw recordings and keyframes
 remain necessary under the existing rules.
 
+`demo_video.py` writes one `demo_video` artifact for the whole record: `runs`
+(the selected head attempt of each use case, in plan order), `commit`,
+`sources`, `chapters` (`use_case`, `start_s`, `end_s`, one per use case) and
+`input_sha256`. Like a review video it is never evidence.
+
 An artifact's optional `use_case` field must be a valid `UC-001`-style ID
 whenever present, including on raw evidence. Invalid optional metadata is
 an unreadable-record error; it cannot reach the dashboard as an unchecked value.
@@ -313,5 +318,6 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
 | scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
+| no full happy-path demo video / demo video is stale | Running `demo_video.py <out>` after the last attempt and evidence change, then rendering and gating again |
 
 Never edit `verification.json` by hand to make the gate pass.

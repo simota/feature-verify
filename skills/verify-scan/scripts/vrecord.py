@@ -47,7 +47,7 @@ COMPARISON_LABELS = ("head", "base")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 # A narration is a copy of a video with spoken captions (narrate.py): shown, never cited as evidence.
-ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "review_video", "log", "junit", "output", "other")
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "review_video", "demo_video", "log", "junit", "output", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
 TEXT_KINDS = ("log", "junit", "output", "other")
 # Measured by run_capture.py itself for every timed repetition; lower is better for each.

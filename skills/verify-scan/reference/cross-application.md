@@ -11,6 +11,7 @@ a flow crosses applications, roles, a database, an API or a background worker.
 - Connect DB values to the same business entity
 - Flush evidence even when a test fails
 - Save and review each use-case video
+- Save the full happy-path demo
 - Interpret completeness and limits
 
 ## Plan the complete business flow
@@ -400,6 +401,32 @@ MP4として保存します。冒頭で対象UC・RUN・システム・CP件数�
 baseで到達できなかったCPは欠落のまま、失敗したheadは失敗のまま確認します。
 レビュー動画は一次証拠ではありません。元の録画、測定時刻付きキーフレーム、
 DBの実測データを保ち、証拠や評価を変更した後は再生成・再描画・ゲート検証を行います。
+
+## Save the full happy-path demo
+
+Once every use case has a complete passing head attempt, and after the
+review videos, save one demo of the whole feature working:
+
+```sh
+python3 <skill>/scripts/demo_video.py <out>
+python3 <skill>/scripts/render.py <out>
+python3 <skill>/scripts/contract_check.py <out>
+```
+
+The silent movie opens with the feature, the head commit and the use cases
+in plan order, then plays each use case's latest complete passing head
+attempt: a title card (run, correlation, systems, checkpoints), every
+UI/admin checkpoint's full recorded interval with a caption band, and a card
+with the actual value of every data checkpoint. It closes with each use
+case's run and the input digest. It never shows a base, mutant, failed or
+partial attempt; `demo_video.py` refuses, naming the use case, until each has
+a complete passing head attempt. A `demo_video` artifact records the selected
+runs, source IDs, one chapter per use case and an input digest; a later
+attempt or changed evidence makes it stale, so run it after the last
+capture. The gate requires a fresh demo as soon as one can be built. It is a
+presentation like a review video: it satisfies no observation, verdict or
+use-case completion, and the dashboard shows it above the use cases with a
+jump to each one.
 
 ## Interpret completeness and limits
 

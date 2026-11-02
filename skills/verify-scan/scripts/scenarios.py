@@ -410,7 +410,7 @@ def use_case_input_digest(out, record, use_case, run, evaluation=None, broken=No
     # Raw criteria evidence can come from unit/perf/manual captures as well as the scenario.
     cited = {o["artifact"] for c in criteria for o in c.get("observations", [])}
     run_ids.update(ch["run"] for c in criteria for ch in c.get("checks", []))
-    raw = [a for a in record["artifacts"] if a["kind"] not in ("review_video", "narration")
+    raw = [a for a in record["artifacts"] if a["kind"] not in ("review_video", "demo_video", "narration")
            and (a.get("run") in run_ids or a["id"] in cited)]
     source_ids = {a.get("derived_from") for a in raw}
     raw.extend(a for a in record["artifacts"] if a["id"] in source_ids and a not in raw)
@@ -556,7 +556,7 @@ def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, 
                 for aid in artifact["sources"]:
                     source = arts.get(aid)
                     problem = _owned(source, owner["run"], broken)
-                    if not problem and source["kind"] in ("review_video", "narration"):
+                    if not problem and source["kind"] in ("review_video", "demo_video", "narration"):
                         problem = "review video source is another presentation"
                     if problem:
                         break
@@ -602,3 +602,48 @@ def apply_use_case_ceilings(record, evaluation, results):
                 item["computed"] = "Partial"
             if item["effective"] == "Verified":
                 item["effective"] = "Partial"
+
+
+def demo_selection(results):
+    """The full happy path: each use case's latest complete passing head attempt, in plan order.
+    None while any use case has no such attempt: a demo never stitches a failed or partial attempt in."""
+    selection = []
+    for uid, result in results.items():
+        passed = [a for a in result.get("attempts", []) if a["run"].get("label") == "head" and a["status"] == "ok"]
+        if not passed:
+            return None
+        selection.append((uid, passed[-1]))
+    return selection or None
+
+
+def demo_input_digest(out, record, selection, evaluation=None, broken=None):
+    """Freshness of the demo: the selected attempts and each one's use-case review input."""
+    return digest({"demo": [[uid, attempt["run_id"],
+                             use_case_input_digest(out, record, uid, attempt["run"], evaluation, broken)]
+                            for uid, attempt in selection]})
+
+
+def demo_status(out, record, results, evaluation=None, broken=None):
+    """(selection, fresh demo artifact or None, latest demo artifact or None)."""
+    demos = [a for a in record["artifacts"] if a["kind"] == "demo_video"]
+    selection = demo_selection(results)
+    if selection is None:
+        return None, None, demos[-1] if demos else None
+    if broken is None:
+        broken = artifact_problems(out, record)
+    want = demo_input_digest(out, record, selection, evaluation, broken)
+    arts = {a["id"]: a for a in record["artifacts"]}
+    fresh = [a for a in demos if a.get("input_sha256") == want and a["id"] not in broken
+             and a.get("runs") == [attempt["run_id"] for _, attempt in selection]
+             and all(aid in arts and aid not in broken for aid in a.get("sources", []))]
+    return selection, fresh[-1] if fresh else None, demos[-1] if demos else None
+
+
+def demo_problems(out, record, results, evaluation=None, broken=None):
+    """Once every use case has a complete passing head attempt, the bundle carries a fresh demo of them all."""
+    selection, fresh, latest = demo_status(out, record, results, evaluation, broken)
+    if selection is None or fresh:
+        return []
+    if latest:
+        return [f"{latest['id']}: full happy-path demo video is stale; run demo_video.py after the last evidence change"]
+    return ["no full happy-path demo video; run demo_video.py once every use case has a complete passing head attempt"]

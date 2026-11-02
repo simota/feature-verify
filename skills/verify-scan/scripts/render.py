@@ -225,6 +225,11 @@ TEXT["ja"].update({
     "uc_no_runs": "このユースケースはまだ実行されていません。", "uc_sources": "元の証拠",
     "uc_jump": "動画の該当箇所", "uc_before_gap": "変更前の未到達・不足項目",
     "uc_mutant": "変異版（反証）",
+    "demo": "正常系デモ（全ユースケース通し）",
+    "demo_scope": "各ユースケースの完全合格した head 実行を、計画順に最初から最後まで1本で再生します。判定と元の証拠の代わりにはなりません。",
+    "demo_none": "正常系デモが未生成です。demo_video.py を実行してください。",
+    "demo_blocked": "完全合格した head 実行がないユースケースがあるため、正常系デモはまだ作れません。",
+    "demo_stale": "このデモは現在の証拠・判定と一致しません。生成し直してください。",
 })
 TEXT["en"].update({
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
@@ -235,6 +240,11 @@ TEXT["en"].update({
     "uc_no_runs": "This use case has not been run yet.", "uc_sources": "Source evidence",
     "uc_jump": "Jump to this checkpoint", "uc_before_gap": "Before: unreached or missing checkpoints",
     "uc_mutant": "Mutant (counterexample)",
+    "demo": "Happy-path demo (every use case)",
+    "demo_scope": "One movie plays each use case's complete passing head attempt, in plan order, first checkpoint to last. It does not replace the verdicts or source evidence.",
+    "demo_none": "The happy-path demo has not been generated. Run demo_video.py.",
+    "demo_blocked": "A use case has no complete passing head attempt yet, so the happy-path demo cannot be built.",
+    "demo_stale": "This demo no longer matches the evidence or verdicts. Generate it again.",
 })
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -682,6 +692,8 @@ def citations(record):
     for artifact in record["artifacts"]:
         if artifact.get("use_case") in plans and artifact["kind"] == "review_video":
             arts.setdefault(artifact["id"], []).append(artifact["use_case"])
+        if artifact["kind"] == "demo_video":
+            arts.setdefault(artifact["id"], []).extend(c["use_case"] for c in artifact["chapters"] if c["use_case"] in plans)
     return arts, tests
 
 
@@ -1209,13 +1221,31 @@ def filmstrip(video, arts, broken, cited, t, track=("", None, False), captions_l
     return "".join(parts)
 
 
+def demo_section(out, record, results, evaluation, broken, t):
+    """The full happy-path demo: every use case's passing head attempt in one movie, with a jump per use case."""
+    import scenarios
+    selection, fresh, latest = scenarios.demo_status(out, record, results, evaluation, broken)
+    movie = fresh or latest
+    parts = [f'<section class="card uc-demo" id="demo"><h3>{esc(t["demo"])}</h3><p class="note">{esc(t["demo_scope"])}</p>']
+    if movie is None or movie["id"] in broken:
+        parts.append(f'<p class="note weak">{esc(t["demo_none"] if selection else t["demo_blocked"])}</p></section>')
+        return "".join(parts)
+    if not fresh:
+        parts.append(f'<p class="note weak">{esc(t["demo_stale"])}</p>')
+    parts.append(f'<video controls preload="metadata" tabindex="0" aria-label="{esc(t["demo"])}" src="{href(movie)}"></video>')
+    jumps = [f'<a href="{href(movie)}#t={media_time(c["start_s"])}">{esc(c["use_case"])}</a>'
+             for c in movie.get("chapters", [])] if fresh else []
+    parts.append(f'<p class="note">{" · ".join(jumps + [link(movie, movie["id"])])} · sha256:{esc(movie["sha256"][:12])}</p></section>')
+    return "".join(parts)
+
+
 def use_cases_section(out, record, results, evaluation, arts, broken, t):
     """One review path per use case, retaining every head/base attempt and all gaps."""
     if not record.get("use_cases"):
         return ""
     import scenarios
     parts = [f'<h2 id="use-cases">{esc(t["use_cases"])} <span class="count">{len(record["use_cases"])}</span></h2>',
-             f'<p class="note">{esc(t["uc_scope"])}</p>']
+             f'<p class="note">{esc(t["uc_scope"])}</p>', demo_section(out, record, results, evaluation, broken, t)]
     for plan in record["use_cases"]:
         result = results[plan["id"]]
         parts.append(f'<section class="card use-case" id="{esc(plan["id"])}">'

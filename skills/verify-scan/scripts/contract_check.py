@@ -105,6 +105,11 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None):
                 continue
             for problem in cases[uid]["problems"]:
                 yield f"{uid}: {problem}"
+        if plans and all(plan["id"] in cases for plan in plans):
+            from scenarios import demo_problems
+            # EVALUATION and BROKEN are given, so the digest reads no file: no output directory is needed.
+            yield from demo_problems(None, record, {plan["id"]: cases[plan["id"]] for plan in plans},
+                                     evaluation, broken)
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
