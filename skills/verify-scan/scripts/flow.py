@@ -166,3 +166,70 @@ def svg(diagram, systems, screenshot_href, labels, prefix):
         parts.append("</g>")
     parts.append("</svg>")
     return "".join(parts)
+
+
+def dataflow(steps):
+    """Systems in first-visit order and every hand-over between two systems, with the action that made it."""
+    nodes, edges = {}, {}
+    for step in steps:
+        nodes.setdefault(step["system"], {"key": step["system"], "column": len(nodes), "change": None})
+    for index, (step, following) in enumerate(zip(steps, steps[1:]), 1):
+        if step["system"] == following["system"]:
+            continue
+        action = step.get("action")
+        edge_key = (step["system"], following["system"], action["kind"] if action else "", action["label"] if action else "")
+        edges.setdefault(edge_key, {"key": edge_key, "from": step["system"], "to": following["system"],
+                                    "action": action, "steps": [], "change": None})["steps"].append(index)
+    return {"nodes": list(nodes.values()), "edges": list(edges.values())}
+
+
+FLOW_W, FLOW_H, FLOW_GAP, ARC = 180, 64, 150, 34
+
+
+def dataflow_svg(diagram, systems, labels, prefix):
+    """Systems in a row; a hand-over to a later system arcs above it, one back to an earlier system below."""
+    names = {system["id"]: system for system in systems}
+    count = len(diagram["nodes"])
+    forward = [e for e in diagram["edges"] if _col(diagram, e["to"]) > _col(diagram, e["from"])]
+    backward = [e for e in diagram["edges"] if e not in forward]
+    top = 30 + ARC * len(forward)
+    width = 40 + count * FLOW_W + (count - 1) * FLOW_GAP
+    height = top + FLOW_H + 30 + ARC * len(backward)
+    x = {n["key"]: 20 + n["column"] * (FLOW_W + FLOW_GAP) for n in diagram["nodes"]}
+    parts = [f'<svg class="flow-svg dataflow" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+             f'width="{width}" height="{height}" role="img" aria-labelledby="{prefix}-t">'
+             f'<title id="{prefix}-t">{esc(labels["title"])}</title><defs>']
+    for name, colour in (("same", "--muted"), ("added", "--ok"), ("removed", "--failed")):
+        parts.append(f'<marker id="{prefix}-{name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" '
+                     f'markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var({colour})"/></marker>')
+    parts.append("</defs>")
+    for group, above in ((forward, True), (backward, False)):
+        for rank, edge in enumerate(group):
+            change = edge["change"] or "same"
+            sx = x[edge["from"]] + FLOW_W * (0.65 if above else 0.35)
+            dx = x[edge["to"]] + FLOW_W * (0.35 if above else 0.65)
+            level = top - 14 - ARC * rank if above else top + FLOW_H + 14 + ARC * rank
+            edge_y = top if above else top + FLOW_H
+            text = f'{", ".join(f"#{n}" for n in edge["steps"])} {action_text(edge["action"])}'.strip()
+            span = max(abs(sx - dx) - 16, 120)
+            parts.append(f'<g class="flow-edge {change} connection"><title>{esc(text)}</title>'
+                         f'<path d="M{sx:.0f} {edge_y}V{level}H{dx:.0f}V{edge_y}" marker-end="url(#{prefix}-{change})"/>'
+                         f'<text x="{min(sx, dx) + 8:.0f}" y="{level - 5}">'
+                         + tspans(f"{min(sx, dx) + 8:.0f}", level - 5, lines(text, int(span // 7), 1)) + "</text></g>")
+    for node in diagram["nodes"]:
+        system = names.get(node["key"], {"name": node["key"], "kind": ""})
+        change = node["change"] or "same"
+        nx = x[node["key"]]
+        parts.append(f'<g class="flow-node {change}"><title>{esc(system["name"])} ({esc(system["kind"])})</title>'
+                     f'<rect x="{nx}" y="{top}" width="{FLOW_W}" height="{FLOW_H}" rx="8"/>'
+                     f'<text class="flow-title" x="{nx + 12}" y="{top + 26}">'
+                     + tspans(nx + 12, top + 26, lines(system["name"], 22, 1)) + "</text>"
+                     f'<text class="flow-meta" x="{nx + 12}" y="{top + 48}">{esc(system["kind"])}</text>'
+                     + (f'<text class="flow-badge" x="{nx + FLOW_W - 10}" y="{top + 48}" text-anchor="end">'
+                        f'{esc(labels[change])}</text>' if change != "same" else "") + "</g>")
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _col(diagram, system):
+    return next(n["column"] for n in diagram["nodes"] if n["key"] == system)

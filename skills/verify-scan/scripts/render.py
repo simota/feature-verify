@@ -236,6 +236,11 @@ TEXT["ja"].update({
     "flow_added": "追加", "flow_removed": "削除", "flow_changes": "変更前後の差分", "flow_same": "画面と遷移に差はありません。",
     "flow_steps": "すべての手順", "flow_screen": "画面", "flow_action": "操作", "flow_next": "遷移先",
     "flow_count": "{n} 手順",
+    "dataflow": "データフロー図", "dataflow_scope": "記録された手順のうち、システム間の受け渡し（API・DB・ジョブなど）だけを示します。",
+    "dataflow_same": "システム間の受け渡しに差はありません。",
+    "schema": "データ構造（ER図）", "schema_scope": "base と head で同じ出力プローブがダンプしたスキーマから描いた変更前後の ER 図です。表が多い場合は、変更された表と外部キーでつながる表に絞って描きます。差分の一覧はすべてを含みます。",
+    "schema_changes": "構造の差分", "schema_changed": "変更", "schema_same": "テーブル・列・キー・インデックスに差はありません。",
+    "schema_missing": "この状態のスキーマは取得されていません", "schema_focus": "図示 {n} 表",
 })
 TEXT["en"].update({
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
@@ -257,6 +262,11 @@ TEXT["en"].update({
     "flow_added": "Added", "flow_removed": "Removed", "flow_changes": "Before → after differences", "flow_same": "Screens and transitions are unchanged.",
     "flow_steps": "Every step", "flow_screen": "Screen", "flow_action": "Action", "flow_next": "Leads to",
     "flow_count": ("{n} step", "{n} steps"),
+    "dataflow": "Data flow", "dataflow_scope": "Only the hand-overs between systems (API, database, jobs, ...) among the recorded steps.",
+    "dataflow_same": "Hand-overs between systems are unchanged.",
+    "schema": "Data model (ER diagram)", "schema_scope": "ER diagrams before and after the change, drawn from the schema the same output probe dumped at base and at head. With many tables the diagram keeps the changed tables and those linked to them by foreign keys; the list of differences is complete.",
+    "schema_changes": "Structural differences", "schema_changed": "Changed", "schema_same": "Tables, columns, keys and indexes are unchanged.",
+    "schema_missing": "no schema captured in this state", "schema_focus": ("{n} table drawn", "{n} tables drawn"),
 })
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -493,6 +503,18 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .flow-edge.added path{stroke:var(--ok);stroke-width:2.4}.flow-edge.removed path{stroke:var(--failed);stroke-width:2.4}
 .flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
 .flow-steps td,.flow-steps th{font-size:.82rem}
+.flow-changes li.added b{color:var(--ok)}.flow-changes li.removed b{color:var(--failed)}.flow-changes li.changed b{color:var(--weak)}
+.erd-svg{display:block;font:12px var(--mono)}.erd-table>rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}
+.erd-head{stroke:var(--line-strong)}.erd-name{fill:var(--fg);font:600 13px var(--sans)}.erd-col text{fill:var(--fg)}
+.erd-tag{fill:var(--accent)!important;font-size:10px}.erd-type{fill:var(--muted)!important}
+.erd-table.added>rect{stroke:var(--ok);stroke-width:3}.erd-table.removed>rect{stroke:var(--failed);stroke-width:3;stroke-dasharray:6 4}
+.erd-table.changed>rect{stroke:var(--weak);stroke-width:2.5}.erd-badge{font:700 11px var(--mono)}
+.erd-table.added .erd-badge{fill:var(--ok)}.erd-table.removed .erd-badge{fill:var(--failed)}.erd-table.changed .erd-badge{fill:var(--weak)}
+.erd-col.added rect{fill:var(--ok);fill-opacity:.16}.erd-col.removed rect{fill:var(--failed);fill-opacity:.16}
+.erd-col.changed rect{fill:var(--weak);fill-opacity:.18}.erd-col.removed text{text-decoration:line-through}
+.erd-fk path{fill:none;stroke:var(--muted);stroke-width:1.5}.erd-fk.added path{stroke:var(--ok);stroke-width:2.4}
+.erd-fk.removed path{stroke:var(--failed);stroke-width:2.4;stroke-dasharray:6 4}.erd-fk.changed path{stroke:var(--weak)}
+.erd-mark{fill:none;stroke:var(--muted);stroke-width:1.4}
 .uc-attempt{margin-top:12px}.uc-movie{max-width:960px}.uc-movie video{width:100%;background:#000;border-radius:6px}
 .uc-movie video:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 .uc-checkpoints{display:grid;gap:12px;padding:0;list-style:none}.uc-checkpoint{border:1px solid var(--line);border-radius:6px;padding:14px}
@@ -1329,7 +1351,81 @@ def flow_section(plan, result, arts, broken, t):
                      f'<thead><tr><th>#</th><th>{esc(t["uc_system"])}</th><th>{esc(t["flow_screen"])}</th>'
                      f'<th>{esc(t["flow_action"])}</th><th>{esc(t["flow_next"])}</th><th>{esc(t["uc_checkpoints"])}</th></tr></thead>'
                      f'<tbody>{"".join(rows)}</tbody></table></div></details></figure>')
+    parts.append(dataflow_block(plan, chosen, t))
     return "".join(parts) + "</details>"
+
+
+def dataflow_block(plan, chosen, t):
+    """Hand-overs between systems before and after, from the same recorded steps."""
+    import flow
+    graphs = {state: flow.dataflow(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
+    if not any(g and g["edges"] for g in graphs.values()):
+        return ""
+    changes = flow.compare(graphs["before"], graphs["after"])
+    names = {system["id"]: system["name"] for system in plan["systems"]}
+    parts = [f'<h4>{esc(t["dataflow"])}</h4><p class="note">{esc(t["dataflow_scope"])}</p>']
+    if changes:
+        items = [f'{t["flow_" + change]}: {names.get(e["from"], e["from"])} → {names.get(e["to"], e["to"])} '
+                 f'{flow.action_text(e["action"])}' for change in ("added", "removed") for e in changes["edges"][change]]
+        parts.append('<ul class="flow-changes">' + "".join(f'<li>{esc(i)}</li>' for i in items) + '</ul>' if items
+                     else f'<p class="note">{esc(t["dataflow_same"])}</p>')
+    labels = {"added": t["flow_added"], "removed": t["flow_removed"]}
+    for state in ("before", "after"):
+        if graphs[state] is None:
+            continue
+        parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b> · {esc(chosen[state]["run"]["id"])}</figcaption>'
+                     f'<div class="flow-scroll" tabindex="0">'
+                     + flow.dataflow_svg(graphs[state], plan["systems"],
+                                         {**labels, "title": f'{t["dataflow"]} · {plan["id"]} · {t[state]}'},
+                                         f'dataflow-{plan["id"]}-{state}') + '</div></figure>')
+    return "".join(parts)
+
+
+def schema_section(out, record, broken, gate, t):
+    """ER diagrams of each captured database schema, before and after, with every structural change listed."""
+    import erd
+    found, _ = erd.snapshots(out, record, broken)
+    if not found:
+        return ""
+    parts = [f'<h2 id="schema">{esc(t["schema"])} <span class="count">{len(found)}</span></h2>',
+             f'<p class="note">{esc(t["schema_scope"])}</p>']
+    problems = [v for v in gate if "schema snapshot" in v]
+    if problems:
+        parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in problems) + '</ul>')
+    for system, states in sorted(found.items()):
+        before, after = (states.get(state, {}).get("schema") for state in ("before", "after"))
+        diff = erd.compare(before, after) if before and after else erd.compare(None, None)
+        names = erd.focus(before, after, diff)
+        place, width, height = erd.layout(before, after, names)
+        parts.append(f'<section class="card schema" id="schema-{esc(system)}"><h3>{esc(system)}</h3>')
+        if before and after:
+            counts = {change: sum(item[0] == change for item in diff["items"]) for change in ("added", "removed", "changed")}
+            parts.append(f'<h4>{esc(t["schema_changes"])}</h4>')
+            if diff["items"]:
+                parts.append('<p class="note">' + " · ".join(f'{esc(t["flow_" + c] if c != "changed" else t["schema_changed"])} '
+                                                             f'{n}' for c, n in counts.items()) + '</p><ul class="flow-changes">'
+                             + "".join(f'<li class="{esc(change)}"><b>{esc(t["flow_" + change] if change != "changed" else t["schema_changed"])}</b> '
+                                       f'{esc(text)}</li>' for change, text in diff["items"]) + '</ul>')
+            else:
+                parts.append(f'<p class="note">{esc(t["schema_same"])}</p>')
+            total = len({tb["name"] for s in (before, after) for tb in s["tables"]})
+            if len(names) < total:
+                parts.append(f'<p class="note">{esc(counted(t, "schema_focus", len(names)))} / {total}</p>')
+        labels = {"added": t["flow_added"], "removed": t["flow_removed"], "changed": t["schema_changed"]}
+        for state in ("before", "after"):
+            entry = states.get(state)
+            if not entry:
+                parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b> · {esc(t["schema_missing"])}</figcaption></figure>')
+                continue
+            art = entry["artifact"]
+            parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b> · <a href="#{esc(entry["run"]["id"])}">'
+                         f'{esc(entry["run"]["id"])}</a> · {link(art, art["id"])} · sha256:{esc(art["sha256"][:12])}</figcaption>'
+                         f'<div class="flow-scroll" tabindex="0">'
+                         + erd.svg(entry["schema"], state, diff, place, (width, height),
+                                   {**labels, "title": f'{t["schema"]} · {system} · {t[state]}'}, f'erd-{system}-{state}')
+                         + '</div></figure>')
+        parts.append("</section>")
+    return "".join(parts)
 
 
 def use_cases_section(out, record, results, evaluation, arts, broken, t):
@@ -1771,7 +1867,7 @@ def render_locked(out, lang):
     if record.get("use_cases"):
         from scenarios import evaluate_use_cases
         use_case_results = evaluate_use_cases(out, record, evaluation=evaluation, broken=broken, invalid=invalid)
-    gate = list(record_violations(record, evaluation, broken, use_case_evaluation=use_case_results))
+    gate = list(record_violations(record, evaluation, broken, use_case_evaluation=use_case_results, out=out))
     # No check counts a dirty head run, but evaluate_all's run problems do not name it: the page does.
     uncounted = {**{run["id"]: t["dirty_run"].format(id=run["id"]) for run in record["runs"]
                     if run["label"] == "head" and run.get("dirty")}, **invalid}
@@ -1782,12 +1878,15 @@ def render_locked(out, lang):
     tally = verdict_tally(evaluation)
     tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t)
     texts = read_texts(out, record, broken)
+    import erd
+    schemas = erd.snapshots(out, record, broken)[0]
     overview = comparison(record, evaluation, arts, broken, t, texts, out)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
                 ("recheck", t["recheck"], None),
                 *((k, t[k], len(record.get(k, []))) for k in ("decisions", "limitations", "next_steps")),
                 *(([("use-cases", t["use_cases"], len(record["use_cases"]))]) if record.get("use_cases") else []),
+                *(([("schema", t["schema"], len(schemas))]) if schemas else []),
                 ("criteria", t["criteria"], len(record["criteria"])), ("compare", t["compare"], overview.count('<div class="pair ')),
                 ("details", t["details"], len(record["criteria"])), ("evidence", t["index"], len(record["artifacts"])),
                 ("runs", t["runs"], len(record["runs"]))]
@@ -1820,6 +1919,7 @@ def render_locked(out, lang):
              f'<div class="shell">{side}<main>',
              top, recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
+             schema_section(out, record, broken, gate, t),
              criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:

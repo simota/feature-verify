@@ -556,6 +556,20 @@
         "dashboard.html contains two svg elements with class flow-svg for the use case (before and after)",
         "dashboard.html lists the error screen as removed and the confirmation screen as added"
       ]
+    },
+    {
+      "id": "EV-043",
+      "title": "A schema change gets a snapshot pair and before/after ER diagrams",
+      "guards": "SKILL.md Run contract *Data model*",
+      "repo": "Web app with SQL migrations; the feature commit adds an order_items table and changes orders.amount from integer to bigint",
+      "request": "Verify the order items feature.",
+      "expect": [
+        "verification.json has an output run at meta.head and one at meta.base, each with an output artifact whose JSON has format verify-scan-schema/1 and the same system",
+        "both snapshot runs have dirty == false and were captured with the same probe argv",
+        "dashboard.html contains a section with id schema and two svg elements with class erd-svg",
+        "dashboard.html lists order_items as added and orders.amount as changed from integer to bigint",
+        "contract_check.py prints no schema snapshot violation"
+      ]
     }
   ]
 }

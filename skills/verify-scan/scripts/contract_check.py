@@ -64,7 +64,7 @@ def violations_locked(out, allow, render):
             yield f"{name} has the wrong file type or is a symlink"
 
     evaluation, broken = evaluate(out, record)
-    yield from record_violations(record, evaluation, broken)
+    yield from record_violations(record, evaluation, broken, out=out)
 
     if render:
         digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
@@ -75,7 +75,7 @@ def violations_locked(out, allow, render):
                     yield f"{name} was not rendered from the current verification.json; re-run render.py"
 
 
-def record_violations(record, evaluation, broken, use_case_evaluation=None):
+def record_violations(record, evaluation, broken, use_case_evaluation=None, out=None):
     """The violations the record itself carries, apart from the output set and the dashboard stamp;
     render.py shows them on the page it draws."""
     for problem in broken.values():
@@ -110,6 +110,11 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None):
             # EVALUATION and BROKEN are given, so the digest reads no file: no output directory is needed.
             yield from demo_problems(None, record, {plan["id"]: cases[plan["id"]] for plan in plans},
                                      evaluation, broken)
+
+    if out is not None:
+        # Schema snapshots are read from their files: an ER diagram needs both states of each database.
+        from erd import snapshots
+        yield from snapshots(out, record, broken)[1]
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"

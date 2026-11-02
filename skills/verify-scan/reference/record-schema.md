@@ -318,6 +318,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
 | scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
+| schema snapshot … has no before/after pair / invalid schema snapshot / not from a usable clean run | Running the same dump probe at the missing state, or fixing the dump to the `verify-scan-schema/1` shape and capturing it again (`reference/data-model.md`) |
 | no full happy-path demo video / demo video is stale | Running `demo_video.py <out>` after the last attempt and evidence change, then rendering and gating again |
 
 Never edit `verification.json` by hand to make the gate pass.

@@ -195,6 +195,11 @@ diagram covers only the recorded steps, not every path through the product;
 its screenshots are evidence-grade files, but the diagram itself verifies
 nothing and a bad step screenshot is shown as a gap, not a verdict.
 
+The same steps give a *Data flow* view: only the hand-overs between systems
+(an `api`, `db` or `job` action, or any step whose next step is on another
+system), before and after, with added and removed hand-overs marked. The data
+model behind them is drawn from schema snapshots (`reference/data-model.md`).
+
 ## Connect DB values to the same business entity
 
 Use the application's existing test database adapter and parameterized reads.
