@@ -245,7 +245,7 @@ def validate_scenario(run):
         text(run["scenario_problem"], f"{run['id']}.scenario_problem")
 
 
-def _owned(artifact, run, broken, kinds=None, collected=False):
+def _owned(artifact, run, broken, kinds=None, collected=False, allow_empty=False):
     if artifact is None:
         return "unknown artifact"
     if artifact["id"] in broken:
@@ -256,7 +256,7 @@ def _owned(artifact, run, broken, kinds=None, collected=False):
         return f"{artifact['id']} has the wrong artifact kind"
     if collected and artifact["id"] not in run.get("artifacts", []):
         return f"{artifact['id']} was not collected by this run"
-    if artifact.get("bytes", 0) == 0:
+    if artifact.get("bytes", 0) == 0 and not allow_empty:
         return f"{artifact['id']} is empty"
     return None
 
@@ -610,7 +610,11 @@ def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, 
             if not problem:
                 for aid in artifact["sources"]:
                     source = arts.get(aid)
-                    problem = _owned(source, owner["run"], broken)
+                    # A successful, silent command has an empty captured console
+                    # log. Only that auxiliary source may be empty; checkpoints,
+                    # manifests and the review movie still require actual bytes.
+                    own_log = source is not None and source["kind"] == "log" and aid == owner["run"].get("log")
+                    problem = _owned(source, owner["run"], broken, allow_empty=own_log)
                     if not problem and source["kind"] in ("review_video", "demo_video", "narration"):
                         problem = "review video source is another presentation"
                     if problem:
@@ -688,9 +692,35 @@ def demo_status(out, record, results, evaluation=None, broken=None):
         broken = artifact_problems(out, record)
     want = demo_input_digest(out, record, selection, evaluation, broken)
     arts = {a["id"]: a for a in record["artifacts"]}
+    owners = {attempt["run_id"]: attempt["run"] for _, attempt in selection}
+    required_sources = set()
+    for _, attempt in selection:
+        run = attempt["run"]
+        required_sources.update(run.get("artifacts", []))
+        required_sources.update(run[key] for key in ("log", "junit_artifact", "junit_paths_artifact")
+                                if isinstance(run.get(key), str))
+        scenario = run.get("scenario", {})
+        required_sources.update(scenario[key] for key in ("source_artifact", "manifest_artifact")
+                                if isinstance(scenario.get(key), str))
+        for checkpoint in (attempt.get("manifest") or {}).get("checkpoints", []):
+            required_sources.update(checkpoint.get("evidence", []))
+            if checkpoint.get("video"):
+                required_sources.add(checkpoint["video"]["artifact"])
+
+    def owned_raw_source(aid):
+        source = arts.get(aid)
+        owner = owners.get(source.get("run")) if source else None
+        # A silent command has a valid empty log; unlike checkpoint evidence, the
+        # presentation's source list also includes such auxiliary captured files.
+        return (owner is not None and aid not in broken and source.get("commit") == owner["commit"]
+                and source["kind"] not in ("review_video", "demo_video", "narration"))
+
     fresh = [a for a in demos if a.get("input_sha256") == want and a["id"] not in broken
+             and a.get("commit") == record["meta"].get("head")
              and a.get("runs") == [attempt["run_id"] for _, attempt in selection]
-             and all(aid in arts and aid not in broken for aid in a.get("sources", []))]
+             and [chapter["use_case"] for chapter in a.get("chapters", [])] == [uid for uid, _ in selection]
+             and required_sources <= set(a.get("sources", []))
+             and all(owned_raw_source(aid) for aid in a.get("sources", []))]
     return selection, fresh[-1] if fresh else None, demos[-1] if demos else None
 
 

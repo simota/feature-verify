@@ -449,6 +449,8 @@ MP4として保存します。冒頭で対象UC・RUN・システム・CP件数�
 baseで到達できなかったCPは欠落のまま、失敗したheadは失敗のまま確認します。
 レビュー動画は一次証拠ではありません。元の録画、測定時刻付きキーフレーム、
 DBの実測データを保ち、証拠や評価を変更した後は再生成・再描画・ゲート検証を行います。
+コマンドが何も出力しなかった場合、その実行の空のコンソールログも出典に含められます。
+チェックポイントの証拠、manifest、動画の空ファイルは引き続き拒否します。
 
 ## Save the full happy-path demo
 
@@ -471,7 +473,12 @@ partial attempt; `demo_video.py` refuses, naming the use case, until each has
 a complete passing head attempt. A `demo_video` artifact records the selected
 runs, source IDs, one chapter per use case and an input digest; a later
 attempt or changed evidence makes it stale, so run it after the last
-capture. The gate requires a fresh demo: while a use case has no complete
+capture. The gate also checks the pinned head commit, one chapter for every
+use case in plan order, and the complete captured source set owned by the
+selected attempts. Missing sources, another attempt's files and derived
+presentations cannot satisfy that source set; empty console logs remain
+valid sources for commands that produced no output.
+The gate requires a fresh demo: while a use case has no complete
 passing head attempt it names that use case, since no demo can be built. It is a
 presentation like a review video: it satisfies no observation, verdict or
 use-case completion, and the dashboard shows it above the use cases with a

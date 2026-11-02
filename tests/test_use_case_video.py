@@ -13,6 +13,7 @@ import unicodedata
 
 import test_pipeline as fixtures
 import test_scenario_capture as capture_fixtures
+import test_scenarios as scenario_fixtures
 
 import render
 import scenarios
@@ -655,6 +656,80 @@ class ReviewVideos(unittest.TestCase):
         code, message = self.generate()
         self.assertEqual(code, 1, message)
         self.assertFalse(any(a["kind"] == "review_video" for a in vrecord.load(self.out)["artifacts"]))
+
+
+class ReviewVideoSources(unittest.TestCase):
+    def setUp(self):
+        self.fixture = scenario_fixtures.Scenarios()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        self.fixture.attempts()
+        self.fixture.review()
+        self.out = self.fixture.out
+
+    def movies(self):
+        for run_id in ("RUN-002", "RUN-003"):
+            with mock.patch.object(movie.shutil, "which", return_value="ffmpeg"), \
+                    mock.patch.object(movie, "encode", side_effect=ReviewVideos.fake_encode):
+                code, message = fixtures.quiet(movie.main, str(self.out), "UC-001", "--run", run_id)
+            self.assertEqual(code, 0, message)
+        return vrecord.load(self.out)
+
+    def test_silent_captures_generate_fresh_before_and_after_review_movies(self):
+        record = self.movies()
+        videos = [a for a in record["artifacts"] if a["kind"] == "review_video"]
+        for video in videos:
+            run = next(r for r in record["runs"] if r["id"] == video["run"])
+            log = next(a for a in record["artifacts"] if a["id"] == run["log"])
+            self.assertEqual((log["kind"], log["bytes"]), ("log", 0))
+            self.assertIn(log["id"], video["sources"])
+        result = scenarios.evaluate_use_cases(self.out, record)["UC-001"]
+        self.assertEqual(result["status"], "Verified", result["problems"])
+        self.assertEqual(result["videos_by_state"], {"after": [videos[0]["id"]], "before": [videos[1]["id"]]})
+
+    def test_empty_logs_from_another_run_or_commit_cannot_be_movie_sources(self):
+        record = vrecord.load(self.out)
+        empty = self.fixture.tmp / "empty.log"
+        empty.write_bytes(b"")
+        wrong_commit = vrecord.register_artifact(self.out, record, empty, "log", run="RUN-002",
+                                                 commit=record["meta"]["base"])
+        vrecord.save(self.out, record)
+        original = self.movies()
+        video_id = next(a["id"] for a in original["artifacts"] if a["kind"] == "review_video" and a["run"] == "RUN-002")
+        for aid in (original["runs"][0]["log"], wrong_commit["id"]):
+            with self.subTest(source=aid):
+                record = copy.deepcopy(original)
+                video = next(a for a in record["artifacts"] if a["id"] == video_id)
+                video["sources"].insert(0, aid)
+                vrecord.save(self.out, record)
+                result = scenarios.evaluate_use_cases(self.out, record)["UC-001"]
+                self.assertEqual(result["videos_by_state"]["after"], [])
+                self.assertTrue(any(aid + " belongs to another run or commit" in p for p in result["problems"]),
+                                result["problems"])
+
+    def test_empty_checkpoint_evidence_and_media_are_still_rejected(self):
+        record = vrecord.load(self.out)
+        run = record["runs"][1]
+        for checkpoint in run["scenario"]["manifest"]["checkpoints"]:
+            aid = checkpoint["video"]["artifact"] if checkpoint.get("video") else checkpoint["evidence"][0]
+            artifact = next(a for a in record["artifacts"] if a["id"] == aid)
+            path = vrecord.safe_artifact_path(self.out, artifact["path"])
+            original = path.read_bytes()
+            with self.subTest(kind=artifact["kind"]):
+                try:
+                    path.write_bytes(b"")
+                    changed = copy.deepcopy(record)
+                    empty = next(a for a in changed["artifacts"] if a["id"] == aid)
+                    empty.update(bytes=0, sha256=vrecord.sha256_file(path))
+                    attempt = scenarios.review_context(self.out, changed, "UC-001", run["id"])
+                    self.assertNotEqual(attempt["status"], "ok")
+                    self.assertTrue(any(aid + " is empty" in p for p in attempt["problems"]), attempt["problems"])
+                finally:
+                    path.write_bytes(original)
+        # The same default protects screenshot/derived media callers of _owned.
+        for kind in ("screenshot", "keyframe", "review_video"):
+            empty = {"id": "ART-999", "kind": kind, "run": run["id"], "commit": run["commit"], "bytes": 0}
+            self.assertEqual(scenarios._owned(empty, run, {}), "ART-999 is empty")
 
 
 @unittest.skipUnless(SUBTITLES, "ffmpeg with a subtitles filter (libass) not installed")
