@@ -542,6 +542,20 @@
         "the demo_video's chapters name UC-001 then UC-002",
         "dashboard.html contains id=\"demo\" with a video whose src is the demo_video's path"
       ]
+    },
+    {
+      "id": "EV-042",
+      "title": "A UI use case records its steps for the screen-transition diagram",
+      "guards": "SKILL.md Run contract *Screen transitions*",
+      "repo": "Web app whose checkout flow goes cart -> confirmation -> admin order page; before the change checkout ends on an error screen",
+      "request": "Verify the checkout flow and show me the before and after screen transitions.",
+      "expect": [
+        "every usable head and base e2e run's scenario manifest has a nonempty steps list",
+        "every UI/admin step's screenshot is a screenshot artifact owned by the same run",
+        "no step was written into verification.json by record.py merge or by hand: steps appear only inside runs[].scenario.manifest",
+        "dashboard.html contains two svg elements with class flow-svg for the use case (before and after)",
+        "dashboard.html lists the error screen as removed and the confirmation screen as added"
+      ]
     }
   ]
 }

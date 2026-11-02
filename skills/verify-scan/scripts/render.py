@@ -230,6 +230,12 @@ TEXT["ja"].update({
     "demo_none": "正常系デモが未生成です。demo_video.py を実行してください。",
     "demo_blocked": "完全合格した head 実行がないユースケースがあるため、正常系デモはまだ作れません。",
     "demo_stale": "このデモは現在の証拠・判定と一致しません。生成し直してください。",
+    "flow": "画面遷移図", "flow_scope": "テストが記録した手順（画面・操作・システム間の連携）から描いた、変更前（base）と変更後（head）の遷移です。記録された手順だけを示し、それ以外の導線は示しません。",
+    "flow_none": "画面遷移の手順が記録されていません。テストハーネスがシナリオ manifest に steps を書くと描画されます。",
+    "flow_no_state": "この状態の手順は記録されていません", "flow_connection": "システム間の連携",
+    "flow_added": "追加", "flow_removed": "削除", "flow_changes": "変更前後の差分", "flow_same": "画面と遷移に差はありません。",
+    "flow_steps": "すべての手順", "flow_screen": "画面", "flow_action": "操作", "flow_next": "遷移先",
+    "flow_count": "{n} 手順",
 })
 TEXT["en"].update({
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
@@ -245,6 +251,12 @@ TEXT["en"].update({
     "demo_none": "The happy-path demo has not been generated. Run demo_video.py.",
     "demo_blocked": "A use case has no complete passing head attempt yet, so the happy-path demo cannot be built.",
     "demo_stale": "This demo no longer matches the evidence or verdicts. Generate it again.",
+    "flow": "Screen transitions", "flow_scope": "Drawn from the steps the tests recorded (screens, actions and connections between systems), before (base) and after (head). Only recorded steps appear; no other path is implied.",
+    "flow_none": "No screen-transition steps were recorded. The diagram appears when the test harness writes steps into its scenario manifest.",
+    "flow_no_state": "no steps recorded in this state", "flow_connection": "connection between systems",
+    "flow_added": "Added", "flow_removed": "Removed", "flow_changes": "Before → after differences", "flow_same": "Screens and transitions are unchanged.",
+    "flow_steps": "Every step", "flow_screen": "Screen", "flow_action": "Action", "flow_next": "Leads to",
+    "flow_count": ("{n} step", "{n} steps"),
 })
 
 # Most urgent first: the order of the matrix when sorted by verdict.
@@ -468,6 +480,19 @@ background:#000}figcaption{font-size:.74rem;color:var(--muted);overflow-wrap:any
 .players{display:flex;flex-wrap:wrap;gap:16px}.player{flex:1 1 320px;max-width:640px;margin:8px 0}.player video{display:block;width:100%;background:#000;border-radius:6px}
 .player video::cue{font-size:.8em;line-height:1.35;color:#fff;background:rgba(0,0,0,.72)}
 .use-case{padding:20px;margin:16px 0}.use-case h3{font:650 1rem var(--sans)}
+.uc-flow{margin:12px 0}.flow{margin:12px 0}.flow figcaption{font-size:.85rem;margin-bottom:6px}
+.flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
+.flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.flow-svg{display:block;font:12px var(--sans)}
+.flow-lane{fill:var(--surface)}.flow-lane.alt{fill:var(--surface-2)}.flow-lane-name{fill:var(--muted);font-weight:600}
+.flow-node rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}.flow-node .flow-thumb{fill:var(--surface-3);stroke:none}
+.flow-node.added rect:first-of-type{stroke:var(--ok);stroke-width:3}.flow-node.removed rect:first-of-type{stroke:var(--failed);stroke-width:3;stroke-dasharray:6 4}
+.flow-title{fill:var(--fg);font-weight:600}.flow-meta,.flow-kind{fill:var(--muted);font-family:var(--mono);font-size:11px}
+.flow-badge{font:700 11px var(--mono);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.flow-node.added .flow-badge{fill:var(--ok)}.flow-node.removed .flow-badge{fill:var(--failed)}
+.flow-edge path{fill:none;stroke:var(--muted);stroke-width:1.6}.flow-edge.connection path{stroke-dasharray:6 4}
+.flow-edge.added path{stroke:var(--ok);stroke-width:2.4}.flow-edge.removed path{stroke:var(--failed);stroke-width:2.4}
+.flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
+.flow-steps td,.flow-steps th{font-size:.82rem}
 .uc-attempt{margin-top:12px}.uc-movie{max-width:960px}.uc-movie video{width:100%;background:#000;border-radius:6px}
 .uc-movie video:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 .uc-checkpoints{display:grid;gap:12px;padding:0;list-style:none}.uc-checkpoint{border:1px solid var(--line);border-radius:6px;padding:14px}
@@ -1239,6 +1264,74 @@ def demo_section(out, record, results, evaluation, broken, t):
     return "".join(parts)
 
 
+def flow_attempt(attempts, label):
+    """The attempt a diagram shows: the latest complete passing one with steps, else the latest with steps."""
+    walked = [a for a in attempts if a["run"].get("label") == label and (a.get("manifest") or {}).get("steps")]
+    passing = [a for a in walked if a["status"] == "ok" or (label == "base" and a["integrity_ok"])]
+    return (passing or walked or [None])[-1]
+
+
+def flow_section(plan, result, arts, broken, t):
+    """Before and after screen-transition diagrams of one use case, drawn from the steps its tests recorded."""
+    import flow
+    chosen = {state: flow_attempt(result.get("attempts", []), label) for state, label in (("before", "base"), ("after", "head"))}
+    parts = [f'<details class="uc-flow" open><summary>{esc(t["flow"])}</summary><p class="note">{esc(t["flow_scope"])}</p>']
+    if not any(chosen.values()):
+        return "".join(parts) + f'<p class="note weak">{esc(t["flow_none"])}</p></details>'
+    graphs = {state: flow.graph(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
+    changes = flow.compare(graphs["before"], graphs["after"])
+    labels = {"connection": t["flow_connection"], "missing": t["uc_missing"], "added": t["flow_added"],
+              "removed": t["flow_removed"]}
+
+    def screenshot(aid):
+        return href(arts[aid]) if aid in arts and aid not in broken else None
+    titles = {state: {(s["system"], s["screen"]): s["title"] for s in a["manifest"]["steps"]} if a else {}
+              for state, a in chosen.items()}
+    systems = {system["id"]: system["name"] for system in plan["systems"]}
+
+    def name(node_key, state):
+        return f'[{systems.get(node_key[0], node_key[0])}] {titles[state].get(node_key, node_key[1])}'
+    if changes:
+        items = [*(f'{t["flow_added"]}: {name(n["key"], "after")}' for n in changes["nodes"]["added"]),
+                 *(f'{t["flow_removed"]}: {name(n["key"], "before")}' for n in changes["nodes"]["removed"]),
+                 *(f'{t["flow_added"]}: {name(e["from"], "after")} → {name(e["to"], "after")} '
+                   f'{flow.action_text(e["action"])}' for e in changes["edges"]["added"]),
+                 *(f'{t["flow_removed"]}: {name(e["from"], "before")} → {name(e["to"], "before")} '
+                   f'{flow.action_text(e["action"])}' for e in changes["edges"]["removed"])]
+        parts.append(f'<h4>{esc(t["flow_changes"])}</h4>' + ('<ul class="flow-changes">' + "".join(
+            f'<li>{esc(item)}</li>' for item in items) + '</ul>' if items else f'<p class="note">{esc(t["flow_same"])}</p>'))
+    for state in ("before", "after"):
+        attempt = chosen[state]
+        parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b>')
+        if attempt is None:
+            parts.append(f' · {esc(t["flow_no_state"])}</figcaption></figure>')
+            continue
+        run = attempt["run"]
+        steps = attempt["manifest"]["steps"]
+        parts.append(f' · <a href="#{esc(run["id"])}">{esc(run["id"])}</a> · {chip(attempt["status"])} · '
+                     f'{esc(counted(t, "flow_count", len(steps)))}</figcaption>'
+                     f'<div class="flow-scroll" tabindex="0">'
+                     + flow.svg(graphs[state], plan["systems"], screenshot,
+                                {**labels, "title": f'{t["flow"]} · {plan["id"]} · {t[state]} · {run["id"]}'},
+                                f'flow-{plan["id"]}-{state}') + '</div>')
+        if attempt.get("flow_problems"):
+            parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in attempt["flow_problems"]) + '</ul>')
+        rows = []
+        for index, step in enumerate(steps, 1):
+            following = steps[index] if index < len(steps) else None
+            shot = step.get("screenshot")
+            rows.append(f'<tr><td>#{index}</td><td>{esc(systems.get(step["system"], step["system"]))}</td>'
+                        f'<td>{link(arts.get(shot), step["title"]) if shot and screenshot(shot) else esc(step["title"])}</td>'
+                        f'<td>{esc(flow.action_text(step.get("action")))}</td>'
+                        f'<td>{esc(name(flow.key(following), state)) if following else ""}</td>'
+                        f'<td>{esc(step.get("checkpoint", ""))}</td></tr>')
+        parts.append(f'<details><summary>{esc(t["flow_steps"])}</summary><div class="wrap"><table class="flow-steps">'
+                     f'<thead><tr><th>#</th><th>{esc(t["uc_system"])}</th><th>{esc(t["flow_screen"])}</th>'
+                     f'<th>{esc(t["flow_action"])}</th><th>{esc(t["flow_next"])}</th><th>{esc(t["uc_checkpoints"])}</th></tr></thead>'
+                     f'<tbody>{"".join(rows)}</tbody></table></div></details></figure>')
+    return "".join(parts) + "</details>"
+
+
 def use_cases_section(out, record, results, evaluation, arts, broken, t):
     """One review path per use case, retaining every head/base attempt and all gaps."""
     if not record.get("use_cases"):
@@ -1257,6 +1350,7 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             parts.append(f'<details><summary>{esc(t["uc_before_gap"])}</summary><ul>'
                          + "".join(f'<li>{esc(problem)}</li>' for problem in result["before_gaps"]) + '</ul></details>')
         systems = {system["id"]: system for system in plan["systems"]}
+        parts.append(flow_section(plan, result, arts, broken, t))
         if not result.get("attempts"):
             parts.append(f'<p class="note">{esc(t["uc_no_runs"])}</p>')
         for attempt in result.get("attempts", []):

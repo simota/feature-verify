@@ -698,6 +698,7 @@ def capture_scenario(path, plan, token, cwd, directories, before, wall, ended, s
             names.update(checkpoint.get("evidence", []))
             if checkpoint.get("video"):
                 names.add(checkpoint["video"]["path"])
+        names.update(step["screenshot"] for step in manifest.get("steps", []) if "screenshot" in step)
         for index, name in enumerate(sorted(names)):
             source = scenario_path(cwd, name, directories)
             if source == path:
@@ -733,6 +734,12 @@ def register_scenario(out, record, run, plan, token, raw, manifest, collected, p
                     if art["kind"] != "video":
                         raise RecordError(f"{checkpoint['id']}: video does not name a captured video")
                     clip["artifact"] = art["id"]
+            for index, step in enumerate(normalized.get("steps", []), 1):
+                if "screenshot" in step:
+                    art = by_origin[str(Path(run["cwd"]) / step["screenshot"])]
+                    if art["kind"] != "screenshot":
+                        raise RecordError(f"step {index}: screenshot does not name a captured image")
+                    step["screenshot"] = art["id"]
             validate_manifest(normalized, plan, normalized=True)
             kept = scratch / "scenario" / "manifest.json"
             kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True),

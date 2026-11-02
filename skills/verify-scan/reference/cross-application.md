@@ -8,6 +8,7 @@ a flow crosses applications, roles, a database, an API or a background worker.
 - Plan the complete business flow
 - Freeze a use-case plan
 - Record one complete attempt
+- Record the screen transitions
 - Connect DB values to the same business entity
 - Flush evidence even when a test fails
 - Save and review each use-case video
@@ -156,6 +157,43 @@ list the observed checkpoints in their planned order. A partial base attempt
 may omit checkpoints, but it must preserve the relative order of those it
 reached. Reordered results cannot count as a valid attempt.
 Never combine checkpoints from different attempts to create a complete scenario.
+
+## Record the screen transitions
+
+The harness may add `steps` to the manifest: every screen or system the test
+passed through, in order. The dashboard turns the steps of the selected base
+and head attempts into before and after screen-transition diagrams.
+
+```json
+"steps": [
+  {"system": "shop", "screen": "cart", "title": "Cart", "screenshot": "test-results/steps/01-cart.png", "action": {"kind": "click", "label": "Checkout"}, "checkpoint": "CP-001"},
+  {"system": "shop", "screen": "confirm", "title": "Order confirmed", "screenshot": "test-results/steps/02-confirm.png", "action": {"kind": "db", "label": "insert order"}},
+  {"system": "orders", "screen": "orders", "title": "orders row", "action": {"kind": "navigate", "label": "open the admin order page"}, "checkpoint": "CP-002"},
+  {"system": "admin", "screen": "order", "title": "Admin order", "screenshot": "test-results/steps/04-admin.png", "checkpoint": "CP-003"}
+]
+```
+
+- `system` is one of the plan's systems; `screen` is a stable key for the
+  screen (a route or page name, not a URL with IDs), so repeated visits
+  become one screen; `title` is what a reader sees.
+- `screenshot` is required on a UI/admin step and absent on any other: take
+  it when the screen has settled, inside a `--collect` directory, fresh in
+  this run. The recorder binds it to a run-owned `screenshot` artifact.
+- `action` is what the test did on this screen to reach the next step:
+  `kind` is one of `navigate`, `click`, `input`, `select`, `submit`, `api`,
+  `db`, `job`, `wait`, `other`, and `label` names the control or call
+  (`Checkout`, `POST /orders`). The last step has none.
+- `checkpoint` optionally names the planned checkpoint the step serves.
+
+Record the steps the test actually performed, in the base run too, as far as
+it got. The diagram shows one lane per system, screens in first-visit order
+with their screenshots, transitions labelled with their step numbers and
+actions, connections between systems dashed, and a return to an earlier
+screen along the top. Against the other state it marks added and removed
+screens and transitions, lists them, and keeps every step in a table. A
+diagram covers only the recorded steps, not every path through the product;
+its screenshots are evidence-grade files, but the diagram itself verifies
+nothing and a bad step screenshot is shown as a gap, not a verdict.
 
 ## Connect DB values to the same business entity
 

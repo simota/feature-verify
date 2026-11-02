@@ -1,0 +1,168 @@
+"""Screen-transition diagrams from the steps a use-case test recorded, before (base) and after (head).
+
+A scenario manifest may carry `steps`: each screen or system the test passed through, its screenshot
+(UI/admin), the action that led on to the next step and the checkpoint it serves. This module turns the
+steps of one attempt into a graph -- a node per distinct (system, screen), an edge per distinct
+(from, to, action) with the step numbers that took it -- marks what the change added or removed against the
+other state's graph, and draws it as inline SVG: one swimlane per system, columns in first-visit order,
+cross-system connections dashed, every screen showing its captured screenshot. The steps table beside it
+repeats every label in full. A diagram is presentation, never evidence: it reflects only the steps the
+harness recorded, and its screenshots are hashed artifacts the test wrote.
+"""
+import html
+import unicodedata
+
+NODE_W, THUMB_H = 220, 124
+NODE_H = THUMB_H + 66
+LABEL_W = 150
+COL_W = NODE_W + 130
+LANE_H = NODE_H + 96
+TOP = 40
+CHANNEL = 22
+TITLE_CELLS, EDGE_CELLS = 28, 26
+
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+
+def key(step):
+    return step["system"], step["screen"]
+
+
+def action_text(action):
+    return f'{action["kind"]}: {action["label"]}' if action else ""
+
+
+def graph(steps):
+    """Distinct screens in first-visit order and distinct transitions, each with the steps that took it."""
+    nodes, edges = {}, {}
+    for index, step in enumerate(steps, 1):
+        node = nodes.setdefault(key(step), {"key": key(step), "system": step["system"], "screen": step["screen"],
+                                            "title": step["title"], "column": len(nodes), "visits": [],
+                                            "screenshot": step.get("screenshot"), "checkpoints": [], "change": None})
+        node["visits"].append(index)
+        if step.get("checkpoint") and step["checkpoint"] not in node["checkpoints"]:
+            node["checkpoints"].append(step["checkpoint"])
+    for index, (step, following) in enumerate(zip(steps, steps[1:]), 1):
+        action = step.get("action")
+        edge_key = (key(step), key(following), action["kind"] if action else "", action["label"] if action else "")
+        edge = edges.setdefault(edge_key, {"key": edge_key, "from": key(step), "to": key(following), "action": action,
+                                           "connection": step["system"] != following["system"],
+                                           "steps": [], "change": None})
+        edge["steps"].append(index)
+    return {"nodes": list(nodes.values()), "edges": list(edges.values())}
+
+
+def compare(before, after):
+    """Mark what only one state has: an added screen or transition after, a removed one before."""
+    if not before or not after:
+        return {}
+    changes = {}
+    for part in ("nodes", "edges"):
+        old, new = {item["key"] for item in before[part]}, {item["key"] for item in after[part]}
+        for item in before[part]:
+            item["change"] = "removed" if item["key"] not in new else "same"
+        for item in after[part]:
+            item["change"] = "added" if item["key"] not in old else "same"
+        changes[part] = {"added": [i for i in after[part] if i["change"] == "added"],
+                         "removed": [i for i in before[part] if i["change"] == "removed"]}
+    return changes
+
+
+def cells(char):
+    return 0 if unicodedata.combining(char) else 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def lines(text, width, limit):
+    """Wrap into at most LIMIT lines; a cut line ends in an ellipsis and the full text stays in <title>."""
+    result, line, count = [], "", 0
+    for char in str(text):
+        size = cells(char)
+        if count + size > width:
+            result.append(line)
+            line, count = "", 0
+        line += char
+        count += size
+    result.append(line)
+    if len(result) > limit:
+        result = result[:limit]
+        result[-1] = result[-1][:-1] + "…"
+    return result
+
+
+def tspans(x, y, text_lines, step=15):
+    return "".join(f'<tspan x="{x}" y="{y + i * step}">{esc(line)}</tspan>' for i, line in enumerate(text_lines))
+
+
+def svg(diagram, systems, screenshot_href, labels, prefix):
+    """SYSTEMS: the plan's systems in order; SCREENSHOT_HREF(artifact ID) is a URL or None when not intact."""
+    lanes = [system for system in systems if any(n["system"] == system["id"] for n in diagram["nodes"])]
+    columns = max((n["column"] for n in diagram["nodes"]), default=0) + 1
+    place = {n["key"]: n["column"] for n in diagram["nodes"]}
+    # A transition back to an earlier (or the same) screen runs along its own channel above every lane.
+    back = [edge for edge in diagram["edges"] if place[edge["to"]] <= place[edge["from"]]]
+    top = TOP + len(back) * CHANNEL
+    lane_y = {system["id"]: top + index * LANE_H for index, system in enumerate(lanes)}
+    width, height = LABEL_W + columns * COL_W, top + len(lanes) * LANE_H
+    place = {n["key"]: (LABEL_W + n["column"] * COL_W, lane_y[n["system"]] + 24) for n in diagram["nodes"]}
+    kinds = {system["id"]: system["kind"] for system in systems}
+    parts = [f'<svg class="flow-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+             f'width="{width}" height="{height}" role="img" aria-labelledby="{prefix}-t">'
+             f'<title id="{prefix}-t">{esc(labels["title"])}</title><defs>']
+    for name, colour in (("same", "--muted"), ("added", "--ok"), ("removed", "--failed")):
+        parts.append(f'<marker id="{prefix}-{name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" '
+                     f'markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var({colour})"/></marker>')
+    parts.append("</defs>")
+    for index, system in enumerate(lanes):
+        y = lane_y[system["id"]]
+        parts.append(f'<rect class="flow-lane{" alt" if index % 2 else ""}" x="0" y="{y - 10}" width="{width}" height="{LANE_H}"/>'
+                     f'<text class="flow-lane-name" x="14" y="{y + 20}">'
+                     + tspans(14, y + 20, [*lines(system["name"], 16, 3), f'({system["kind"]})']) + '</text>')
+    for edge in diagram["edges"]:
+        (fx, fy), (tx, ty) = place[edge["from"]], place[edge["to"]]
+        change = edge["change"] or "same"
+        steps = ", ".join(f"#{n}" for n in edge["steps"])
+        label = action_text(edge["action"])
+        full = f'{steps} {label}'.strip() + (f' ({labels["connection"]})' if edge["connection"] else "")
+        if tx > fx:
+            p0, p3 = (fx + NODE_W, fy + NODE_H / 2), (tx, ty + NODE_H / 2)
+            p1, p2 = (p0[0] + 60, p0[1]), (p3[0] - 60, p3[1])
+            path = f"M{p0[0]:.0f} {p0[1]:.0f}C{p1[0]:.0f} {p1[1]:.0f} {p2[0]:.0f} {p2[1]:.0f} {p3[0]:.0f} {p3[1]:.0f}"
+            mid = ((p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8, (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8)
+            text = (f'<text x="{mid[0]:.0f}" y="{mid[1] - 6:.0f}" text-anchor="middle">'
+                    + tspans(f"{mid[0]:.0f}", int(mid[1] - 6), [steps, *(lines(label, EDGE_CELLS, 2) if label else [])]))
+        else:
+            # Up from the source, along this edge's channel, and down into the earlier screen.
+            channel = TOP - 8 + back.index(edge) * CHANNEL
+            sx, dx = fx + NODE_W * 0.62, tx + NODE_W * 0.38
+            path = f"M{sx:.0f} {fy}V{channel}H{dx:.0f}V{ty}"
+            span = max(abs(sx - dx) - 24, 120)
+            text = (f'<text x="{min(sx, dx) + 12:.0f}" y="{channel - 5}">'
+                    + tspans(f"{min(sx, dx) + 12:.0f}", channel - 5, lines(f"{steps} {label}".strip(), int(span // 7), 1)))
+        parts.append(f'<g class="flow-edge {change}{" connection" if edge["connection"] else ""}"><title>{esc(full)}</title>'
+                     f'<path d="{path}" marker-end="url(#{prefix}-{change})"/>{text}</text></g>')
+    for node in diagram["nodes"]:
+        x, y = place[node["key"]]
+        change = node["change"] or "same"
+        visits = ", ".join(f"#{n}" for n in node["visits"])
+        parts.append(f'<g class="flow-node {change}"><title>{esc(node["title"])} · {esc(node["screen"])} · {esc(visits)}</title>'
+                     f'<rect x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="8"/>')
+        url = screenshot_href(node["screenshot"]) if node["screenshot"] else None
+        if url:
+            parts.append(f'<a href="{url}"><image href="{url}" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" '
+                         f'height="{THUMB_H}" preserveAspectRatio="xMidYMin meet"/></a>')
+        else:
+            missing = labels["missing"] if node["screenshot"] else kinds.get(node["system"], "")
+            parts.append(f'<rect class="flow-thumb" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" height="{THUMB_H}" rx="4"/>'
+                         f'<text class="flow-kind" x="{x + NODE_W / 2:.0f}" y="{y + 6 + THUMB_H / 2:.0f}" '
+                         f'text-anchor="middle">{esc(missing)}</text>')
+        parts.append(f'<text class="flow-title" x="{x + 10}" y="{y + THUMB_H + 26}">'
+                     + tspans(x + 10, y + THUMB_H + 26, lines(node["title"], TITLE_CELLS, 2), 16) + "</text>"
+                     f'<text class="flow-meta" x="{x + 10}" y="{y + NODE_H - 8}">'
+                     f'{esc(" · ".join(filter(None, [visits, ", ".join(node["checkpoints"])])))}</text>')
+        if change != "same":
+            parts.append(f'<text class="flow-badge" x="{x + 12}" y="{y + 22}">{esc(labels[change])}</text>')
+        parts.append("</g>")
+    parts.append("</svg>")
+    return "".join(parts)

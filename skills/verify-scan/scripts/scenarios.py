@@ -19,6 +19,10 @@ USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
 CHECKPOINT_KEYS = {"id", "system", "criterion", "description", "test", "expected"}
 MANIFEST_KEYS = {"use_case", "run_token", "correlation_id", "systems", "checkpoints"}
 RESULT_KEYS = {"id", "correlation_id", "actual", "video", "evidence"}
+# Optional: the screens the harness walked through, in order, for the screen-transition diagram.
+STEP_KEYS = {"system", "screen", "title", "screenshot", "action", "checkpoint"}
+ACTION_KINDS = ("navigate", "click", "input", "select", "submit", "api", "db", "job", "wait", "other")
+MAX_STEPS = 200
 
 
 def require(condition, message):
@@ -137,8 +141,8 @@ def validate_use_case(plan):
 
 def validate_manifest(manifest, plan=None, normalized=False):
     """Validate shape, preserving incomplete attempts for evaluation and reporting."""
-    require(isinstance(manifest, dict) and set(manifest) == MANIFEST_KEYS,
-            f"scenario manifest: expected {sorted(MANIFEST_KEYS)}")
+    require(isinstance(manifest, dict) and MANIFEST_KEYS <= set(manifest) <= MANIFEST_KEYS | {"steps"},
+            f"scenario manifest: expected {sorted(MANIFEST_KEYS)} and optionally steps")
     ident(manifest["use_case"], "UC", "manifest.use_case")
     for key in ("run_token", "correlation_id"):
         text(manifest[key], f"manifest.{key}")
@@ -177,8 +181,43 @@ def validate_manifest(manifest, plan=None, normalized=False):
             else:
                 relative_path(value, f"manifest.{pid}.evidence")
         require(len(set(evidence)) == len(evidence), f"manifest.{pid}: duplicate evidence")
+    if "steps" in manifest:
+        validate_steps(manifest["steps"], plan, normalized)
     if plan is not None:
         require(manifest["use_case"] == plan["id"], "scenario manifest names another use case")
+
+
+def validate_steps(steps, plan=None, normalized=False):
+    """Each screen or system the test passed through, and the action that led on to the next one."""
+    require(isinstance(steps, list) and 0 < len(steps) <= MAX_STEPS,
+            f"manifest.steps: expected a list of 1 to {MAX_STEPS} steps")
+    systems = {system["id"]: system["kind"] for system in plan["systems"]} if plan else None
+    checkpoints = {cp["id"] for cp in plan["checkpoints"]} if plan else None
+    for index, step in enumerate(steps, 1):
+        where = f"manifest.steps[{index}]"
+        require(isinstance(step, dict) and {"system", "screen", "title"} <= set(step) and not set(step) - STEP_KEYS,
+                f"{where}: expected system, screen, title and optionally screenshot, action, checkpoint")
+        for key in ("system", "screen", "title"):
+            text(step[key], f"{where}.{key}")
+        if "screenshot" in step:
+            if normalized:
+                ident(step["screenshot"], "ART", f"{where}.screenshot")
+            else:
+                relative_path(step["screenshot"], f"{where}.screenshot")
+        if "action" in step:
+            action = step["action"]
+            require(isinstance(action, dict) and set(action) == {"kind", "label"}
+                    and action["kind"] in ACTION_KINDS, f"{where}.action: expected kind ({', '.join(ACTION_KINDS)}) and label")
+            text(action["label"], f"{where}.action.label")
+        if "checkpoint" in step:
+            ident(step["checkpoint"], "CP", f"{where}.checkpoint")
+        if systems is not None:
+            require(step["system"] in systems, f"{where}: unknown system {step['system']}")
+            ui = systems[step["system"]] in UI_KINDS
+            require(ui == ("screenshot" in step),
+                    f"{where}: a UI/admin step needs a screenshot; another system's step has none")
+            if "checkpoint" in step:
+                require(step["checkpoint"] in checkpoints, f"{where}: unknown checkpoint {step['checkpoint']}")
 
 
 def validate_scenario(run):
@@ -249,7 +288,9 @@ def _manifest(out, plan, run, arts, broken):
         raise RecordError("scenario manifest has another run token")
     def core(value):
         return {**value, "checkpoints": [{k: v for k, v in cp.items() if k not in ("video", "evidence")}
-                                        for cp in value["checkpoints"]]}
+                                        for cp in value["checkpoints"]],
+                **({"steps": [{k: v for k, v in step.items() if k != "screenshot"} for step in value["steps"]]}
+                   if "steps" in value else {})}
     if not exact_equal(core(raw), core(captured)):
         raise RecordError("normalized manifest disagrees with the raw captured results")
     for original, normalized in zip(raw["checkpoints"], captured["checkpoints"]):
@@ -267,6 +308,14 @@ def _manifest(out, plan, run, arts, broken):
             art = arts.get(aid)
             if not art or art.get("origin") != str(Path(run["cwd"]) / name):
                 raise RecordError(f"{original['id']}: {aid} is not the captured file {name}")
+    for index, (original, normalized) in enumerate(zip(raw.get("steps", []), captured.get("steps", [])), 1):
+        if ("screenshot" in original) != ("screenshot" in normalized):
+            raise RecordError(f"step {index}: normalized screenshot binding changed")
+        if "screenshot" in original:
+            art = arts.get(normalized["screenshot"])
+            if not art or art.get("origin") != str(Path(run["cwd"]) / original["screenshot"]):
+                raise RecordError(f"step {index}: {normalized['screenshot']} is not the captured file "
+                                  f"{original['screenshot']}")
     return captured
 
 
@@ -275,7 +324,7 @@ def _attempt(out, record, plan, run, arts, broken, invalid):
     state = "before" if before else "after"
     result = {"plan": plan, "run": run, "run_id": run["id"], "state": state,
               "status": "missing", "problems": [], "checkpoints": [], "manifest": None,
-              "failed_criteria": [], "integrity_ok": False}
+              "failed_criteria": [], "integrity_ok": False, "flow_problems": []}
     problems = result["problems"]
     if run.get("level") != "e2e" or run.get("label") not in COMPARISON_LABELS:
         problems.append("scenario evidence must belong to a head or base e2e run")
@@ -372,6 +421,12 @@ def _attempt(out, record, plan, run, arts, broken, invalid):
             item["status"] = "weak"
         else:
             item["status"] = "ok"
+    for index, step in enumerate(manifest.get("steps", []), 1):
+        # The transition diagram is a presentation: a bad screenshot is shown as a gap, never a verdict.
+        if "screenshot" in step:
+            problem = _owned(arts.get(step["screenshot"]), run, broken, ("screenshot",), collected=True)
+            if problem:
+                result["flow_problems"].append(f"step {index}: {problem}")
     for item in result["checkpoints"]:
         problems.extend(f"{item['id']}: {note}" for note in item["problems"])
     statuses = [item["status"] for item in result["checkpoints"]]
