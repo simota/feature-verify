@@ -45,6 +45,8 @@ a column silently:
   `nullable`, `primary_key`, `unique` (booleans, absent means false) and
   `default` (the database's expression as a string, or null).
 - `kind` is `table` (the default) or `view`.
+- `foreign_keys` and `indexes` are lists when present; use `[]` for none.
+  A null, string or object is invalid and is reported by the gate.
 - Dump from the database's own catalog (`information_schema`, `sqlite_master`,
   `pg_catalog`), not from the model classes, so the diagram shows what the code
   actually creates. Sort nothing by hand; the order of tables and columns is kept.
@@ -61,8 +63,10 @@ tables and their foreign-key neighbours; the list of differences is complete.
 The gate names every `database` system of a use-case plan that has no
 snapshot (`no schema snapshot of database …`), a snapshot without its pair (`no before pair` / `no after pair`),
 one from a dirty, unusable or unpinned run, and one whose JSON does not match
-the format. The snapshots are evidence-grade files; the ER diagram itself is a
-presentation, and a criterion about stored data still needs its own checks
+the format. Each snapshot must be in its output run's captured artifact list,
+carry that run's commit and have the run's own intact log. The snapshots are
+evidence-grade files; the ER diagram itself is a presentation, and a criterion
+about stored data still needs its own checks
 (an `e2e` database checkpoint, an `output` observation of the dump).
 
 The flow of data between systems is drawn from the use-case `steps`

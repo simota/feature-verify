@@ -15,11 +15,12 @@ diagram it is presentation: the snapshot files are the evidence.
                                    "references": {"table": "customers", "columns": ["id"]}}],
                  "indexes": [{"name": "orders_customer", "columns": ["customer_id"], "unique": false}]}]}
 """
+import hashlib
 import html
 import json
 
 from flow import lines, tspans
-from vrecord import COMPARISON_LABELS, RecordError, parse_json, run_problem, safe_artifact_path
+from vrecord import COMPARISON_LABELS, RecordError, parse_json, run_evidence_problems, safe_artifact_path
 
 FORMAT = "verify-scan-schema/1"
 MAX_BYTES = 4 * 1024 * 1024
@@ -84,6 +85,9 @@ def validate(schema):
                     raise RecordError(f"{name}.{column['name']}.{flag}: expected true or false")
             if "default" in column and column["default"] is not None and not isinstance(column["default"], str):
                 raise RecordError(f"{name}.{column['name']}.default: expected a string or null")
+        for field in ("foreign_keys", "indexes"):
+            if not isinstance(table.get(field, []), list):
+                raise RecordError(f"{name}.{field}: expected a list")
         for key in table.get("foreign_keys", []):
             if not isinstance(key, dict) or not {"columns", "references"} <= set(key) \
                     or not set(key) <= {"name", "columns", "references", "on_delete", "on_update"}:
@@ -121,10 +125,12 @@ def snapshots(out, record, broken):
     """{system: {"before"|"after": entry}} from usable output runs at the pinned commits, plus the problems.
     An entry is the latest snapshot of that system in that state: {"schema", "artifact", "run"}."""
     found, problems = {}, []
-    runs = {run["id"]: run for run in record["runs"]}
+    runs = {run["id"]: run for run in record["runs"] if run.get("level") == "output"}
+    # Output-run validation binds the log to its run without rereading unrelated JUnit or perf files.
+    invalid = run_evidence_problems(out, {"runs": list(runs.values()), "artifacts": record["artifacts"]}, broken)
     for artifact in record["artifacts"]:
         run = runs.get(artifact.get("run"))
-        if artifact["kind"] != "output" or not run or run.get("level") != "output" or artifact["id"] in broken:
+        if artifact["kind"] != "output" or not run or artifact["id"] in broken:
             continue
         try:
             path = safe_artifact_path(out, artifact["path"])
@@ -143,7 +149,10 @@ def snapshots(out, record, broken):
         label = run.get("label")
         state = "before" if label == "base" else "after"
         pinned = record["meta"].get("base" if state == "before" else "head")
-        problem = run_problem(run, broken)
+        problem = invalid.get(run["id"])
+        if not problem and (artifact.get("commit") != run.get("commit")
+                            or artifact["id"] not in run.get("artifacts", [])):
+            problem = "schema artifact was not collected by this run at its commit"
         if label not in COMPARISON_LABELS or run.get("commit") != pinned or run.get("dirty") or problem:
             problems.append(f"{artifact['id']}: schema snapshot is not from a usable clean {label} run at the pinned "
                             f"commit; capture it again" + (f" ({problem})" if problem else ""))
@@ -244,13 +253,24 @@ def layout(before, after, names):
             for name, versions in tables.items()}
     level = {}
 
-    def depth(name, trail=()):
-        if name not in level:
-            level[name] = 0 if name in trail else 1 + max((depth(r, (*trail, name)) for r in refs[name] if r not in trail),
-                                                          default=-1)
-        return level[name]
     for name in sorted(tables):
-        depth(name)
+        if name in level:
+            continue
+        # An explicit DFS stack supports the full schema limit without Python call-stack growth.
+        # A reference to an active ancestor closes a cycle and does not add another depth.
+        active = {name}
+        pending = [(name, iter(sorted(refs[name])))]
+        while pending:
+            current, children = pending[-1]
+            child = next(children, None)
+            if child is not None:
+                if child not in level and child not in active:
+                    active.add(child)
+                    pending.append((child, iter(sorted(refs[child]))))
+                continue
+            level[current] = 1 + max((level[r] for r in refs[current] if r not in active), default=-1)
+            active.remove(current)
+            pending.pop()
     height = {name: HEAD_H + ROW_H * max(len(t["columns"]) for t in versions) + 8 for name, versions in tables.items()}
     place, columns = {}, {}
     for name in sorted(tables, key=lambda n: (level[n], n)):
@@ -264,6 +284,9 @@ def layout(before, after, names):
 
 def svg(schema, state, diff, place, size, labels, prefix):
     """One state's tables at their shared positions; changes marked against the other state."""
+    # The caller's prefix includes a database display name. Keep it out of HTML attributes and
+    # CSS URL fragments; hashing also preserves valid, distinct IDs for spaces and punctuation.
+    prefix = "erd-" + hashlib.sha256(prefix.encode("utf-8", "surrogatepass")).hexdigest()
     width, height = size
     tables = {t["name"]: t for t in schema["tables"] if t["name"] in place}
     rows = {name: {c["name"]: i for i, c in enumerate(t["columns"])} for name, t in tables.items()}
