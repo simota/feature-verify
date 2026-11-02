@@ -95,6 +95,39 @@ class Summary(unittest.TestCase):
         code, output = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
         self.assertEqual(code, 0, output)
 
+    def test_unplanned_levels_are_not_reported_as_agreed_out_of_scope(self):
+        criteria = [
+            {"id": "AC-001", "statement": "Still planning the verification", "verdict": "Unverified"},
+            {"id": "AC-002", "statement": "No levels chosen yet", "levels": [], "verdict": "Unverified"},
+            {"id": "AC-003", "statement": "No verdict chosen yet"},
+        ]
+        code, output = self.fixture.merge({"criteria": criteria})
+        self.assertEqual(code, 0, output)
+        evaluation, _ = vrecord.evaluate(self.out, vrecord.load(self.out))
+        self.assertTrue(all(item["effective"] == "Unverified" for item in evaluation.values()))
+        for lang, explanation in (("ja", "必要な検証の種類が未指定"), ("en", "Required evidence kinds have not been specified")):
+            with self.subTest(lang=lang):
+                code, output = fixtures.quiet(render.main, str(self.out), "--lang", lang)
+                self.assertEqual(code, 0, output)
+                page = (self.out / "summary.html").read_text()
+                self.assertNotIn(summary.TEXT[lang]["not_required"], page)
+                self.assertEqual(page.count(explanation), len(criteria))
+                self.assertIn('<section class="concl warn">', page)
+
+    def test_not_applicable_without_levels_keeps_its_scope_explanation(self):
+        code, output = self.fixture.merge({"criteria": [{
+            "id": "AC-001", "statement": "Removed from this release", "verdict": "NotApplicable",
+            "rationale": "The release scope excludes this feature",
+        }], "decisions": ["AC-001: excluded from this release"]})
+        self.assertEqual(code, 0, output)
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                code, output = fixtures.quiet(render.main, str(self.out), "--lang", lang)
+                self.assertEqual(code, 0, output)
+                page = (self.out / "summary.html").read_text()
+                self.assertIn(summary.TEXT[lang]["not_required"], page)
+                self.assertIn('<span class="v NotApplicable">', page)
+
     def test_japanese_is_the_default_and_both_languages_share_keys(self):
         self.fixture.full_run()
         self.fixture.merge_criterion()

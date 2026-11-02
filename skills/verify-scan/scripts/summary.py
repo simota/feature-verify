@@ -57,7 +57,8 @@ TEXT = {
            "use_case_open": "利用シナリオの検証が未完了", "use_case_failed": "利用シナリオで要求と異なる結果を確認",
            "declared": "検証者が証拠より慎重な判定としました",
            "no_evidence": "証拠が不足しています",
-           "not_required": "今回の検証範囲外として合意済み", "none": "受け入れ基準はありません。",
+           "not_required": "今回の検証範囲外として合意済み", "unplanned": "必要な検証の種類が未指定",
+           "none": "受け入れ基準はありません。",
            "integrity": "照合情報",
            "integrity_body": "この文書は検証記録 {record}（SHA-256 {sha}）から生成されました。"
                              "詳細な証拠は同じ出力に含まれる dashboard.html と検証記録で確認できます。"},
@@ -92,7 +93,8 @@ TEXT = {
            "use_case_failed": "a use-case scenario showed a result contrary to the requirement",
            "declared": "the assessor recorded a more cautious verdict than the evidence",
            "no_evidence": "the evidence is incomplete",
-           "not_required": "agreed to be out of scope for this verification", "none": "There are no acceptance criteria.",
+           "not_required": "agreed to be out of scope for this verification",
+           "unplanned": "Required evidence kinds have not been specified", "none": "There are no acceptance criteria.",
            "integrity": "Integrity",
            "integrity_body": "This document was generated from the verification record {record} (SHA-256 {sha}). "
                              "The detailed evidence is in dashboard.html and the record in the same output."},
@@ -213,9 +215,10 @@ def criteria_table(record, evaluation, t):
                          f'<span class="st s-{esc(result["levels"][lvl][0])}">'
                          f'{esc(t["status_names"][result["levels"][lvl][0]])}</span></li>'
                          for lvl in LEVELS if lvl in result["levels"])
+        empty = t["not_required"] if result["effective"] == "NotApplicable" else t["unplanned"]
         rows.append(f'<tr><td class="cid">{esc(c["id"])}</td><td>{esc(c.get("statement", ""))}</td>'
                     f'<td>{verdict(result["effective"], t)}</td>'
-                    f'<td>{"<ul class=lv>" + levels + "</ul>" if levels else esc(t["not_required"])}</td></tr>')
+                    f'<td>{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}</td></tr>')
     legend = "".join(f'<span><b class="s-{s}">{esc(t["status_names"][s])}</b> {esc(t["status_notes"][s])}</span>'
                      for s in STATUSES)
     return (f'<h2>{esc(t["criteria"])}</h2><table><thead><tr><th>ID</th><th>{esc(t["statement"])}</th>'
