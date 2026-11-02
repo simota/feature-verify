@@ -63,7 +63,8 @@ class DemoVideo(unittest.TestCase):
         self.assertEqual(code, 1, message)
         self.assertIn("UC-001", message)
         self.assertFalse(any(a["kind"] == "demo_video" for a in vrecord.load(self.out)["artifacts"]))
-        self.assertFalse(any("demo video" in v for v in gate(self.out)))
+        self.assertIn("no full happy-path demo video; UC-001 has no complete passing head attempt to play, "
+                      "and demo_video.py needs one for every use case", gate(self.out))
 
     def test_gate_requires_a_fresh_demo_once_every_use_case_passes(self):
         self.assertEqual(self.capture()[0], 0)

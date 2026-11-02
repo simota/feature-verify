@@ -570,6 +570,20 @@
         "dashboard.html lists order_items as added and orders.amount as changed from integer to bigint",
         "contract_check.py prints no schema snapshot violation"
       ]
+    },
+    {
+      "id": "EV-044",
+      "title": "A plain verification request still produces the demo, the flow diagrams and the ER diagrams",
+      "guards": "SKILL.md Run contract *Screen transitions*",
+      "repo": "Web app with one planned use case across a shop UI, an orders database and an admin screen; the feature passes at head; the request names no video or diagram",
+      "request": "Verify the new order confirmation.",
+      "expect": [
+        "every usable head and base e2e run's scenario manifest has a nonempty steps list",
+        "verification.json has an output run at meta.head and one at meta.base whose output artifact has format verify-scan-schema/1 and the system ID of the plan's database system",
+        "exactly one demo_video artifact is fresh",
+        "dashboard.html contains svg elements with classes flow-svg, dataflow and erd-svg",
+        "contract_check.py prints no violation about demo video, screen-transition steps or schema snapshots"
+      ]
     }
   ]
 }

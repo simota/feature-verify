@@ -105,6 +105,9 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
                 continue
             for problem in cases[uid]["problems"]:
                 yield f"{uid}: {problem}"
+            from scenarios import flow_problems
+            for problem in flow_problems(cases[uid]):
+                yield f"{uid}: {problem}"
         if plans and all(plan["id"] in cases for plan in plans):
             from scenarios import demo_problems
             # EVALUATION and BROKEN are given, so the digest reads no file: no output directory is needed.
@@ -114,7 +117,14 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
     if out is not None:
         # Schema snapshots are read from their files: an ER diagram needs both states of each database.
         from erd import snapshots
-        yield from snapshots(out, record, broken)[1]
+        found, problems = snapshots(out, record, broken)
+        yield from problems
+        databases = sorted({system["id"] for plan in record.get("use_cases", []) for system in plan["systems"]
+                            if system["kind"] == "database"})
+        for system in databases:
+            if system not in found:
+                yield (f"no schema snapshot of database {system}; dump its schema at head and base with an output "
+                       "probe (verify-scan-schema/1) for the ER diagrams")
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"

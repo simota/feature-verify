@@ -238,6 +238,7 @@ TEXT["ja"].update({
     "flow_count": "{n} 手順",
     "dataflow": "データフロー図", "dataflow_scope": "記録された手順のうち、システム間の受け渡し（API・DB・ジョブなど）だけを示します。",
     "dataflow_same": "システム間の受け渡しに差はありません。",
+    "dataflow_none": "記録されたステップにシステム間の受け渡しはありません。各システムだけを示します。",
     "schema": "データ構造（ER図）", "schema_scope": "base と head で同じ出力プローブがダンプしたスキーマから描いた変更前後の ER 図です。表が多い場合は、変更された表と外部キーでつながる表に絞って描きます。差分の一覧はすべてを含みます。",
     "schema_changes": "構造の差分", "schema_changed": "変更", "schema_same": "テーブル・列・キー・インデックスに差はありません。",
     "schema_missing": "この状態のスキーマは取得されていません", "schema_focus": "図示 {n} 表",
@@ -264,6 +265,7 @@ TEXT["en"].update({
     "flow_count": ("{n} step", "{n} steps"),
     "dataflow": "Data flow", "dataflow_scope": "Only the hand-overs between systems (API, database, jobs, ...) among the recorded steps.",
     "dataflow_same": "Hand-overs between systems are unchanged.",
+    "dataflow_none": "The recorded steps hand nothing over between systems; each system is shown on its own.",
     "schema": "Data model (ER diagram)", "schema_scope": "ER diagrams before and after the change, drawn from the schema the same output probe dumped at base and at head. With many tables the diagram keeps the changed tables and those linked to them by foreign keys; the list of differences is complete.",
     "schema_changes": "Structural differences", "schema_changed": "Changed", "schema_same": "Tables, columns, keys and indexes are unchanged.",
     "schema_missing": "no schema captured in this state", "schema_focus": ("{n} table drawn", "{n} tables drawn"),
@@ -1286,17 +1288,11 @@ def demo_section(out, record, results, evaluation, broken, t):
     return "".join(parts)
 
 
-def flow_attempt(attempts, label):
-    """The attempt a diagram shows: the latest complete passing one with steps, else the latest with steps."""
-    walked = [a for a in attempts if a["run"].get("label") == label and (a.get("manifest") or {}).get("steps")]
-    passing = [a for a in walked if a["status"] == "ok" or (label == "base" and a["integrity_ok"])]
-    return (passing or walked or [None])[-1]
-
-
 def flow_section(plan, result, arts, broken, t):
     """Before and after screen-transition diagrams of one use case, drawn from the steps its tests recorded."""
     import flow
-    chosen = {state: flow_attempt(result.get("attempts", []), label) for state, label in (("before", "base"), ("after", "head"))}
+    import scenarios
+    chosen = {state: scenarios.flow_attempt(result.get("attempts", []), label) for state, label in (("before", "base"), ("after", "head"))}
     parts = [f'<details class="uc-flow" open><summary>{esc(t["flow"])}</summary><p class="note">{esc(t["flow_scope"])}</p>']
     if not any(chosen.values()):
         return "".join(parts) + f'<p class="note weak">{esc(t["flow_none"])}</p></details>'
@@ -1359,12 +1355,12 @@ def dataflow_block(plan, chosen, t):
     """Hand-overs between systems before and after, from the same recorded steps."""
     import flow
     graphs = {state: flow.dataflow(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
-    if not any(g and g["edges"] for g in graphs.values()):
-        return ""
     changes = flow.compare(graphs["before"], graphs["after"])
     names = {system["id"]: system["name"] for system in plan["systems"]}
     parts = [f'<h4>{esc(t["dataflow"])}</h4><p class="note">{esc(t["dataflow_scope"])}</p>']
-    if changes:
+    if not any(g and g["edges"] for g in graphs.values()):
+        parts.append(f'<p class="note">{esc(t["dataflow_none"])}</p>')
+    elif changes:
         items = [f'{t["flow_" + change]}: {names.get(e["from"], e["from"])} → {names.get(e["to"], e["to"])} '
                  f'{flow.action_text(e["action"])}' for change in ("added", "removed") for e in changes["edges"][change]]
         parts.append('<ul class="flow-changes">' + "".join(f'<li>{esc(i)}</li>' for i in items) + '</ul>' if items

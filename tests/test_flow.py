@@ -9,6 +9,7 @@ from unittest import mock
 import test_pipeline as fixtures
 import test_scenario_capture as capture_fixtures
 
+import contract_check
 import flow
 import render
 import scenarios
@@ -186,6 +187,21 @@ class FlowCapture(unittest.TestCase):
             self.assertNotIn("<confirmed>", page)
             self.assertEqual(len(re.findall(r'<image href="evidence/screenshot/', page)), 5)  # after: cart, confirm, admin; before: cart, error
             self.assertEqual(page.count("<script"), 1)
+
+    def test_gate_requires_steps_in_both_states_and_a_snapshot_of_each_planned_database(self):
+        def gate():
+            record = vrecord.load(self.out)
+            evaluation, broken, _ = vrecord.evaluate_all(self.out, record)
+            return list(contract_check.record_violations(record, evaluation, broken, out=self.out))
+        self.assertEqual(self.capture()[0], 0)
+        violations = gate()
+        self.assertIn("UC-001: no screen-transition steps in any base attempt; the e2e harness writes steps into "
+                      "its scenario manifest", violations)
+        self.assertFalse(any("steps in any head" in v for v in violations))
+        self.assertIn("no schema snapshot of database db; dump its schema at head and base with an output probe "
+                      "(verify-scan-schema/1) for the ER diagrams", violations)
+        self.assertEqual(self.before()[0], 0)
+        self.assertFalse(any("screen-transition steps" in v for v in gate()))
 
     def test_a_record_without_steps_says_how_to_get_the_diagram(self):
         record = vrecord.load(self.out)

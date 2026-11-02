@@ -122,6 +122,15 @@ class DataFlow(unittest.TestCase):
         self.assertIn("#2 api: POST /orders", page)
         self.assertEqual(page.count('class="flow-edge'), 3)
 
+    def test_a_flow_on_one_system_still_draws_its_data_flow(self):
+        steps = [{"system": "shop", "screen": "cart", "title": "Cart", "action": {"kind": "click", "label": "Pay"}},
+                 {"system": "shop", "screen": "done", "title": "Done"}]
+        attempt = {"manifest": {"steps": steps}, "run": {"id": "RUN-001"}}
+        plan = {"id": "UC-001", "systems": [{"id": "shop", "name": "Shop", "kind": "ui"}]}
+        page = render.dataflow_block(plan, {"before": attempt, "after": attempt}, render.TEXT["en"])
+        self.assertIn("hand nothing over between systems", page)
+        self.assertEqual(page.count('<svg class="flow-svg dataflow"'), 2)
+
 
 class SnapshotCapture(unittest.TestCase):
     setUp_probes = test_probes.Probes.setUp
@@ -152,6 +161,14 @@ class SnapshotCapture(unittest.TestCase):
         self.assertTrue(any("no before pair" in v for v in self.gate()))
         self.assertEqual(self.dump("base")[0], 0)
         self.assertFalse(any("schema snapshot" in v for v in self.gate()))
+        record = vrecord.load(self.out)
+        evaluation, broken = contract_check.evaluate(self.out, record)
+        # Only the planned systems matter to this rule, so a bare plan stands in for a full one.
+        record["use_cases"] = [{"id": "UC-001", "criteria": [], "systems": [
+            {"id": "orders", "kind": "database"}, {"id": "billing", "kind": "database"}, {"id": "shop", "kind": "ui"}]}]
+        missing = [v for v in contract_check.record_violations(record, evaluation, broken, use_case_evaluation={}, out=self.out)
+                   if v.startswith("no schema snapshot of database")]
+        self.assertEqual([v.split(";")[0] for v in missing], ["no schema snapshot of database billing"])
 
     def test_an_invalid_snapshot_is_named(self):
         self.states = json.dumps({"before": schema(False), "after": {**schema(True), "tables": "nope"}})

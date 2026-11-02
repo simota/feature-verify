@@ -160,9 +160,12 @@ Never combine checkpoints from different attempts to create a complete scenario.
 
 ## Record the screen transitions
 
-The harness may add `steps` to the manifest: every screen or system the test
-passed through, in order. The dashboard turns the steps of the selected base
-and head attempts into before and after screen-transition diagrams.
+The harness also writes `steps` into the manifest of every use case, with or
+without a UI: every screen or system the test passed through, in order. The
+dashboard turns the steps of the selected base and head attempts into before
+and after screen-transition and data-flow diagrams. The gate names a use case
+with no steps in any base attempt, or none in a complete passing head attempt
+when there is one, and a step screenshot that is not owned by its run.
 
 ```json
 "steps": [
@@ -193,11 +196,13 @@ screen along the top. Against the other state it marks added and removed
 screens and transitions, lists them, and keeps every step in a table. A
 diagram covers only the recorded steps, not every path through the product;
 its screenshots are evidence-grade files, but the diagram itself verifies
-nothing and a bad step screenshot is shown as a gap, not a verdict.
+nothing: a bad step screenshot is shown as a gap and named by the gate, never
+turned into a verdict.
 
 The same steps give a *Data flow* view: only the hand-overs between systems
 (an `api`, `db` or `job` action, or any step whose next step is on another
-system), before and after, with added and removed hand-overs marked. The data
+system), before and after, with added and removed hand-overs marked; a flow
+that stays on one system is drawn as that system alone. The data
 model behind them is drawn from schema snapshots (`reference/data-model.md`).
 
 ## Connect DB values to the same business entity
@@ -466,7 +471,8 @@ partial attempt; `demo_video.py` refuses, naming the use case, until each has
 a complete passing head attempt. A `demo_video` artifact records the selected
 runs, source IDs, one chapter per use case and an input digest; a later
 attempt or changed evidence makes it stale, so run it after the last
-capture. The gate requires a fresh demo as soon as one can be built. It is a
+capture. The gate requires a fresh demo: while a use case has no complete
+passing head attempt it names that use case, since no demo can be built. It is a
 presentation like a review video: it satisfies no observation, verdict or
 use-case completion, and the dashboard shows it above the use cases with a
 jump to each one.

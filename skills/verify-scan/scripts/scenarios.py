@@ -697,8 +697,36 @@ def demo_status(out, record, results, evaluation=None, broken=None):
 def demo_problems(out, record, results, evaluation=None, broken=None):
     """Once every use case has a complete passing head attempt, the bundle carries a fresh demo of them all."""
     selection, fresh, latest = demo_status(out, record, results, evaluation, broken)
-    if selection is None or fresh:
+    if fresh:
         return []
+    if selection is None:
+        waiting = [uid for uid, result in results.items()
+                   if not any(a["run"].get("label") == "head" and a["status"] == "ok" for a in result.get("attempts", []))]
+        return [f"no full happy-path demo video; {', '.join(waiting) or 'no use case'} has no complete passing head "
+                "attempt to play, and demo_video.py needs one for every use case"]
     if latest:
         return [f"{latest['id']}: full happy-path demo video is stale; run demo_video.py after the last evidence change"]
     return ["no full happy-path demo video; run demo_video.py once every use case has a complete passing head attempt"]
+
+
+def flow_attempt(attempts, label):
+    """The attempt a transition diagram shows: the latest complete passing one with steps, else the latest with steps."""
+    walked = [a for a in attempts if a["run"].get("label") == label and (a.get("manifest") or {}).get("steps")]
+    passing = [a for a in walked if a["status"] == "ok" or (label == "base" and a["integrity_ok"])]
+    return (passing or walked or [None])[-1]
+
+
+def flow_problems(result):
+    """Every use case draws before and after transition and data-flow diagrams, so both states need recorded steps."""
+    problems = []
+    for state, label in (("before", "base"), ("after", "head")):
+        attempt = flow_attempt(result.get("attempts", []), label)
+        if attempt is None:
+            problems.append(f"no screen-transition steps in any {label} attempt; the e2e harness writes steps into "
+                            "its scenario manifest")
+            continue
+        if label == "head" and attempt["status"] != "ok" and any(
+                a["run"].get("label") == "head" and a["status"] == "ok" for a in result.get("attempts", [])):
+            problems.append("no complete passing head attempt recorded screen-transition steps")
+        problems.extend(f"{attempt['run_id']}: {note}" for note in attempt["flow_problems"])
+    return problems

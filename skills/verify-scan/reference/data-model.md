@@ -1,11 +1,11 @@
 # Data model — ER diagrams before and after a schema change
 
-**Read when:** SCOPE, when the change between `meta.base` and `meta.head` touches
-a database schema, migrations, ORM models or the data a flow writes; RUN, before
-the schema dumps.
+**Read when:** SCOPE, when a use-case plan has a `database` system or the change
+between `meta.base` and `meta.head` touches a database schema, migrations, ORM
+models or the data a flow writes; RUN, before the schema dumps.
 
-When the change alters what is stored, the dashboard shows the data model
-before and after it: one ER diagram per database at base and at head, with
+Every database a use case passes through, and any other the change alters, gets
+its data model drawn before and after the change: one ER diagram per database at base and at head, with
 every added, removed and changed table, column, foreign key and index listed.
 The diagrams come from schema snapshots, never from a model drawn by hand.
 
@@ -39,7 +39,8 @@ a column silently:
 ```
 
 - `system` names the database, the same ID as its system in a use-case plan
-  when there is one; each database gets its own pair.
+  when there is one (that is how the gate matches a planned `database` system
+  to its snapshots); each database gets its own pair.
 - A column has `name` and `type` (as the database reports it), and optionally
   `nullable`, `primary_key`, `unique` (booleans, absent means false) and
   `default` (the database's expression as a string, or null).
@@ -57,7 +58,8 @@ dashed, changed columns (type, default, nullability, keys) amber with the old
 and new values. A schema of more than 12 tables is drawn around the changed
 tables and their foreign-key neighbours; the list of differences is complete.
 
-The gate names a snapshot without its pair (`no before pair` / `no after pair`),
+The gate names every `database` system of a use-case plan that has no
+snapshot (`no schema snapshot of database …`), a snapshot without its pair (`no before pair` / `no after pair`),
 one from a dirty, unusable or unpinned run, and one whose JSON does not match
 the format. The snapshots are evidence-grade files; the ER diagram itself is a
 presentation, and a criterion about stored data still needs its own checks

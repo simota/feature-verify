@@ -34,9 +34,9 @@ One record, `<out>/verification.json`, is the single source of the report. Scrip
 - `run_capture.py` (+ `junit.py`) — runs a test command, records the run, log, JUnit and fresh media; decides dirty/unusable runs. Only path that writes `runs`.
 - `artifact_capture.py`, `keyframes.py` — register manual captures and video keyframes/contact sheets as artifacts.
 - `narrate.py` — a narrated copy of a video (`narration` artifact, never evidence): captions built from the observations of its keyframes (`cues`, also used by `render.py` for every player's caption track), spoken by `say`/`espeak-ng` and muxed by ffmpeg.
-- `demo_video.py` — one happy-path demo movie of every use case's passing head attempt (`demo_video` artifact; presentation, never evidence); the gate requires a fresh one once every use case passes.
-- `flow.py` — before/after screen-transition diagrams (inline SVG) from the optional `steps` of scenario manifests; called by `render.py`.
-- `erd.py` — before/after ER diagrams from `verify-scan-schema/1` snapshots that output probe runs dumped; `record_violations(..., out=)` names unpaired or invalid snapshots.
+- `demo_video.py` — one happy-path demo movie of every use case's passing head attempt (`demo_video` artifact; presentation, never evidence); the gate always requires a fresh one, so it fails while any use case has no passing head attempt.
+- `flow.py` — before/after screen-transition diagrams (inline SVG) and data-flow diagrams from the `steps` of scenario manifests; called by `render.py`. The gate requires steps in each use case's base and passing head attempt (`scenarios.flow_problems`).
+- `erd.py` — before/after ER diagrams from `verify-scan-schema/1` snapshots that output probe runs dumped; `record_violations(..., out=)` names unpaired or invalid snapshots and every planned `database` system without one.
 - `contract_check.py` — the gate (`record_violations`): integrity, freshness, falsification, stability, verdict ceilings, required before/after media. `render.py` calls it to show violations on the dashboard.
 - `render.py` — `dashboard.html` from the record plus the chat summary on stdout. The page is self-contained: inline CSS, ja/en label dict `TEXT` (keep both languages' keys in sync), and one inline `SCRIPT` allowed by its SHA-256 in the CSP. Record text is only ever HTML-escaped into the page, never passed to the script. The page carries a `verify-scan-source` meta digest of the record that `contract_check.py` compares.
 
