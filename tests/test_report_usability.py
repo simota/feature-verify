@@ -2,9 +2,11 @@
 import contextlib
 from html.parser import HTMLParser
 import io
+import os
 import unittest
 
 import test_pipeline as fixtures
+import test_demo_video as demo_fixtures
 
 import render
 import summary
@@ -186,6 +188,125 @@ class ReportOutput(unittest.TestCase):
                 self.assertTrue(any(tag == "a" and attrs.get("href") == target
                                     for tag, attrs in document.elements[:main_index]),
                                 "the skip link must precede the report content")
+
+
+class DeliverableOutput(unittest.TestCase):
+    def setUp(self):
+        self.fixture = demo_fixtures.DemoVideo()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        # A recipient must be able to use the exact path, including repeated spaces.
+        self.out = self.fixture.tmp / "検証  成果物"
+        self.fixture.out.rename(self.out)
+        self.fixture.out = self.out
+
+    def report(self, lang="ja", markdown=False):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        args = [os.path.relpath(self.out), "--lang", lang]
+        if markdown:
+            args.append("--markdown")
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = render.main(args)
+        self.assertEqual(code, 0, stderr.getvalue())
+        return stdout.getvalue(), stderr.getvalue()
+
+    def create_demo(self):
+        code, message = self.fixture.demo_run()
+        self.assertEqual(code, 0, message)
+        code, message = self.fixture.generate()
+        self.assertEqual(code, 0, message)
+        return self.out / vrecord.load(self.out)["artifacts"][-1]["path"]
+
+    def demo_line(self, output, lang):
+        lines = [line for line in output.splitlines()
+                 if line.startswith(render.TEXT[lang]["demo_path"] + ": ")]
+        self.assertEqual(len(lines), 1, output)
+        return lines[0]
+
+    def test_relative_output_keeps_exact_absolute_paths_and_names_the_missing_demo(self):
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                output, _ = self.report(lang)
+                t = render.TEXT[lang]
+                self.assertIn(t["deliverables"], output)
+                for label, filename in (("dashboard_path", "dashboard.html"), ("summary_path", "summary.html")):
+                    path = (self.out / filename).resolve()
+                    self.assertTrue(path.is_file())
+                    self.assertIn(f'{t[label]}: {path}', output.splitlines())
+                line = self.demo_line(output, lang)
+                self.assertIn(t["demo_missing"], line)
+                self.assertNotIn(".mp4", line)
+                self.assertNotIn("evidence/", line)
+
+    def test_fresh_demo_uses_its_registered_path_and_markdown_keeps_paths_on_stderr(self):
+        movie = self.create_demo().resolve()
+        self.assertTrue(movie.is_file())
+        for lang in ("ja", "en"):
+            for markdown in (False, True):
+                with self.subTest(lang=lang, markdown=markdown):
+                    stdout, stderr = self.report(lang, markdown)
+                    output = stderr if markdown else stdout
+                    t = render.TEXT[lang]
+                    for label, path in (("dashboard_path", self.out / "dashboard.html"),
+                                        ("summary_path", self.out / "summary.html"), ("demo_path", movie)):
+                        self.assertIn(f'{t[label]}: {path.resolve()}', output.splitlines())
+                    if markdown:
+                        self.assertTrue(stdout.startswith("### "), stdout)
+                        self.assertNotIn(str(self.fixture.tmp.resolve()), stdout)
+                        self.assertNotIn("rendered ", stdout)
+                        self.assertNotIn(t["deliverables"], stdout)
+
+    def test_new_demo_run_marks_the_previous_movie_stale_until_regenerated(self):
+        old_movie = self.create_demo().resolve()
+        code, message = self.fixture.demo_run()
+        self.assertEqual(code, 0, message)
+        for lang in ("ja", "en"):
+            with self.subTest(state="stale", lang=lang):
+                line = self.demo_line(self.report(lang)[0], lang)
+                self.assertIn(str(old_movie), line)
+                self.assertIn(render.TEXT[lang]["demo_stale"], line)
+        code, message = self.fixture.generate()
+        self.assertEqual(code, 0, message)
+        new_movie = (self.out / vrecord.load(self.out)["artifacts"][-1]["path"]).resolve()
+        self.assertNotEqual(old_movie, new_movie)
+        self.assertTrue(old_movie.is_file())
+        for lang in ("ja", "en"):
+            with self.subTest(state="regenerated", lang=lang):
+                line = self.demo_line(self.report(lang)[0], lang)
+                self.assertEqual(line, f'{render.TEXT[lang]["demo_path"]}: {new_movie}')
+                self.assertNotIn(str(old_movie), line)
+
+    def test_failed_latest_demo_does_not_present_an_old_movie_as_current(self):
+        movie = self.create_demo().resolve()
+        code, message = self.fixture.demo_run(mode="mismatch")
+        self.assertEqual(code, 0, message)
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                line = self.demo_line(self.report(lang)[0], lang)
+                self.assertIn(str(movie), line)
+                self.assertIn(render.TEXT[lang]["demo_stale"], line)
+
+    def test_an_intact_current_movie_is_preferred_to_a_broken_later_copy(self):
+        movie = self.create_demo().resolve()
+        code, message = self.fixture.generate()
+        self.assertEqual(code, 0, message)
+        later = self.out / vrecord.load(self.out)["artifacts"][-1]["path"]
+        self.assertNotEqual(movie, later.resolve())
+        later.unlink()
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                line = self.demo_line(self.report(lang)[0], lang)
+                self.assertEqual(line, f'{render.TEXT[lang]["demo_path"]}: {movie}')
+
+    def test_deleted_demo_keeps_an_explicit_unavailable_entry(self):
+        movie = self.create_demo().resolve()
+        movie.unlink()
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                line = self.demo_line(self.report(lang)[0], lang)
+                self.assertIn(render.TEXT[lang]["demo_unavailable"], line)
+                self.assertNotEqual(line, f'{render.TEXT[lang]["demo_path"]}: {movie}')
+                self.assertNotIn(render.TEXT[lang]["demo_missing"], line)
 
 
 if __name__ == "__main__":
