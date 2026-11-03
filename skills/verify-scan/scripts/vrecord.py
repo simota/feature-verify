@@ -591,15 +591,20 @@ def register_artifact(out, record, src, kind, **fields):
 
 # ---------------------------------------------------------------- evaluation
 
-def case_matches(test, case):
+def _case_selectors(case):
+    """The selector spellings accepted for one JUnit case, before any path normalization."""
     name, cls = case.get("name", ""), case.get("classname", "")
     selectors = (name, f"{cls}::{name}", f"{cls}.{name}", f"{case.get('file', '')}::{name}")
     if case.get("project"):
         # Playwright projects: `chromium::cart.spec.ts::total` (or any selector above, prefixed).
-        return test in tuple(f"{case['project']}::{selector}" for selector in selectors)
+        return tuple(f"{case['project']}::{selector}" for selector in selectors)
     # A case that is unique in its run may still carry its project as `suite`, and be cited either way.
     prefixed = tuple(f"{case['suite']}::{selector}" for selector in selectors) if case.get("suite") else ()
-    return test in selectors + prefixed
+    return selectors + prefixed
+
+
+def case_matches(test, case):
+    return test in _case_selectors(case)
 
 
 def find_case(run, test):
@@ -898,7 +903,54 @@ def same_case(left, right, left_root=None, right_root=None, projects=frozenset()
     return case_identity(left, left_root, projects, left_paths) == case_identity(right, right_root, projects, right_paths)
 
 
-def known_projects(runs, level, meta, invalid=(), test=None):
+class _CaseIndex:
+    """One evaluation's parsed cases, indexed without deciding which runs or projects count.
+
+    Build this only after captured JUnit and path mappings have been checked. Keep every raw
+    case in order, including duplicate identities: duplicates can make a citation ambiguous.
+    Only requested selectors are retained, and no state survives an evaluation.
+    """
+    def __init__(self, runs, paths, selectors):
+        self.selectors = frozenset(selectors)
+        self._selected = {}
+        self._related = {}
+        self._identities = {}
+        for rid, run in runs.items():
+            selected, related, identities = {}, {}, {}
+            root = run_root(run)
+            for case in (run.get("junit") or {}).get("cases", []):
+                identity = case_identity(case, root, paths=paths.get(rid))
+                identities[id(case)] = identity
+                related.setdefault(identity[1:], []).append(case)
+                # A case may spell the same selector in several ways; count it once, while
+                # retaining distinct cases with the same spelling as separate candidates.
+                for selector in self.selectors.intersection(_case_selectors(case)):
+                    selected.setdefault(selector, []).append(case)
+            self._selected[rid] = selected
+            self._related[rid] = related
+            self._identities[rid] = identities
+
+    def matches(self, run, test):
+        if test not in self.selectors:
+            return [case for case in (run.get("junit") or {}).get("cases", []) if case_matches(test, case)]
+        return self._selected[run["id"]].get(test, ())
+
+    def find(self, run, test):
+        matches = self.matches(run, test)
+        return matches[0] if len(matches) == 1 else None
+
+    def related(self, run, identity):
+        return self._related[run["id"]].get(identity[1:], ())
+
+    def identity(self, run, case, projects=frozenset()):
+        identity = self._identities[run["id"]][id(case)]
+        suite = case.get("suite", "")
+        # Only the normalized non-project part is fixed. A suite is a project only when
+        # this check's counting runs or its selector establish that meaning.
+        return (suite, *identity[1:]) if not identity[0] and suite in projects else identity
+
+
+def known_projects(runs, level, meta, invalid=(), test=None, candidates=None):
     """Playwright projects a run of LEVEL that counts reports for TEST (a function telling whether a
     case of a run is that test, whatever its project): the test repeated once per project in one
     run. Only a clean head run at the pinned head or a base run at the pinned base names them; a
@@ -909,7 +961,7 @@ def known_projects(runs, level, meta, invalid=(), test=None):
             (run.get("label") == "head" and run.get("commit") == meta["head"] and not run.get("dirty"))
             or (run.get("label") == "base" and run.get("commit") == meta.get("base")))
     return frozenset(case["project"] for run in runs.values() if run.get("level") == level and counts(run)
-                     for case in (run.get("junit") or {}).get("cases", [])
+                     for case in (candidates(run) if candidates is not None else (run.get("junit") or {}).get("cases", []))
                      if case.get("project") and (test is None or test(run, case)))
 
 
@@ -1131,18 +1183,22 @@ def mutates_test(file, classname, paths, command=(), cwd_in_repo=None):
     return any(stem == name or stem.endswith("/" + name.removeprefix("./")) for stem in stems for name in names if name)
 
 
-def failure_named_by_selector(test, clean, paths=None):
+def failure_named_by_selector(test, clean, paths=None, index=None):
     """The clean head runs in which TEST, read as a selector, names one failing case: only when it
     names one case in each run that holds it, the same test in all of them (sharded runs may each
     hold another case of that name)."""
-    named = {r["id"]: find_case(r, test) for r in clean}
+    matched = {r["id"]: (index.matches(r, test) if index is not None else
+                          [c for c in (r.get("junit") or {}).get("cases", []) if case_matches(test, c)])
+               for r in clean}
+    named = {rid: cases[0] if len(cases) == 1 else None for rid, cases in matched.items()}
     # A suite the selector names (chromium::...) is that case's project, as for a cited case: a
     # single-project run writes it only as the suite.
     projects = frozenset(c["suite"] for c in named.values() if c and c.get("suite") and test.startswith(c["suite"] + "::"))
     paths = paths or {}
-    identities = {case_identity(c, run_root(r), projects, paths.get(r["id"]))
+    identities = {(index.identity(r, c, projects) if index is not None else
+                   case_identity(c, run_root(r), projects, paths.get(r["id"])))
                   for r in clean for c in [named[r["id"]]] if c}
-    if len(identities) != 1 or any(sum(case_matches(test, c) for c in r["junit"]["cases"]) > 1 for r in clean):
+    if len(identities) != 1 or any(len(cases) > 1 for cases in matched.values()):
         return []
     return [rid for rid, c in named.items() if c and c["status"] in HEAD_FAILING]
 
@@ -1153,21 +1209,22 @@ def clean_head_runs(runs, level, meta):
             and r.get("commit") == meta["head"] and not r.get("dirty")]
 
 
-def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=None):
+def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=None, index=None):
     """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
     usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
     paths = paths or {}
+    index = index if index is not None else _CaseIndex(runs, paths, (check["test"],))
     clean = [r for r in clean_head_runs(runs, check["level"], meta) if r["id"] not in invalid]
     run = runs.get(check["run"])
     if run is None:
-        counted = failure_named_by_selector(check["test"], clean, paths)
+        counted = failure_named_by_selector(check["test"], clean, paths, index)
         if counted:
             return "failed", (f"{check['test']} failed in {', '.join(counted)}; "
                               f"cites unknown run {check['run']}")
         # A selector that names several cases does not count their failure, but names it, as below.
-        failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
-                                                 for c in (r.get("junit") or {}).get("cases", []))]
+        failing = [r["id"] for r in clean if any(c["status"] in HEAD_FAILING
+                                                 for c in index.matches(r, check["test"]))]
         seen = f"; a case it matches failed in {', '.join(failing)}; cite the test as classname::name" if failing else ""
         return "missing", f"cites unknown run {check['run']}{seen}"
     # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
@@ -1180,22 +1237,21 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         problem = ("weak", invalid[run["id"]])
     else:
         problem = None
-    case = find_case(run, check["test"])
+    case = index.find(run, check["test"])
     # Without the cited case, or with a cited run that cannot count (which then says nothing about
     # the selector either), the clean head runs alone name the test: a selector that picks one case
     # out across them names it, and that case's failure counts. (With a case, after the
     # counterexample below is known.)
     if case is None:
-        counted = failure_named_by_selector(check["test"], clean, paths)
-        ambiguous_here = not problem and sum(case_matches(check["test"], c)
-                                             for c in (run.get("junit") or {}).get("cases", [])) > 1
+        counted = failure_named_by_selector(check["test"], clean, paths, index)
+        ambiguous_here = not problem and len(index.matches(run, check["test"])) > 1
         if counted and not ambiguous_here:
             return "failed", f"{check['test']} failed in {', '.join(counted)}"
     if case is None:
         # One that matches several cases in the cited run may mean another test of that name: such
         # a failure is named, never counted, and a precise citation decides.
-        failing = [r["id"] for r in clean if any(case_matches(check["test"], c) and c["status"] in HEAD_FAILING
-                                                 for c in r["junit"]["cases"])]
+        failing = [r["id"] for r in clean if any(c["status"] in HEAD_FAILING
+                                                 for c in index.matches(r, check["test"]))]
         if failing:
             seen = f"; a case it matches failed in {', '.join(failing)}"
             status, note = problem or ("missing", f"{check['test']} does not name one case in {run['id']}")
@@ -1203,7 +1259,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if case is None and problem:
         return problem
     if case is None:
-        found = [c for c in run["junit"]["cases"] if case_matches(check["test"], c)] if "junit" in run else []
+        found = index.matches(run, check["test"])
         if found:
             projects = sorted({c["project"] for c in found if c.get("project")})
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
@@ -1224,9 +1280,8 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         # `file::name` selector names one checkout, the identity is relative to each run's cwd.
         # Evidence that supports the check (a pass, a before result, a counterexample) must come from
         # the same place; what weakens it is looked for ANYWHERE, and a head failure by may_be_this_test.
-        return [c for c in other["junit"]["cases"]
-                if same_case(case, c, run_root(run), run_root(other), projects,
-                             paths.get(run["id"]), paths.get(other["id"]))
+        return [c for c in index.related(other, cited)
+                if identity == index.identity(other, c, projects)
                 and (anywhere or same_place(c, other))]
 
     def before_results():
@@ -1236,26 +1291,28 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
                 and r.get("commit") == meta.get("base") and r["id"] not in invalid
                 for cases in [same_test(r)] if len(cases) == 1]
 
-    cited = case_identity(case, run_root(run), paths=paths.get(run["id"]))
+    cited = index.identity(run, case)
 
     def any_project(other, c):
         # The cited test in any project but one a run names explicitly as different.
-        return case_identity(c, run_root(other), paths=paths.get(other["id"]))[1:] == cited[1:]
+        return index.identity(other, c)[1:] == cited[1:]
 
     def may_be_this_test(other):
         # A failure is never hidden by a guess about projects: only a known project (a run's
         # repeated case, a suite a citation or a counting run names) tells a case apart from the
         # cited one, read the same way for both.
-        own = case_identity(case, run_root(run), projects, paths.get(run["id"]))[0]
-        return [c for c in other["junit"]["cases"] if any_project(other, c)
-                and (not own or case_identity(c, run_root(other), projects, paths.get(other["id"]))[0] in ("", own))]
+        own = identity[0]
+        return [c for c in index.related(other, cited)
+                if not own or index.identity(other, c, projects)[0] in ("", own)]
 
-    projects = (known_projects(runs, check["level"], meta, invalid, any_project) if check["level"] == "e2e"
+    projects = (known_projects(runs, check["level"], meta, invalid, any_project,
+                               candidates=lambda other: index.related(other, cited)) if check["level"] == "e2e"
                 else frozenset())
     # A citation that names the cited case's suite as its project (chromium::...) makes it one, even
     # when every run held a single project.
     if check["level"] == "e2e" and case.get("suite") and check["test"].startswith(case["suite"] + "::"):
         projects |= {case["suite"]}
+    identity = index.identity(run, case, projects)
 
     if shown is not None:
         shown["before"] = before_results()
@@ -1284,7 +1341,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
                                  "tampered": r["id"] in tampered} for r, failed in failing]
 
     if problem:
-        counted = failure_named_by_selector(check["test"], clean, paths)
+        counted = failure_named_by_selector(check["test"], clean, paths, index)
         if counted:
             return "failed", f"{check['test']} failed in {', '.join(counted)}"
     if not problem and case["status"] in HEAD_FAILING:
@@ -1642,8 +1699,8 @@ def same_pixels(out, first, second):
     if first["sha256"] == second["sha256"]:
         return True
     import imagediff
-    return imagediff.compare(safe_artifact_path(out, first["path"]),
-                             safe_artifact_path(out, second["path"]))["status"] == "identical"
+    return imagediff.same_pixels(safe_artifact_path(out, first["path"]),
+                                 safe_artifact_path(out, second["path"]))
 
 
 def unchanged_pictures(out, level, criterion, arts):
@@ -1703,12 +1760,15 @@ def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True):
     paths = {}
     invalid = run_evidence_problems(out, record, broken, paths, junit_path_problems)
     mutated = mutated_files(out, record, invalid)
+    selectors = {check["test"] for criterion in record.get("criteria", [])
+                 for check in criterion.get("checks", []) if check["level"] in AUTOMATED_LEVELS}
+    cases = _CaseIndex(runs, paths, selectors) if selectors else None
     result = {}
     for c in record.get("criteria", []):
         shown = [{} for _ in c.get("checks", [])]
         perf = [[] for _ in c.get("checks", [])]
         checks = [_perf_status(ch, c, record, runs, invalid, details) if ch["level"] == PERF_LEVEL
-                  else _check_status(ch, record, runs, invalid, mutated, info, paths)
+                  else _check_status(ch, record, runs, invalid, mutated, info, paths, cases)
                   for ch, info, details in zip(c.get("checks", []), shown, perf)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
