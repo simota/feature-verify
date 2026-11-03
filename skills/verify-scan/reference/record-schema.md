@@ -53,12 +53,12 @@ Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 `artifacts` from the capture scripts; everything else from fragments.
 
 Capture, manual-media and keyframe batches allocate artifact IDs within their
-locked registration transaction. They scan existing IDs and orphan evidence
-filenames once, preserve the next available ID order, and still create each
-destination exclusively. Directory changes or failed registrations refresh the
-inventory so interrupted captures cannot hide an occupied ID.
-Allocation state is never stored in the record or reused
-by a later transaction; file hashes, symlink checks and failure cleanup still apply.
+locked registration transaction. They reuse the maximum recorded ID but still
+check each candidate against orphan evidence filenames before creating a destination
+exclusively. This preserves the next available ID order even when directory
+timestamps cannot distinguish changes. Allocation state is never stored in the
+record or reused by a later transaction; file hashes, symlink checks and failure
+cleanup still apply.
 
 ## Use-case plans and captured scenarios
 
