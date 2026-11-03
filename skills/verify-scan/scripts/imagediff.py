@@ -498,6 +498,23 @@ def _visible(row):
     return bytes(visible)
 
 
+def same_pixels(before, after):
+    """Whether supported PNGs show the same pixels, without constructing difference regions.
+
+    Decode both pictures with the usual validation and resource limits before comparing
+    rows. Unsupported, corrupt or unreadable images cannot establish equality.
+    """
+    try:
+        bw, bh, brows = decode(before)
+        aw, ah, arows = decode(after)
+    except (OSError, Unsupported, struct.error, IndexError):
+        return False
+    if (bw, bh) != (aw, ah):
+        return False
+    return all(old == new or _visible(old) == _visible(new)
+               for old, new in zip(brows, arows))
+
+
 def compare(before, after):
     """What differs between two pictures, as a dict with `status`:
 
@@ -564,7 +581,9 @@ def _regions(cells):
         return c
     for cx, cy in cells:
         for dx in range(-REACH, REACH + 1):
-            for dy in range(-REACH, REACH + 1):
+            # Each undirected edge needs one union: the upper half-plane and
+            # the cells to the left cover every neighbour pair exactly once.
+            for dy in range(-REACH, 1 if dx < 0 else 0):
                 if (cx + dx, cy + dy) in parent:
                     parent[find((cx + dx, cy + dy))] = find((cx, cy))
     groups = {}

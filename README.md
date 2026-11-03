@@ -310,3 +310,26 @@ make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
 
 Behaviour cases for the skill text itself live in `evals/cases.json`
 (see `evals/README.md`); they run against a model only on request.
+
+### Performance measurements
+
+Run `python3 scripts/benchmark.py` to measure evidence evaluation with 1,000
+JUnit cases in each of three captured runs and 50 proof checks, plus equality
+and display-diff comparisons of two 1280×720 pictures. It uses only Python's
+standard library and Git, creates disposable local evidence, and prints JSON
+with all five timing samples and their medians. Setup and capture are excluded
+from the timings; evaluation still validates the record, hashes every artifact
+and reparses captured JUnit on every sample. Image equality is measured with
+both empty and populated decode caches; display differences use populated caches.
+The operating system's file cache is not cleared.
+
+To compare revisions, run this same benchmark script once per revision and
+pass `--scripts /absolute/path/to/checkout/skills/verify-scan/scripts`. Keep the
+machine and `--cases`, `--checks`, and `--samples` options identical, run the
+commands sequentially without other tests running, and check that both
+`evaluation_digest` and `image_diff_digest` match before comparing timings. These are synthetic
+workloads, not estimates of application test, browser, or video-encoding time.
+
+Case lookup uses an index local to each evaluation, with additional memory
+proportional to the captured cases and matching requested selectors. No
+verification results or evidence-integrity checks are cached across evaluations.
