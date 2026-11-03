@@ -363,6 +363,37 @@ or a changed record is rejected. Without `--fixture`, temporary evidence is remo
 after the run. These timings describe synthetic verification/report workloads,
 not application test execution or video encoding.
 
+For PNG decoding and the report's difference view, run
+`python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
+cover changes across the whole image, small separate patches, visible alpha
+changes alongside invisible colour changes, and indexed palettes. It measures
+decoding both images with an empty decode cache, then comparison, composite PNG
+generation and `render.pixel_diff` HTML fragments with populated decode caches.
+The HTML timing covers one difference view, not a complete verification report.
+
+Use the same script for both revisions:
+
+```sh
+python3 scripts/benchmark_images.py \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/images-before.json
+python3 scripts/benchmark_images.py \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/images-after.json
+```
+
+Keep `--width`, `--height` and `--samples` identical and run sequentially without
+other tests. Compare each case's `input_sha256`, `decoded_sha256`,
+`comparison_sha256`, `composite_sha256` and `html_sha256` before interpreting the
+medians and individual samples. Fixture generation, cache preparation and digest
+checks are outside the measured sections; the operating system's file cache is
+not cleared. Both images must fit in the bounded decode cache for warm timings.
+
+Image comparisons count visible differences a row at a time, group adjacent
+changed cells once, and draw contiguous changed or translucent spans in bulk.
+Palette and greyscale transparency conversion uses fixed-size byte tables.
+These operations preserve the decoded evidence, pixel counts, region geometry
+and generated PNG/HTML content; PNG integrity checks and decode/cache limits
+remain in place.
+
 Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
 when multiple JUnit cases match. During one render, the gate, navigation and ER
 diagrams share one schema read, and the use-case results are evaluated once for
