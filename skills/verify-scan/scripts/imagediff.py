@@ -11,6 +11,7 @@ changed pixels and that box in one colour, so a reader sees where the change
 is. The diff is derived from hashed evidence and never recorded as evidence
 itself: it is recomputed from the files each time.
 """
+import re
 import struct
 import sys
 import tempfile
@@ -23,6 +24,11 @@ BIT_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (
 # Colour of a changed pixel and of the box around the change; unchanged pixels fade towards white.
 MARK = (230, 0, 126)
 FADE = bytes(255 - (255 - v) * 2 // 5 for v in range(256))
+# Runs let the C byte operations handle solid regions without a Python iteration per pixel.
+ZERO_ALPHA = re.compile(b"\x00+")
+CHANGED_SPANS = re.compile(b"\x01+")
+ALPHA_SPANS = re.compile(rb"([^\xff])\1*")
+HIGH_BIT = bytes(value >> 7 for value in range(256))
 # Integrity validation streams every supported PNG without retaining decoded pixels.
 # Pixel comparison is optional presentation work, bounded separately from valid evidence.
 STREAM_BYTES = 64 * 1024
@@ -384,13 +390,22 @@ def _to_rgba(rows, color, palette, alphas):
         # tRNS stores two bytes per sample even at depth 8. PNG requires unused high bits to be
         # masked, so the low bytes name the one grey value or RGB triple whose alpha is zero.
         transparent = alphas[1::2]
+    if color == 3:
+        entries = min(len(palette) // 3, 256)
+        # Translate whole scanlines in C; undefined indices must still fail before conversion.
+        valid_indices = bytes([1]) * entries + bytes(256 - entries)
+        palette_channels = [palette[c:entries * 3:3] + bytes(256 - entries) for c in range(3)]
+        palette_channels.append(alphas[:256] + bytes([255]) * (256 - min(len(alphas), 256)))
+    elif color == 0 and transparent is not None:
+        alpha_table = bytes(0 if value == transparent[0] else 255 for value in range(256))
     out = []
     for line in rows:
+        if color == 6:
+            out.append(bytes(line))
+            continue
         n = len(line) // CHANNELS[color]
         rgba = bytearray(b"\xff" * (n * 4))
-        if color == 6:
-            rgba[:] = line
-        elif color == 2:
+        if color == 2:
             for c in range(3):
                 rgba[c::4] = line[c::3]
         elif color in (0, 4):
@@ -400,16 +415,18 @@ def _to_rgba(rows, color, palette, alphas):
             if color == 4:
                 rgba[3::4] = line[1::2]
         else:
-            for i, index in enumerate(line):
-                if index * 3 + 3 > len(palette):
-                    raise Corrupt("palette index out of range")
-                rgba[i * 4:i * 4 + 3] = palette[index * 3:index * 3 + 3]
-                rgba[i * 4 + 3] = alphas[index] if index < len(alphas) else 255
+            if entries < 256 and 0 in line.translate(valid_indices):
+                raise Corrupt("palette index out of range")
+            for c, table in enumerate(palette_channels):
+                rgba[c::4] = line.translate(table)
         if transparent is not None:
-            bpp = CHANNELS[color]
-            for i in range(n):
-                if line[i * bpp:(i + 1) * bpp] == transparent:
-                    rgba[i * 4 + 3] = 0
+            if color == 0:
+                rgba[3::4] = line.translate(alpha_table)
+            else:
+                bpp = CHANNELS[color]
+                for i in range(n):
+                    if line[i * bpp:(i + 1) * bpp] == transparent:
+                        rgba[i * 4 + 3] = 0
         out.append(bytes(rgba))
     return out
 
@@ -492,10 +509,25 @@ def _visible(row):
     if 0 not in alphas:
         return row
     visible = bytearray(row)
-    for x, alpha in enumerate(alphas):
-        if alpha == 0:
-            visible[x * 4:x * 4 + 3] = b"\x00\x00\x00"
+    for span in ZERO_ALPHA.finditer(alphas):
+        start, end = span.span()
+        visible[start * 4:end * 4] = bytes((end - start) * 4)
     return bytes(visible)
+
+
+def _changed_pixels(old, new):
+    """One 0/1 byte per RGBA pixel; callers normalize invisible colour first.
+
+    Each 32-bit lane is a pixel's XOR. Adding 0x7fffffff to its lower 31 bits
+    sets the high bit iff any of those bits differ. The sum is at most
+    0xfffffffe, so it cannot carry into the next pixel; OR restores a difference
+    in the original high bit. Explicit little-endian conversion works on every
+    host and lets Python's integer operations scan the row in C.
+    """
+    low = int.from_bytes(b"\xff\xff\xff\x7f" * (len(old) // 4), "little")
+    different = int.from_bytes(old, "little") ^ int.from_bytes(new, "little")
+    high = ((different & low) + low) | different
+    return high.to_bytes(len(old), "little")[3::4].translate(HIGH_BIT)
 
 
 def same_pixels(before, after):
@@ -546,21 +578,24 @@ def compare(before, after):
         old, new = _visible(old), _visible(new)
         if old == new:
             continue
-        # One grid cell's span of the row at a time: an unchanged span is skipped whole, and a changed
-        # one updates its cell once.
-        for x0 in range(0, aw, CELL):
-            x1 = min(aw, x0 + CELL)
-            if old[x0 * 4:x1 * 4] == new[x0 * 4:x1 * 4]:
+        pixels = _changed_pixels(old, new)
+        first, last = pixels.find(1), pixels.rfind(1)
+        changed += pixels.count(1)
+        left, right = min(left, first), max(right, last)
+        # Only scan cells between the first and last changed pixels. Count and
+        # locate changes in C rather than allocating a slice for every RGBA pixel.
+        for x0 in range(first // CELL * CELL, last + 1, CELL):
+            span = pixels[x0:x0 + CELL]
+            count = span.count(1)
+            if not count:
                 continue
-            xs = [x for x in range(x0, x1) if old[x * 4:x * 4 + 4] != new[x * 4:x * 4 + 4]]
-            changed += len(xs)
-            left, right = min(left, xs[0]), max(right, xs[-1])
+            start, end = x0 + span.find(1), x0 + span.rfind(1)
             cell = cells.get((x0 // CELL, y // CELL))
             if cell is None:
-                cells[(x0 // CELL, y // CELL)] = [len(xs), xs[0], y, xs[-1], y]
+                cells[(x0 // CELL, y // CELL)] = [count, start, y, end, y]
             else:
-                cell[0] += len(xs)
-                cell[1], cell[3], cell[4] = min(cell[1], xs[0]), max(cell[3], xs[-1]), y
+                cell[0] += count
+                cell[1], cell[3], cell[4] = min(cell[1], start), max(cell[3], end), y
         top, bottom = min(top, y), y
     if not changed:
         return {"status": "identical", "total": aw * ah}
@@ -572,26 +607,34 @@ def compare(before, after):
 def _regions(cells):
     """Changed grid cells joined into regions (cells within REACH of each other), each region the tight
     box of its changed pixels and their count; the noise and the overflow are only counted."""
-    parent = {c: c for c in cells}
-
-    def find(c):
-        while parent[c] != c:
-            parent[c] = parent[parent[c]]
-            c = parent[c]
-        return c
-    for cx, cy in cells:
-        for dx in range(-REACH, REACH + 1):
-            # Each undirected edge needs one union: the upper half-plane and
-            # the cells to the left cover every neighbour pair exactly once.
-            for dy in range(-REACH, 1 if dx < 0 else 0):
-                if (cx + dx, cy + dy) in parent:
-                    parent[find((cx + dx, cy + dy))] = find((cx, cy))
-    groups = {}
-    for c, (n, x0, y0, x1, y1) in cells.items():
-        g = groups.setdefault(find(c), [0, x0, y0, x1, y1])
-        g[0] += n
-        g[1], g[2], g[3], g[4] = min(g[1], x0), min(g[2], y0), max(g[3], x1), max(g[4], y1)
-    ranked = sorted(groups.values(), key=lambda g: (-g[0], g[2], g[1]))
+    remaining = set(cells)
+    neighbours = [(dx, dy) for dx in range(-REACH, REACH + 1)
+                  for dy in range(-REACH, REACH + 1) if dx or dy]
+    groups = []
+    # Keep first-seen component order when size and top-left coordinates tie;
+    # it also decides which region survives the display limit in that case.
+    for start in cells:
+        if start not in remaining:
+            continue
+        remaining.remove(start)
+        group = list(cells[start])
+        pending = [start]
+        # Visit each cell once, rather than finding and merging its component
+        # again for every edge in a dense changed region.
+        while pending:
+            cx, cy = pending.pop()
+            for dx, dy in neighbours:
+                other = (cx + dx, cy + dy)
+                if other not in remaining:
+                    continue
+                remaining.remove(other)
+                pending.append(other)
+                n, x0, y0, x1, y1 = cells[other]
+                group[0] += n
+                group[1], group[2] = min(group[1], x0), min(group[2], y0)
+                group[3], group[4] = max(group[3], x1), max(group[4], y1)
+        groups.append(group)
+    ranked = sorted(groups, key=lambda g: (-g[0], g[2], g[1]))
     kept = [g for g in ranked if g[0] >= MIN_REGION_PIXELS][:MAX_REGIONS] or ranked[:1]
     boxes = [(x0, y0, x1 - x0 + 1, y1 - y0 + 1, n) for n, x0, y0, x1, y1 in kept]
     return sorted(boxes, key=lambda b: (b[1], b[0])), len(groups) - len(kept)
@@ -616,23 +659,39 @@ def composite(before, after, result=None):
     mark = bytes(MARK)
     x0, y0, w, h = result["box"]
     rows = []
+    blends = {}
+    blend_pixels = {}
     for y, (old, new) in enumerate(zip(brows, arows)):
         rgb = bytearray(width * 3)
         for c in range(3):
             rgb[c::3] = new[c::4]
         # The composite is RGB: blend transparency onto its white background before fading it.
         # Otherwise invisible colour channels would become visible in the difference view.
-        for x, alpha in enumerate(new[3::4]):
-            if alpha != 255:
-                start = x * 3
-                rgb[start:start + 3] = bytes((v * alpha + 255 * (255 - alpha) + 127) // 255
-                                           for v in rgb[start:start + 3])
+        alphas = new[3::4]
+        for span in ALPHA_SPANS.finditer(alphas):
+            start, end = span.span()
+            alpha = alphas[start]
+            if alpha == 0:
+                rgb[start * 3:end * 3] = b"\xff" * ((end - start) * 3)
+                continue
+            table = blends.get(alpha)
+            white = 255 * (255 - alpha) + 127
+            if table is None:
+                # A short, rarely used alpha span costs less to blend directly
+                # than to build all 256 table entries (notably small RGBA icons).
+                blend_pixels[alpha] = blend_pixels.get(alpha, 0) + end - start
+                if blend_pixels[alpha] >= 64:
+                    table = blends[alpha] = bytes((v * alpha + white) // 255 for v in range(256))
+            source = rgb[start * 3:end * 3]
+            rgb[start * 3:end * 3] = (source.translate(table) if table is not None
+                                     else bytes((v * alpha + white) // 255 for v in source))
         rgb = bytearray(rgb.translate(FADE))
         if old != new:
             old, new = _visible(old), _visible(new)
-            for x in range(width):
-                if old[x * 4:x * 4 + 4] != new[x * 4:x * 4 + 4]:
-                    rgb[x * 3:x * 3 + 3] = mark
+            if old != new:
+                for span in CHANGED_SPANS.finditer(_changed_pixels(old, new)):
+                    start, end = span.span()
+                    rgb[start * 3:end * 3] = mark * (end - start)
         if y0 <= y < y0 + h:
             if y in (y0, y0 + h - 1):
                 rgb[x0 * 3:(x0 + w) * 3] = mark * w
