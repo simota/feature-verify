@@ -1,4 +1,6 @@
 """The happy-path demo plays every use case's passing head attempt, and the gate keeps it fresh."""
+import copy
+import json
 from unittest import mock
 import unittest
 
@@ -73,6 +75,83 @@ class DemoVideo(unittest.TestCase):
         self.assertFalse(any("demo video" in v for v in gate(self.out)))
         self.assertEqual(self.capture()[0], 0)
         self.assertTrue(any("demo video is stale" in v for v in gate(self.out)))
+
+    def test_gate_rejects_a_demo_with_a_missing_or_wrong_commit(self):
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.generate()[0], 0)
+        original = vrecord.load(self.out)
+        for commit in (None, original["meta"]["base"]):
+            with self.subTest(commit=commit):
+                record = copy.deepcopy(original)
+                demo = record["artifacts"][-1]
+                if commit is None:
+                    del demo["commit"]
+                else:
+                    demo["commit"] = commit
+                vrecord.save(self.out, record)
+                self.assertTrue(any("demo video is stale" in v for v in gate(self.out)))
+
+    def test_gate_requires_the_demo_to_keep_all_selected_run_sources(self):
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.generate()[0], 0)
+        original = vrecord.load(self.out)
+        sources = original["artifacts"][-1]["sources"]
+        # Empty logs are valid original evidence of a command with no console output.
+        self.assertTrue(any(a["id"] in sources and a["kind"] == "log" and a["bytes"] == 0
+                            for a in original["artifacts"]))
+        self.assertFalse(any("demo video" in v for v in gate(self.out)))
+        for missing in (None, *sources):
+            with self.subTest(missing=missing):
+                record = copy.deepcopy(original)
+                record["artifacts"][-1]["sources"] = ([aid for aid in sources if aid != missing]
+                                                        if missing else [])
+                vrecord.save(self.out, record)
+                self.assertTrue(any("demo video is stale" in v for v in gate(self.out)))
+
+    def test_gate_rejects_extra_sources_from_another_attempt_or_a_presentation(self):
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.capture()[0], 0)
+        record = vrecord.load(self.out)
+        run = record["runs"][-1]
+        raw = next(a for a in record["artifacts"] if a["kind"] == "video" and a["run"] == run["id"])
+        narration = vrecord.register_artifact(self.out, record, vrecord.safe_artifact_path(self.out, raw["path"]),
+                                              "narration", run=run["id"], commit=run["commit"])
+        vrecord.save(self.out, record)
+        self.assertEqual(self.generate()[0], 0)
+        original = vrecord.load(self.out)
+        self.assertFalse(any("demo video" in v for v in gate(self.out)))
+        for extra in (original["runs"][0]["log"], narration["id"], original["artifacts"][-1]["id"]):
+            with self.subTest(extra=extra):
+                record = copy.deepcopy(original)
+                record["artifacts"][-1]["sources"].append(extra)
+                vrecord.save(self.out, record)
+                self.assertTrue(any("demo video is stale" in v for v in gate(self.out)))
+
+    def test_gate_requires_a_chapter_for_every_use_case_in_plan_order(self):
+        second = capture_fixtures.plan()
+        second["id"], second["title"] = "UC-002", "Inspect another order"
+        fragment = self.tmp / "second-plan.json"
+        fragment.write_text(json.dumps({"use_cases": [second]}))
+        code, message = fixtures.quiet(fixtures.record.main, "merge", str(self.out), str(fragment))
+        self.assertEqual(code, 0, message)
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.capture(options=("--use-case", "UC-002"))[0], 0)
+        code, message, segments = self.generate()
+        self.assertEqual(code, 0, message)
+        original = vrecord.load(self.out)
+        demo = original["artifacts"][-1]
+        self.assertEqual(demo["runs"], ["RUN-001", "RUN-002"])
+        self.assertEqual([c["use_case"] for c in demo["chapters"]], ["UC-001", "UC-002"])
+        self.assertEqual(list(dict.fromkeys(s["checkpoint"] for s in segments if "checkpoint" in s)),
+                         ["UC-001", "UC-002"])
+        self.assertFalse(any("demo video" in v for v in gate(self.out)))
+        for ids in ([], ["UC-001"], ["UC-001", "UC-999"], ["UC-002", "UC-001"]):
+            with self.subTest(chapters=ids):
+                record = copy.deepcopy(original)
+                record["artifacts"][-1]["chapters"] = [
+                    {**chapter, "use_case": uid} for chapter, uid in zip(demo["chapters"], ids)]
+                vrecord.save(self.out, record)
+                self.assertTrue(any("demo video is stale" in v for v in gate(self.out)))
 
     def test_new_evidence_during_encoding_registers_no_outdated_demo(self):
         self.assertEqual(self.capture()[0], 0)
