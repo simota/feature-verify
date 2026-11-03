@@ -538,6 +538,39 @@ def review_context(out, record, use_case_id, run_id, evaluation=None, broken=Non
     return _attempt(out, record, plan, run, {a["id"]: a for a in record["artifacts"]}, broken, invalid)
 
 
+def review_video_problem(artifact, plan, attempt, arts, broken, input_sha256):
+    """Shared provenance/freshness check for a saved movie, including diagnostic failed/partial attempts.
+    Counting a movie toward completion additionally requires a usable attempt and reviewed raw frames."""
+    run = attempt["run"]
+    problem = _owned(artifact, run, broken, ("review_video",))
+    if problem:
+        return problem
+    if [c["checkpoint"] for c in artifact.get("chapters", [])] != [c["id"] for c in plan["checkpoints"]]:
+        return "review video chapters do not cover every planned checkpoint in order"
+    if artifact.get("input_sha256") != input_sha256:
+        return "review video is stale; regenerate it after the last evidence change"
+    if not artifact.get("sources"):
+        return "review video names no original evidence"
+    scenario = run.get("scenario", {})
+    required_sources = {scenario.get("source_artifact"), scenario.get("manifest_artifact")} - {None}
+    for cp in (attempt.get("manifest") or {}).get("checkpoints", []):
+        required_sources.update(cp.get("evidence", []))
+        if cp.get("video"):
+            required_sources.add(cp["video"]["artifact"])
+    if not required_sources <= set(artifact["sources"]):
+        return "review video omits original checkpoint evidence"
+    for aid in artifact["sources"]:
+        source = arts.get(aid)
+        # Only this run's auxiliary console log may be empty; checkpoints and movies need bytes.
+        own_log = source is not None and source["kind"] == "log" and aid == run.get("log")
+        problem = _owned(source, run, broken, allow_empty=own_log)
+        if not problem and source["kind"] in ("review_video", "demo_video", "narration"):
+            problem = "review video source is another presentation"
+        if problem:
+            return problem
+    return None
+
+
 def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, require_video=True):
     evaluation, broken, invalid = _inputs(out, record, evaluation, broken, invalid)
     arts = {a["id"]: a for a in record["artifacts"]}
@@ -586,39 +619,12 @@ def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, 
             owner = next((a for a in attempts if a["run_id"] == artifact.get("run")), None)
             if not owner:
                 continue
-            problem = _owned(artifact, owner["run"], broken, ("review_video",))
-            if not problem and [c["checkpoint"] for c in artifact.get("chapters", [])] != [c["id"] for c in plan["checkpoints"]]:
-                problem = "review video chapters do not cover every planned checkpoint in order"
+            problem = review_video_problem(artifact, plan, owner, arts, broken,
+                                           use_case_input_digest(out, record, plan, owner["run"], evaluation, broken))
             if not problem and owner["state"] == "after" and owner["status"] != "ok":
                 problem = "after review video does not show a complete passing attempt"
             if not problem and owner["state"] == "before" and owner not in usable_before:
                 problem = "before review video has no valid observed baseline checkpoint"
-            if not problem and artifact.get("input_sha256") != use_case_input_digest(out, record, plan, owner["run"],
-                                                                                      evaluation, broken):
-                problem = "review video is stale; regenerate it after the last evidence change"
-            if not problem and not artifact.get("sources"):
-                problem = "review video names no original evidence"
-            if not problem:
-                scenario = owner["run"].get("scenario", {})
-                required_sources = {scenario.get("source_artifact"), scenario.get("manifest_artifact")} - {None}
-                for cp in (owner.get("manifest") or {}).get("checkpoints", []):
-                    required_sources.update(cp.get("evidence", []))
-                    if cp.get("video"):
-                        required_sources.add(cp["video"]["artifact"])
-                if not required_sources <= set(artifact["sources"]):
-                    problem = "review video omits original checkpoint evidence"
-            if not problem:
-                for aid in artifact["sources"]:
-                    source = arts.get(aid)
-                    # A successful, silent command has an empty captured console
-                    # log. Only that auxiliary source may be empty; checkpoints,
-                    # manifests and the review movie still require actual bytes.
-                    own_log = source is not None and source["kind"] == "log" and aid == owner["run"].get("log")
-                    problem = _owned(source, owner["run"], broken, allow_empty=own_log)
-                    if not problem and source["kind"] in ("review_video", "demo_video", "narration"):
-                        problem = "review video source is another presentation"
-                    if problem:
-                        break
             if not problem:
                 reviews = review_problems(out, record, plan, owner, evaluation)
                 if reviews:
