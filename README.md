@@ -334,6 +334,33 @@ Case lookup uses an index local to each evaluation, with additional memory
 proportional to the captured cases and matching requested selectors. No
 verification results or evidence-integrity checks are cached across evaluations.
 
+For budgeted performance checks, run `python3 scripts/benchmark_perf.py`.
+The main synthetic workload evaluates 50 checks of one probe, with 20 head
+and 20 base runs, 10 samples per run and three metrics including a derived
+quotient. Two smaller controls preserve known regressions when another run
+uses a different machine or omits a metric. The timings cover the performance
+comparison helper only; they exclude capture, record validation, evidence
+hashing and rendering.
+
+```sh
+python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/perf-before.json
+python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/perf-after.json
+```
+
+Use the same new script for both revisions, keep all workload options identical,
+and run sequentially without other tests. Compare each scenario's input and
+result digests before interpreting medians and individual timing samples.
+`--runs` sets the number of head runs and the number of base runs in the main
+workload; `--repetitions` sets samples per run, while `--samples` sets timing
+repetitions. These are synthetic helper timings, not end-to-end scan times.
+
+A fully comparable metric reuses its pooled comparison instead of repeating
+the same statistics in the per-machine regression search. Mixed machines or
+missing metric values still trigger that search, preserving any failure proved
+by a comparable subset. Each later check evaluates its samples again.
+
 For the scenario and report paths, run `python3 scripts/benchmark_scenarios.py`.
 Its default workload captures three scenario runs with 1,000 JUnit cases and 50
 API checkpoints each, plus a before/after pair of schema snapshots with 100
