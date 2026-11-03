@@ -487,8 +487,39 @@ Xvfb :99 -screen 0 1920x1080x24 &
 DISPLAY=:99 ffmpeg -nostdin -y -f x11grab -video_size 1920x1080 -framerate 30 -i :99 -c:v libx264 -preset ultrafast -crf 18 test-results/demo/screen.mp4 &
 ```
 
-Start the recorder before the first action and stop it (`q` on its stdin, or
-SIGINT, so the file is finalized) after the last checkpoint. Measure every
+On a local Mac there is no virtual display: ffmpeg's `avfoundation` device
+records a real screen, so prepare that screen first. Grant the terminal (or
+the IDE running the harness) *Screen & System Audio Recording* in System
+Settings › Privacy & Security, then restart it; without it the recording
+may lack the windows' content, so check one short test recording first. Everything visible on the recorded screen ends up in the demo,
+so use a separate desktop (Space) with only the demo windows, turn on Do Not
+Disturb so no notification appears, and hide the Dock and other apps' windows.
+Open the headed windows at the same position and size, filling the screen's
+visible area (Playwright launch args `--window-position=0,0` and
+`--window-size=` the screen's width and height in points, one window in front
+at a time), and find the screen's device index:
+
+```sh
+ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
+ffmpeg -nostdin -y -f avfoundation -capture_cursor 1 -capture_mouse_clicks 1 -framerate 30 -pixel_format uyvy422 -i "1:none" -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p test-results/demo/screen.mp4 &
+```
+
+`1:none` is `Capture screen 0` from the device list (its index varies by
+machine) with no audio. On a Retina screen the recording can be larger than
+the screen's size in points; check a test recording's size rather than
+assuming one. `demo_video.py` scales and letterboxes any size to 1920x1080,
+so record the whole screen rather than guessing a region. The menu
+bar stays in the picture; to leave it out, add `-vf crop=W:H:X:Y` with the
+window's area in pixels, measured on one frame of a test recording. If the
+device cannot keep 30 fps it drops frames and logs a warning; record at the
+screen's own rate (`-framerate 60` on a 60 Hz display) rather than leaving
+gaps. Do not use the screenshot toolbar or QuickTime: their start
+time is not measurable by the harness, so the manifest's times could not be
+trusted.
+
+Start the recorder before the first action and stop it with SIGINT (the
+recorders above read no stdin, so `q` does not reach them), so the file is
+finalized, after the last checkpoint. Measure every
 time on that recording's own timeline: note the recorder's start, then take
 `start_s` / `end_s` for each use case and checkpoint as seconds since then.
 Run the demo spec with the same synthetic data rules as the attempts, with a
