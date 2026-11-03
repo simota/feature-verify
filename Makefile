@@ -5,6 +5,7 @@
 #   make status    show what is installed, per host
 #   make check     run the tests, then verify the skill is self-contained and consistent
 #   make test      run the offline tests
+#   make demo      build a verified output from a throwaway app and gate it
 #
 # A host that is not installed is skipped and named. Narrowing is explicit:
 #
@@ -49,7 +50,7 @@ endif
 DOCS := README.md docs/*.md evals/*.md skills/$(NAME)/*.md skills/$(NAME)/reference/*.md
 
 
-.PHONY: help link unlink status check test
+.PHONY: help link unlink status check test demo
 
 help: ## list targets
 	@echo "$(NAME) - skill install"
@@ -102,6 +103,9 @@ status: ## show what is installed, per host
 	  else echo "absent   $$d"; fi; \
 	done
 
+
+demo: ## build a verified output from a throwaway app and gate it (DEMO_LANG=en for English)
+	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/demo.py --lang $(or $(DEMO_LANG),ja)
 
 test: ## run the offline tests (git and python3 only; no browser, no ffmpeg)
 	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v

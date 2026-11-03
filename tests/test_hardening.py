@@ -740,6 +740,31 @@ class EvidenceGate(unittest.TestCase):
         self.assertNotIn('">mutation.diff</a>', page)                 # its copy is gone: no link
         self.assertIn("mutation.diff", page)
 
+    def test_why_a_proof_went_red_sits_under_its_check_whatever_the_level_says(self):
+        self.criterion(self.add_run(), proof=True)
+
+        def page():
+            vrecord.save(self.out, self.data)
+            self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", "en")[0], 0)
+            return (self.out / "dashboard.html").read_text()
+        self.assertIn("No run without the feature (base or mutant) has failed yet", page())
+        self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"
+                     "<error message='ModuleNotFoundError: cart_tax'/></testcase></testsuite>")
+        mutant = self.add_run(label="mutant", failed=True, dirty=True, xml="<testsuite><testcase classname='cart' "
+                              "name='total'><failure message='assert 1000 == 1100'/></testcase></testsuite>")
+        self.add_run(failed=True)                     # an unstable head run: the level is not ok
+        self.assertNotEqual(self.result()["levels"]["unit"][0], "ok")
+        counter = self.result()["counter"][0]
+        self.assertEqual([(e["run"], e["label"], e["status"]) for e in counter],
+                         [("RUN-002", "base", "error"), (mutant["id"], "mutant", "failed")])
+        html_page = page()
+        self.assertIn("Why it went red", html_page)
+        self.assertIn('<pre class="why-msg">ModuleNotFoundError: cart_tax</pre>', html_page)
+        self.assertIn('<pre class="why-msg">assert 1000 == 1100</pre>', html_page)
+        self.assertIn("It ended in an error", html_page)
+        self.assertIn('">mutation.diff</a>', html_page)
+        self.assertEqual(html_page.count("It ended in an error"), 1)    # the assertion failure is not flagged
+
     def test_counterexample_reason_and_case_lookup_messages(self):
         self.criterion(self.add_run(), proof=True)
         self.add_run(label="base", failed=True, xml="<testsuite><testcase classname='cart' name='total'>"

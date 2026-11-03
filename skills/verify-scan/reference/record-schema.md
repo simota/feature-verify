@@ -8,7 +8,8 @@ violation you do not understand.
 ```json
 {
   "schema_version": 1,
-  "meta": {"feature": "…", "repo": "/abs/path", "head": "<sha>", "base": "<sha>", "lang": "ja", "assessor": "…", "created": "…"},
+  "meta": {"feature": "…", "repo": "/abs/path", "head": "<sha>", "base": "<sha>", "lang": "ja", "assessor": "…", "created": "…",
+           "previous": {"path": "/abs/old-out", "sha256": "…", "head": "<sha>", "created": "…", "verdicts": {"AC-001": "Failed"}}},
   "criteria": [{"id": "AC-001", "statement": "…", "source": "…", "levels": ["unit", "e2e", "visual"], "expected": {"visual": "…", "before:visual": "…"},
                 "checks": [{"run": "RUN-001", "test": "classname::name", "level": "unit", "proof": true}],
                 "observations": [{"artifact": "ART-012", "level": "visual", "state": "before", "expected": "…", "observed": "…", "matches": true, "reviewer": "…"},
@@ -32,6 +33,12 @@ on Linux `recorder_rss_bytes`, the recorder's memory as it started the command),
 `host`, `warmup` and `samples_artifact`, the hashed copy the samples are
 compared with. An output run (`--level output`) has no JUnit; the files it
 wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
+
+`meta.previous` is written only by `record.py init --previous <old-out>`: the
+output directory this one replaces, with its record's SHA-256 and each
+criterion's effective verdict as evaluated then. The dashboard shows how each
+verdict moved and whether the old record is still the one pinned; nothing of
+the old directory counts as evidence here.
 
 Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 `artifacts` from the capture scripts; everything else from fragments.
@@ -307,7 +314,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 |---|---|
 | declares X but the evidence supports Y | Gathering the missing evidence, or declaring Y with a rationale |
 | evidence shows a failure | Declaring `Failed`; fixing the feature is a separate request |
-| a head run failed because of the environment, not the feature | Fixing the environment and starting over in a new output directory; the failed run stays in this record |
+| a head run failed because of the environment, not the feature | Fixing the environment and starting over in a new output directory with `record.py init --previous <this one>`; the failed run stays in this record |
 | no longer matches its captured SHA-256 | Capturing again; never re-hashing a changed file |
 | exit code disagrees with its JUnit | Pointing `--junit` at the file this command writes |
 | not rendered from the current verification.json | Running `render.py` after the last merge (JUDGE's `--no-render` skips this check) |
@@ -318,6 +325,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
 | has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
 | requires no automated level | Merging `unit` or `e2e` into its `levels` (levels may grow), with a check for it |
+| summary.html would expose a local path / a test name / a run or artifact ID / the assessor in … | The client summary shows the feature, statements and picture observations verbatim: start over in a new output directory with the text reworded (statements and expectations never change) |
 | unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |

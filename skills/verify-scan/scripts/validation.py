@@ -161,6 +161,26 @@ def validate_meta(meta, partial=False):
     require(meta.get("lang", "ja") in ("ja", "en"), "meta.lang: expected ja or en")
     if "require_use_cases" in meta:
         require(type(meta["require_use_cases"]) is bool, "meta.require_use_cases: expected true/false")
+    if "previous" in meta:
+        validate_previous(meta["previous"])
+
+
+def validate_previous(previous):
+    """meta.previous, written by record.py init --previous: the replaced output directory, pinned."""
+    from vrecord import VERDICTS
+    object_value(previous, "meta.previous")
+    require(set(previous) <= {"path", "sha256", "head", "created", "verdicts"}, "meta.previous: unexpected key")
+    text(previous.get("path"), "meta.previous.path")
+    require(isinstance(previous.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", previous["sha256"]),
+            "meta.previous.sha256: expected a SHA-256")
+    require(isinstance(previous.get("head"), str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", previous["head"]),
+            "meta.previous.head: expected a full commit SHA")
+    if "created" in previous:
+        text(previous["created"], "meta.previous.created")
+    verdicts = previous.get("verdicts")
+    object_value(verdicts, "meta.previous.verdicts")
+    for cid, verdict in verdicts.items():
+        require(re.fullmatch(r"AC-\d{3,}", cid) and verdict in VERDICTS, f"meta.previous.verdicts.{cid}: expected a verdict")
 
 
 def validate_junit(junit):

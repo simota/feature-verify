@@ -743,6 +743,11 @@ class Probes(unittest.TestCase):
         self.assertIn('<svg class="dots"', page)
         self.assertIn('<span class="lvl">perf · wall_s', page)               # the overview pair
         self.assertIn('href="#RUN-003">RUN-003</a>', page)                   # base runs named
+        # The client summary has the same numbers, without the runs that produced them.
+        client = (self.out / "summary.html").read_text()
+        self.assertIn("<h2>Performance</h2>", client)
+        self.assertIn('<td class="cid">AC-002</td><td><code>wall_s</code></td>', client)
+        self.assertNotIn("RUN-00", client)
         self.assertNotIn("<th>Before (base)</th><th>After (head)</th>", page)  # no test table for perf alone
         self.assertEqual(page.count("<script"), 1)
 

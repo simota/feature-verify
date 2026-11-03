@@ -14,6 +14,10 @@ SCOPE ─► PLAN ─► RUN ─► FALSIFY ─► OBSERVE ─► JUDGE ─► R
  pins     gaps    JUnit    go red       reviewed     gate       └─ dashboard.html
 ```
 
+Before trusting this README, run `make demo`: it verifies a throwaway app with
+the same scripts, renders its dashboard and client summary, runs the gate and
+prints the record's SHA-256 with the commands to check it yourself.
+
 Design rationale: `docs/design.md` (Japanese).
 
 ## Cross-application use cases and saved videos
@@ -176,7 +180,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 
 | Script | Owns |
 |---|---|
-| `record.py` | Creating the record, pinning commits and optional required-use-case mode; merging criteria and immutable use-case plans |
+| `record.py` | Creating the record, pinning commits and optional required-use-case mode (`--previous <old out>` pins the output directory a new one replaces, with its record's SHA-256 and verdicts); merging criteria and immutable use-case plans |
 | `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
@@ -185,8 +189,9 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head), drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems; the gate requires steps in every use case's base and passing head attempt |
 | `erd.py` | ER diagrams for `render.py`: schema snapshots (`verify-scan-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
-| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index, a folded "check it yourself" panel with the gate command and SHA-256 values to compare, each observation labelled a self-review or another (declared) reviewer's; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
-| `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes |
+| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index, a folded "check it yourself" panel with the gate command and SHA-256 values to compare, each observation labelled a self-review or another (declared) reviewer's; filters and sorting from one hash-pinned inline script; under each proof check, why its counterexamples went red as their JUnit recorded it; per gap in *Needs attention*, what is wrong and the next step in the report's language; disagreeing reviewers named; how verdicts moved since a `--previous` directory), `summary.html` for a client (the conclusion and results, each criterion's before and after pictures embedded with their expected and observed text, and perf numbers), and the chat summary on stdout, each line ending in `→ next:` (`--markdown` prints a pull-request summary with the scope, the gate and the record's SHA-256 instead) |
+| `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` |
+| `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows |
 
 Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
 The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed for
@@ -231,6 +236,7 @@ video establishes the recorded scope, not untested behavior.
 ```sh
 make test     # offline tests: a throwaway git repo and a fake suite, no browser
 make check    # tests plus document and frontmatter consistency
+make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
 ```
 
 Behaviour cases for the skill text itself live in `evals/cases.json`

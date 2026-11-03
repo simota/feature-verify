@@ -2,6 +2,7 @@
 import hashlib
 import shutil
 import unittest
+import unittest.mock
 
 import test_pipeline as fixtures
 
@@ -53,6 +54,50 @@ class Summary(unittest.TestCase):
             self.assertNotIn(internal, page)
         code, output = fixtures.quiet(contract_check.main, str(self.out))
         self.assertEqual(code, 0, output)
+
+    def test_before_and_after_pictures_are_embedded_with_what_was_expected(self):
+        self.init_en()
+        self.fixture.full_run()
+        self.assertEqual(self.fixture.merge_criterion()[0], 0)
+        page = self.page()
+        self.assertIn("img-src data:;", page)
+        self.assertIn("<h2>Before and after</h2>", page)
+        self.assertIn('<img src="data:image/png;base64,', page)
+        record = vrecord.load(self.out)
+        observed = [o for c in record["criteria"] for o in c.get("observations", []) if o["level"] == "visual"]
+        self.assertTrue(observed)
+        for obs in observed:
+            self.assertIn(summary.esc(obs["expected"]), page)
+        for internal in ("ART-00", "evidence/", str(self.out)):
+            self.assertNotIn(internal, page)
+        # A changed picture is never embedded, and a picture past the limit is pointed to, not inlined.
+        art = next(a for a in record["artifacts"] if a["id"] == observed[0]["artifact"])
+        with unittest.mock.patch.object(summary, "EMBED_LIMIT", 0):
+            self.assertIn("The picture is too large to embed; see the dashboard", self.page())
+        (self.out / art["path"]).write_bytes(b"changed")
+        self.assertIn("Not shown: the evidence changed since it was captured", self.page())
+
+    def test_the_gate_stops_internal_text_before_it_reaches_the_client(self):
+        self.init_en()
+        self.fixture.full_run()
+        statement = f"The total in {vrecord.load(self.out)['meta']['repo']}/src/cart.py is shown"
+        first = self.fixture.merge({"criteria": [{"id": "AC-001", "statement": statement,
+                                                  "levels": ["unit", "e2e", "visual", "video"],
+                                                  "expected": fixtures.EXPECTED}]})
+        self.assertEqual(first[0], 0, first[1])
+        second = self.fixture.merge({"criteria": [self.fixture.criterion(statement=statement)]})
+        self.assertEqual(second[0], 0, second[1])
+        self.page()
+        code, output = fixtures.quiet(contract_check.main, str(self.out))
+        self.assertEqual(code, 1, output)
+        self.assertIn("summary.html would expose a local path in AC-001 statement", output)
+        record = vrecord.load(self.out)
+        record["criteria"][0]["statement"] = "See RUN-001 and cart::test_total; reviewed by Host (model-x)"
+        found = list(contract_check.summary_leaks(record))
+        for what in ("a test name", "a run or artifact ID", "the assessor"):
+            self.assertTrue(any(f"expose {what} in AC-001 statement" in v for v in found), (what, found))
+        record["criteria"][0]["statement"] = "The cart shows the total in src.cart order"     # plain words pass
+        self.assertEqual(list(contract_check.summary_leaks(record)), [])
 
     def test_open_gate_violations_are_counted_not_quoted(self):
         self.init_en()

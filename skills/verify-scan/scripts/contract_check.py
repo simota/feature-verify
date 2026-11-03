@@ -26,6 +26,8 @@ Checks what can be checked mechanically, not whether the feature is good:
 - every criterion with unit or e2e tests cites one whose result is also recorded in a base run: the
   result before the change beside the result after it
 - dashboard.html and summary.html carry the SHA-256 stamp of the current verification.json
+- the text summary.html shows a client (feature, statements, picture observations) carries no local
+  path, cited test name, run or artifact ID or assessor the record knows
 
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
 """
@@ -210,6 +212,42 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
             yield (f"no reviewed before {level} evidence; the output always includes a screenshot and a video "
                    "keyframe of the app before the change, from a base run or artifact_capture.py --state before "
                    "at the pinned base (reference/visual-evidence.md)")
+
+    yield from summary_leaks(record)
+
+
+ID_PATTERN = re.compile(r"\b(?:RUN|ART)-\d{3,}\b")
+
+
+def summary_leaks(record):
+    """Free text that summary.html shows to a client (the feature, each statement, each picture
+    observation's expected and observed text) must not carry what the summary leaves out: a local path
+    the record knows (the repository, a run's working directory, a capture's source), a cited test, a
+    run or artifact ID, or the assessor. Known strings only, so a plain word is never a violation."""
+    meta = record["meta"]
+    paths = {meta.get("repo", "")} | {r.get("cwd", "") for r in record.get("runs", [])} \
+        | {a.get("source", "") for a in record["artifacts"]}
+    known = [(p, "a local path") for p in sorted(paths) if len(p) > 1 and ("/" in p or "\\" in p)]
+    known += [(c["test"], "a test name") for crit in record["criteria"] for c in crit.get("checks", [])
+              if c.get("test") and any(mark in c["test"] for mark in ("::", "/", "."))]
+    if len(meta.get("assessor") or "") >= 4:
+        known.append((meta["assessor"], "the assessor"))
+    fields = [("meta", "feature", meta.get("feature", ""))]
+    for c in record["criteria"]:
+        fields.append((c["id"], "statement", c.get("statement", "")))
+        for obs in c.get("observations", []):
+            if obs["level"] in MEDIA_LEVELS:
+                fields += [(c["id"], "expected", obs.get("expected", "")), (c["id"], "observed", obs.get("observed", ""))]
+    reported = set()
+    for owner, field, text in fields:
+        found = [what for value, what in known if value in text]
+        if ID_PATTERN.search(text):
+            found.append("a run or artifact ID")
+        for what in dict.fromkeys(found):
+            if (owner, field, what) not in reported:
+                reported.add((owner, field, what))
+                yield (f"summary.html would expose {what} in {owner} {field}; the client summary leaves out paths, "
+                       f"test names, run and artifact IDs and the assessor, so reword the text in a new output directory")
 
 
 def main(argv=None):

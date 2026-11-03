@@ -82,7 +82,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
-    finite_number, one_line, parse_json, percent,
+    finite_number, note_cause, one_line, parse_json, percent,
 )
 
 TEXT = {
@@ -139,6 +139,21 @@ TEXT = {
            "kpi_reviewers": "別のレビュー者による観察", "rv_self": "自己レビュー（検証者と同じ）",
            "rv_other": "別のレビュー者（申告）", "rv_unknown": "検証者が未記録のため比較不可",
            "recheck": "自分で確かめる",
+           "next": "次の一手", "note_detail": "注記",
+           "md_title": "検証結果", "md_gate": "機械検査（描画時点、出力構成とスタンプの確認を除く）",
+           "md_violations": "未解決の違反", "md_check": "出力ディレクトリで照合できます。verification.json の SHA-256:",
+           "md_scope": "この結論は宣言した受け入れ基準と、記録したビルド（head {head}）の範囲に限ります。ハッシュは記録との違いを検出しますが、署名ではありません。",
+           "disagree": "レビュー者の見立てが分かれています（人の判断が必要）: {art} の {level}・{state}",
+           "prev_title": "前回の検証から", "prev_record": "前回の記録", "prev_same": "固定時のまま",
+           "prev_changed": "固定時から変わっています", "prev_gone": "前回の記録が見つからないため確認できません",
+           "prev_kept": "変化なし: {ids}", "prev_new": "今回の新しい基準: {ids}", "prev_dropped": "前回にあって今回ない基準: {ids}",
+           "prev_note": "前回の判定は前回の出力ディレクトリを固定した時点の評価です。前回の証拠は今回の判定に数えていません",
+           "causes": {"broken": ('証拠ファイルが収集時から変更または欠落しています', 'ファイルを収集時の内容に戻すか、新しい出力ディレクトリで集め直します', ''), "mismatch": ('観察が期待と一致しません', '機能を直してコミットし、新しい出力ディレクトリで検証し直します（不一致の観察はこの記録から外せません）', ''), "budget": ('性能が予算を超えています', '改善してコミットし、新しい出力ディレクトリで計測し直します', ''), "test_failed": ('head の実行でテストが失敗しました（不安定な失敗を含む）', '失敗の原因を直してコミットし、新しい出力ディレクトリで検証し直します（失敗した実行はこの記録から消えません）', ''), "e2e_repeats": ('安定した通過が 2 回に届いていません', '同じテストを head でもう一度、リトライなしで実行します', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('機能なしで失敗することが示されていません', '新しいテストを base のワークツリーに重ねて実行するか、機能を壊した mutant で実行します（reference/falsification.md）', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('テストが skip されました。skip は通過ではありません', 'skip の原因を直します。skip のあった head 実行は数え直せないため、新しい出力ディレクトリでやり直します', ''), "selector": ('引用したテストが結果の中で一意に特定できません', 'テストを classname::name のように一意に引用し直し、record.py merge します', ''), "not_clean": ('引用した実行が固定した head のクリーンな実行ではありません', '変更と無視されない未追跡ファイルをなくした head で実行し、その実行を引用します', ''), "wrong_level": ('実行のレベルと引用のレベルが違います', 'その実行のレベルに合う check として引用し直します', ''), "no_budget": ('性能予算が宣言されていません', '予算は最初の計測より前に固定するため、新しい出力ディレクトリの PLAN で予算をマージします', ''), "perf_base": ('比較できる base の計測がありません', '同じコマンドを base のワークツリーで計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('計測の回数・環境が比較に足りません', 'head と base を同じ機械で交互に、必要な回数だけ計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('変更前（base）の証拠がありません', 'base のワークツリーで変更前を撮り、state: before の観察として引用します', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('変更後（head）の証拠がありません', '固定した head で撮った証拠を観察として引用します', ''), "unchanged": ('変更前後の画像が同じで、変化が写っていません', '変化が写る画面を撮り直して引用します', ''), "contact_sheet": ('コンタクトシートは一致の証拠になりません', 'シートに写る個々のキーフレームを引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('レベルに合わない種類の証拠です', 'スクショ、動画のキーフレーム、出力ファイルなど、レベルに合う証拠を引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('証拠が引用されていません', 'このレベルの証拠を集め、check か観察として引用します', ''), "other": ('証拠が基準に届いていません', '詳細の注記を確認します', '')},
+           "why_red": "赤になった理由", "why_red_none": "機能なしで失敗した実行（base・mutant）はまだありません",
+           "why_error": "エラーで終了しています。期待したアサーションで落ちたのか、インポートや環境の問題かを確認してください",
+           "why_tampered": "この mutant はテストや実行設定も変えているため、反証に数えていません",
+           "why_no_message": "失敗メッセージは記録されていません",
+           "why_note": "JUnit に記録されたとおりのメッセージです（最大 200 文字）。正しい原因で失敗したかはレビューで確かめます。この表示で判定は変わりません",
            "recheck_lead": "このページの隣、出力ディレクトリで実行します。<skill> は verify-scan を導入した場所です。",
            "recheck_gate": "ゲート：終了コード 0 なら違反なし、1 なら違反を 1 行ずつ表示します",
            "recheck_record": "このページの生成元の記録：SHA-256 が {sha} であること（Linux では sha256sum）",
@@ -207,6 +222,21 @@ TEXT = {
            "kpi_reviewers": "Observations by another reviewer", "rv_self": "self-review (the assessor)",
            "rv_other": "another reviewer (declared)", "rv_unknown": "no assessor recorded to compare with",
            "recheck": "Check it yourself",
+           "next": "Next", "note_detail": "Note",
+           "md_title": "Verification", "md_gate": "Gate (as rendered, without the output-set and stamp checks)",
+           "md_violations": "Open violations", "md_check": "Check it in the output directory. SHA-256 of verification.json:",
+           "md_scope": "This conclusion covers the declared acceptance criteria and the recorded build (head {head}) only. Hashes detect a difference from the record; they are not signatures.",
+           "disagree": "Reviewers disagree (a human decides): {art}, {level}, {state}",
+           "prev_title": "Since the previous verification", "prev_record": "Previous record", "prev_same": "unchanged since pinned",
+           "prev_changed": "changed since it was pinned", "prev_gone": "cannot be checked: the previous record is not there",
+           "prev_kept": "Unchanged: {ids}", "prev_new": "New criteria: {ids}", "prev_dropped": "Criteria no longer present: {ids}",
+           "prev_note": "Previous verdicts are as evaluated when the previous output directory was pinned. Its evidence does not count here",
+           "causes": {"broken": ('An evidence file changed or went missing since capture', 'Restore the file as captured, or collect it again in a new output directory', ''), "mismatch": ('An observation does not match what was expected', 'Fix the feature, commit, and verify again in a new output directory (a mismatch stays in this record)', ''), "budget": ('Performance is past its budget', 'Improve it, commit, and measure again in a new output directory', ''), "test_failed": ('A test failed in a head run (flaky failures included)', 'Fix the cause, commit, and verify again in a new output directory (a failed run stays in this record)', ''), "e2e_repeats": ('Fewer than two stable passes', 'Run the same test once more at head, without retries', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('Never shown to fail without the feature', 'Run the new tests overlaid on a base worktree, or in a mutant with the feature broken (reference/falsification.md)', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('The test was skipped; a skip is not a pass', 'Fix why it skipped; a head run with a skip keeps counting, so start over in a new output directory', ''), "selector": ('The cited test does not name one case in the results', 'Cite the test uniquely, as classname::name, and merge again', ''), "not_clean": ('The cited run is not a clean run at the pinned head', 'Run at head with no changes or unignored untracked files, and cite that run', ''), "wrong_level": ("The run's level differs from the cited level", "Cite it as a check of the run's own level", ''), "no_budget": ('No performance budget is declared', 'A budget is fixed before the first timing: merge it in PLAN in a new output directory', ''), "perf_base": ('No base timing to compare with', 'Time the same command in the base worktree', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('Too few samples, or timed on different machines', 'Time head and base alternately on one machine, as often as required', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('No evidence before the change (base)', 'Capture the screen in the base worktree and cite it with state: before', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('No evidence after the change (head)', 'Cite evidence captured at the pinned head', ''), "unchanged": ('The before and after pictures are the same', 'Capture a screen that shows the change and cite it', ''), "contact_sheet": ('A contact sheet is not evidence of a match', 'Cite the single keyframes the sheet shows', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('The evidence is not the kind the level needs', 'Cite a screenshot, a video keyframe or an output file, as the level needs', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('No evidence is cited', 'Collect evidence for this level and cite it as a check or observation', ''), "other": ('The evidence falls short', 'Read the detailed note', '')},
+           "why_red": "Why it went red", "why_red_none": "No run without the feature (base or mutant) has failed yet",
+           "why_error": "It ended in an error: check whether the expected assertion failed, or an import or the environment",
+           "why_tampered": "This mutant also changed tests or runner configuration, so it does not count as a counterexample",
+           "why_no_message": "No failure message was recorded",
+           "why_note": "The message is as the JUnit recorded it (at most 200 characters). Whether it failed for the right cause is for review; this display does not change the verdict",
            "recheck_lead": "Run these in the output directory, beside this page. <skill> is where verify-scan is installed.",
            "recheck_gate": "The gate: exit 0 means no violations, 1 lists each one",
            "recheck_record": "The record this page was rendered from: its SHA-256 must be {sha} (sha256sum on Linux)",
@@ -545,6 +575,13 @@ border-radius:4px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
 .lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
+.why-red td{background:var(--surface-2)}.why-red ul{margin:6px 0;padding-left:18px}
+.why-msg{margin:4px 0;padding:6px 8px;background:var(--surface);border-left:3px solid var(--accent);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.why-warn{display:block;color:var(--weak-ink);font-size:.85rem}
+.attention .move{display:block;margin-top:4px}.attention .next{display:block;margin:2px 0 0;padding:4px 8px;border-radius:6px;background:var(--accent-soft);font-size:.85rem}
+.attention .next .cmd{display:block;margin-top:2px;font:12px var(--mono);overflow-wrap:anywhere}.attention details.raw summary{font-size:.8rem;color:var(--muted);cursor:pointer}
+.lineage ul{margin:6px 0;padding-left:18px}.lineage.changed,.lineage.gone{border-color:var(--weak)}
+.attention .disagree{display:block;margin-top:4px;color:var(--failed-ink);font-size:.85rem}
 footer{margin-top:48px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:.75rem}
 @media (max-width:1000px){.shell{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);
 padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.cl{display:none}}
@@ -729,9 +766,9 @@ def lightbox(art, t, position):
             f'<p class="lb-hint js-only">{esc(t["lb_hint"])}</p></div>')
 
 
-def render(out, lang=None):
+def render(out, lang=None, markdown=False):
     with locked(out):
-        render_locked(Path(out), lang)
+        render_locked(Path(out), lang, markdown)
 
 
 def citations(record):
@@ -938,8 +975,9 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
         parts.append(f'<h4>{esc(t["checks"])}</h4><div class="wrap"><table><thead><tr><th>{esc(t["test"])}</th>'
                      f'<th>{esc(t["level"])}</th><th>{esc(t["run"])}</th><th>{esc(t["before_result"])}</th>'
                      f'<th>{esc(t["after_result"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>')
-        for check, (status, note), shown, before in ((c["checks"][i], result["checks"][i], result["falsified"][i],
-                                                       result["before"][i]) for i in tests):
+        counters = result.get("counter") or [[] for _ in c.get("checks", [])]
+        for check, (status, note), shown, before, counter in ((c["checks"][i], result["checks"][i], result["falsified"][i],
+                                                                result["before"][i], counters[i]) for i in tests):
             # A proof check is "falsified" once a usable counterexample shows it failing, even
             # while an unstable head run keeps it from ok.
             tag = t["proof"] if shown else t["proof_needed"]
@@ -948,6 +986,8 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
                          f'<td>{run_link(check["run"], run_ids)}</td>'
                          f'<td>{" ".join(f"{run_link(rid, run_ids)} {chip(st)}" for rid, st in before) or esc(t["none"])}</td>'
                          f'<td>{chip(status)}</td><td class="note">{esc(note)}</td></tr>')
+            if check.get("proof"):
+                parts.append(why_red(counter, arts, broken, t))
         parts.append("</tbody></table></div>")
     for check, (status, note), details in zip(c.get("checks", []), result["checks"], result["perf"]):
         if check["level"] != PERF_LEVEL:
@@ -985,6 +1025,29 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
     return "".join(parts)
 
 
+def why_red(counter, arts, broken, t):
+    """A proof check's counterexamples, each with the status and message its JUnit recorded, so a
+    reader can judge whether the test failed for the right cause. Display only: no level changes."""
+    if not counter:
+        return f'<tr class="why-red"><td colspan="6"><span class="note">{esc(t["why_red_none"])}</span></td></tr>'
+    items = []
+    for entry in counter:
+        diff = arts.get(entry.get("mutation")) if entry.get("mutation") not in broken else None
+        flags = []
+        if entry["status"] == "error":
+            flags.append(f'<span class="why-warn">{esc(t["why_error"])}</span>')
+        if entry.get("tampered"):
+            flags.append(f'<span class="why-warn">{esc(t["why_tampered"])}</span>')
+        message = (f'<pre class="why-msg">{esc(entry["message"])}</pre>' if entry.get("message")
+                   else f'<span class="note">{esc(t["why_no_message"])}</span>')
+        items.append(f'<li><code>{esc(entry["run"])}</code> {esc(entry["label"])} {chip(entry["status"])}'
+                     + (f' · {link(diff, "mutation.diff")}' if entry.get("mutation") else "")
+                     + message + "".join(flags) + "</li>")
+    return (f'<tr class="why-red"><td colspan="6"><details><summary>{esc(t["why_red"])} '
+            f'<span class="count">{len(counter)}</span></summary><ul>{"".join(items)}</ul>'
+            f'<p class="note">{esc(t["why_note"])}</p></details></td></tr>')
+
+
 STATES = ("before", "after")
 
 
@@ -1007,6 +1070,23 @@ def reviewer_kind(obs, assessor):
     if not reviewer or reviewer == assessor:
         return "self"
     return "other" if assessor else "unknown"
+
+
+def disagreements(c, assessor, t):
+    """Pictures two reviewers judged differently (one match, one mismatch) for the same level and state:
+    shown for a human to settle, never resolved by counting reviewers."""
+    groups = {}
+    for obs in c.get("observations", []):
+        groups.setdefault((obs["artifact"], obs["level"], obs.get("state", "after")), []).append(obs)
+    lines = []
+    for (art, level, state), seen in groups.items():
+        if len({o["matches"] for o in seen}) < 2:
+            continue
+        views = " · ".join(
+            f'{t["rv_self"] if reviewer_kind(o, assessor) == "self" else (o.get("reviewer") or "").strip()}: '
+            f'{t["matches"] if o["matches"] else t["mismatch"]}' for o in seen)
+        lines.append(f'<span class="disagree">{esc(t["disagree"].format(art=art, level=level, state=t[state]))} — {esc(views)}</span>')
+    return "".join(lines)
 
 
 def observation_card(obs, status, note, arts, broken, videos, t, pane=None, assessor=""):
@@ -1145,6 +1225,13 @@ def image_compare(pair_id, cells, pictures, stage, diff, t):
             + (f'<div class="view v-diff">{diff["view"]}</div>' if diff["view"] else "") + f'</div>{diff["viewer"]}')
 
 
+def representative(shown, displayable):
+    """The observation one side of a pair is shown by: a mismatch when the side has one, so a failing
+    side never reads as matched, and one that can be displayed before one that cannot. The dashboard
+    and the client summary choose alike."""
+    return min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
+
+
 def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
     once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
@@ -1172,8 +1259,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
             chosen, pictures = {}, {}
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                # The side's thumbnail is a mismatch when it has one, so a failing side never reads as matched.
-                obs = min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
+                obs = representative(shown, displayable)
                 art = arts.get(obs["artifact"]) if obs and obs["artifact"] not in broken else None
                 chosen[state] = (shown, obs, art)
                 if art and art["kind"] in IMAGE_KINDS:
@@ -1697,6 +1783,33 @@ def run_link(run_id, run_ids):
     return f'<a href="#{esc(run_id)}">{esc(run_id)}</a>' if run_id in run_ids else f"<code>{esc(run_id)}</code>"
 
 
+def level_gaps(result):
+    """Each required level that is not ok, with its note and that note's cause code. Empty when the
+    declared verdict is the more cautious one: then the rationale is the reason, not the evidence."""
+    if result["effective"] != result["computed"] or result["computed"] == "NotApplicable":
+        return []
+    return [(lvl, status, note, note_cause(note)) for lvl, (status, note) in result["levels"].items() if status != "ok"]
+
+
+def next_moves(c, result, t):
+    """The attention list's reason for one criterion: per level that falls short, what is wrong and
+    what to do next in the reader's language, then the evaluator's note itself, folded."""
+    moves = []
+    for lvl, status, _, code in level_gaps(result):
+        what, step, command = t["causes"][code]
+        moves.append(f'<span class="move"><strong>{esc(lvl)}</strong> {chip(status)} {esc(what)}'
+                     f'<span class="next">{esc(t["next"])}: {esc(step)}'
+                     + (f'<code class="cmd">{esc(command)}</code>' if command else "") + "</span></span>")
+    note = verdict_reason(c, result)
+    if not moves:
+        return f'<span class="note">{esc(note)}</span>'
+    return "".join(moves) + (f'<details class="raw"><summary>{esc(t["note_detail"])}</summary>'
+                             f'<span class="note">{esc(note)}</span></details>')
+
+
+NEXT_EN = {code: step for code, (_, step, _) in TEXT["en"]["causes"].items()}
+
+
 def verdict_reason(c, result):
     """Why a criterion is not Verified: its rationale when declared out of scope or more cautious than
     the evidence, else its evidence gaps."""
@@ -1732,7 +1845,9 @@ def summary_lines(record, evaluation):
         result = evaluation[c["id"]]
         if result["effective"] == "Verified":
             continue
-        lines.append(f"{c['id']} {result['effective']}: {one_line(verdict_reason(c, result))}")
+        steps = list(dict.fromkeys(NEXT_EN[code] for *_, code in level_gaps(result)))
+        lines.append(f"{c['id']} {result['effective']}: {one_line(verdict_reason(c, result))}"
+                     + (f" → next: {one_line('; '.join(steps))}" if steps else ""))
     return lines
 
 
@@ -1812,7 +1927,8 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     if pending or gate:
         items = [f'<li><a href="#{esc(c["id"])}" class="nw">{esc(c["id"])}</a> {chip(evaluation[c["id"]]["effective"])}'
                  f'<span class="what">{esc(c.get("statement", ""))}'
-                 f'<span class="note">{esc(verdict_reason(c, evaluation[c["id"]]))}</span></span></li>' for c in pending]
+                 f'{next_moves(c, evaluation[c["id"]], t)}{disagreements(c, meta.get("assessor"), t)}</span></li>'
+                 for c in pending]
         items += [f'<li><span class="vio">{esc(t["violation"])}</span><span class="what">{esc(v)}</span></li>' for v in gate]
         parts.append(f'<section class="attention {tone}" id="attention"><h2>{esc(t["attention"])} '
                      f'<span class="count">{len(pending) + len(gate)}</span></h2>'
@@ -1839,6 +1955,37 @@ def recheck(record, arts, broken, cited_arts, digest, t):
             + "".join(f'<li>{esc(what)}<br><code class="cmd">{esc(command)}</code>{copy_button(command, t)}</li>'
                       for what, command in steps)
             + f'</ol><p class="note">{esc(t["recheck_limit"])}</p></details></section>')
+
+
+def lineage(record, evaluation, t):
+    """Where this verification came from: the output directory it replaces (record.py init --previous),
+    whether that record is still the one pinned, and how each criterion's verdict moved. Display only:
+    nothing of the earlier directory counts here."""
+    previous = record["meta"].get("previous")
+    if not previous:
+        return ""
+    path = Path(previous["path"]) / RECORD
+    try:
+        same = hashlib.sha256(path.read_bytes()).hexdigest() == previous["sha256"]
+        state = t["prev_same"] if same else t["prev_changed"]
+        mood = "" if same else " changed"
+    except OSError:
+        state, mood = t["prev_gone"], " gone"
+    before = previous["verdicts"]
+    now = {cid: result["effective"] for cid, result in evaluation.items()}
+    moved = [f'<li><a href="#{esc(cid)}">{esc(cid)}</a> {chip(before[cid])} → {chip(now[cid])}</li>'
+             for cid in now if cid in before and before[cid] != now[cid]]
+    added = [cid for cid in now if cid not in before]
+    dropped = [cid for cid in before if cid not in now]
+    kept = [cid for cid in now if cid in before and before[cid] == now[cid]]
+    lines = moved + ([f'<li>{esc(t["prev_kept"].format(ids=", ".join(kept)))}</li>'] if kept else [])
+    lines += [f'<li>{esc(t["prev_new"].format(ids=", ".join(added)))}</li>'] if added else []
+    lines += [f'<li>{esc(t["prev_dropped"].format(ids=", ".join(dropped)))}</li>'] if dropped else []
+    return (f'<section class="card lineage{mood}" id="lineage"><h2>{esc(t["prev_title"])}</h2>'
+            f'<p class="note">{esc(t["prev_record"])} <code title="{esc(previous["path"])}">{esc(Path(previous["path"]).name)}</code> '
+            f'SHA-256 <code>{esc(previous["sha256"][:12])}</code> · {esc(state)} · head '
+            f'<code>{esc(previous["head"][:12])}</code> → <code>{esc(record["meta"]["head"][:12])}</code></p>'
+            f'<ul>{"".join(lines)}</ul><p class="note">{esc(t["prev_note"])}</p></section>')
 
 
 def action_lists(record, t):
@@ -1884,7 +2031,38 @@ def criteria_matrix(record, evaluation, tally, t):
     return "".join(parts)
 
 
-def render_locked(out, lang):
+def md_cell(value):
+    """Text for a Markdown table cell: one line, its pipes and backticks escaped."""
+    return one_line(str(value)).replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+
+
+def pr_markdown(record, evaluation, gate, digest, t):
+    """The verification as Markdown for a pull request: the scope (feature, head, base), the verdicts,
+    why each criterion is not Verified, the gate as of rendering, the record's SHA-256 with how to
+    check it, and the scope sentence. No badge, no local path."""
+    meta = record["meta"]
+    tally = verdict_tally(evaluation)
+    lines = [f'### {t["md_title"]}: {md_cell(meta.get("feature", ""))}', "",
+             f'- {t["head"]}: `{meta["head"][:12]}`' + (f' · {t["base"]}: `{meta["base"][:12]}`' if meta.get("base") else ""),
+             f'- {t["summary"]}: ' + (" · ".join(f"{v} {n}" for v, n in tally.items() if n) or t["empty"]),
+             f'- {t["md_gate"]}: ' + (counted(t, "gate_n", len(gate)) if gate else t["gate_ok"])]
+    pending = [c for c in record["criteria"] if evaluation[c["id"]]["effective"] != "Verified"]
+    if pending:
+        lines += ["", f'| ID | {t["effective"]} | {t["reason"]} |', "|---|---|---|"]
+        for c in sorted(pending, key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]]):
+            result = evaluation[c["id"]]
+            gaps = [f'{lvl}: {t["causes"][code][0]}' for lvl, _, _, code in level_gaps(result)]
+            reason = "; ".join(gaps) or verdict_reason(c, result)
+            lines.append(f'| {c["id"]} | {result["effective"]} | {md_cell(reason)} |')
+    if gate:
+        lines += ["", f'<details><summary>{t["md_violations"]}</summary>', ""]
+        lines += [f"- {md_cell(v)}" for v in gate] + ["", "</details>"]
+    lines += ["", f'{t["md_check"]} `{digest}`', "", "```sh", f"shasum -a 256 {RECORD}",
+              "python3 <skill>/scripts/contract_check.py .", "```", "", f'> {t["md_scope"].format(head=meta["head"][:12])}']
+    return "\n".join(lines)
+
+
+def render_locked(out, lang, markdown=False):
     record = load(out)
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
@@ -1943,7 +2121,7 @@ def render_locked(out, lang):
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main>',
-             top, recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
+             top, lineage(record, evaluation, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
              schema_section(out, record, broken, gate, t),
              criteria_matrix(record, evaluation, tally, t), overview]
@@ -1966,6 +2144,9 @@ def render_locked(out, lang):
     print(one_line(f"rendered {out / 'dashboard.html'}"))
     from summary import render_summary
     render_summary(out, record, evaluation, broken, gate, digest, lang)
+    if markdown:
+        print(pr_markdown(record, evaluation, gate, digest, t))
+        return
     for line in summary_lines(record, evaluation):
         print(line)
     for uid, result in use_case_results.items():
@@ -1976,9 +2157,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("--lang", choices=("ja", "en"))
+    parser.add_argument("--markdown", action="store_true",
+                        help="print a Markdown summary to paste into a pull request instead of the chat lines")
     args = parser.parse_args(argv)
     try:
-        render(args.out, args.lang)
+        render(args.out, args.lang, args.markdown)
     except RecordError as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return exc.code
