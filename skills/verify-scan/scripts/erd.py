@@ -167,7 +167,46 @@ def snapshots(out, record, broken):
 
 
 def _fk_key(key):
-    return (tuple(key["columns"]), key["references"]["table"], tuple(key["references"]["columns"]))
+    if "name" in key:
+        return ("name", key["name"])
+    return ("reference", tuple(key["columns"]), key["references"]["table"], tuple(key["references"]["columns"]))
+
+
+def _foreign_keys(keys):
+    """Exact constraint occurrences, stable across catalog ordering and shared references."""
+    counts, entries = {}, {}
+    for key in keys:
+        value = json.dumps(key, sort_keys=True, separators=(",", ":"))
+        occurrence = counts.get(value, 0)
+        counts[value] = occurrence + 1
+        entries[(value, occurrence)] = key
+    return entries
+
+
+def _compare_foreign_keys(name, before, after, diff):
+    old, new = _foreign_keys(before), _foreign_keys(after)
+    # Match unchanged occurrences first. Otherwise removing one of two parallel
+    # constraints can either hide the removal or mislabel its surviving neighbour.
+    groups = {}
+    for side, entries, other in ((0, old, new), (1, new, old)):
+        for ident, key in entries.items():
+            if ident not in other:
+                groups.setdefault(_fk_key(key), ([], []))[side].append(ident)
+    for previous, current in groups.values():
+        previous.sort()
+        current.sort()
+        for index in range(max(len(previous), len(current))):
+            left = previous[index] if index < len(previous) else None
+            right = current[index] if index < len(current) else None
+            change = "added" if left is None else "removed" if right is None else "changed"
+            if left is not None:
+                diff["keys"][(name, left)] = change
+            if right is not None:
+                diff["keys"][(name, right)] = change
+            description = (describe_key("keys", old[left]) + " → " + describe_key("keys", new[right])
+                           if left is not None and right is not None else
+                           describe_key("keys", new[right] if right is not None else old[left]))
+            diff["items"].append((change, f"{name}: {description}"))
 
 
 def compare(before, after):
@@ -196,15 +235,15 @@ def compare(before, after):
             if notes:
                 diff["columns"][(name, column)] = ("changed", "; ".join(notes))
                 diff["items"].append(("changed", f"{name}.{column}: " + "; ".join(notes)))
-        for part, keyer, label in (("keys", _fk_key, "foreign_keys"), ("indexes", lambda i: i["name"], "indexes")):
-            okeys = {keyer(k): k for k in old[name].get(label, [])}
-            nkeys = {keyer(k): k for k in new[name].get(label, [])}
-            for key in [*okeys, *(k for k in nkeys if k not in okeys)]:
-                if key in okeys and key in nkeys and okeys[key] == nkeys[key]:
-                    continue
-                change = "removed" if key not in nkeys else "added" if key not in okeys else "changed"
-                diff[part][(name, key)] = change
-                diff["items"].append((change, f"{name}: {describe_key(part, nkeys.get(key) or okeys[key])}"))
+        _compare_foreign_keys(name, old[name].get("foreign_keys", []), new[name].get("foreign_keys", []), diff)
+        okeys = {key["name"]: key for key in old[name].get("indexes", [])}
+        nkeys = {key["name"]: key for key in new[name].get("indexes", [])}
+        for key in [*okeys, *(k for k in nkeys if k not in okeys)]:
+            if key in okeys and key in nkeys and okeys[key] == nkeys[key]:
+                continue
+            change = "removed" if key not in nkeys else "added" if key not in okeys else "changed"
+            diff["indexes"][(name, key)] = change
+            diff["items"].append((change, f"{name}: {describe_key('indexes', nkeys.get(key) or okeys[key])}"))
         if old[name].get("kind", "table") != new[name].get("kind", "table"):
             diff["tables"][name] = "changed"
             diff["items"].append(("changed", f'{name}: {old[name].get("kind", "table")} → {new[name].get("kind", "table")}'))
@@ -218,7 +257,10 @@ def describe(value):
 def describe_key(part, key):
     if part == "keys":
         ref = key["references"]
-        return f'FK ({", ".join(key["columns"])}) → {ref["table"]} ({", ".join(ref["columns"])})'
+        name = " " + key["name"] if "name" in key else ""
+        actions = "".join(f" {label} {key[field]}" for field, label in
+                          (("on_delete", "ON DELETE"), ("on_update", "ON UPDATE")) if field in key)
+        return f'FK{name} ({", ".join(key["columns"])}) → {ref["table"]} ({", ".join(ref["columns"])}){actions}'
     return f'{"UNIQUE " if key["unique"] else ""}INDEX {key["name"]} ({", ".join(key["columns"])})'
 
 
@@ -301,24 +343,35 @@ def svg(schema, state, diff, place, size, labels, prefix):
     def row_y(name, column):
         return place[name][1] + HEAD_H + ROW_H * rows[name].get(column, 0) + ROW_H / 2 + 2
     for name, table in tables.items():
-        for key in table.get("foreign_keys", []):
+        keys = _foreign_keys(table.get("foreign_keys", []))
+        parallel = {}
+        for ident, key in keys.items():
+            endpoint = (key["columns"][0], key["references"]["table"], key["references"]["columns"][0])
+            parallel.setdefault(endpoint, []).append(ident)
+        # Separate parallel links within their column rows so a later unchanged
+        # relationship cannot cover a changed one's colour or its own tooltip.
+        # row_y sits two pixels above the row centre; retain one more pixel for the stroke.
+        offsets = {ident: (index - (len(group) - 1) / 2) * min(6, (ROW_H - 6) / max(1, len(group) - 1))
+                   for group in parallel.values() for index, ident in enumerate(group)}
+        for ident, key in keys.items():
             target = key["references"]["table"]
             if target not in tables:
                 continue
             # Every key of an added (or removed) table is itself added (or removed).
-            change = diff["keys"].get((name, _fk_key(key))) or diff["tables"].get(name)
+            change = diff["keys"].get((name, ident)) or diff["tables"].get(name)
             change = change if change in (mine, "changed") else "same"
             (cx, _), (px, _) = place[name], place[target]
             y1, y2 = row_y(name, key["columns"][0]), row_y(target, key["references"]["columns"][0])
+            y1, y2 = y1 + offsets[ident], y2 + offsets[ident]
             if target == name:
                 x1 = cx + BOX_W
-                path = f"M{x1} {y1:.0f}h36V{y2:.0f}H{x1}"
+                path = f"M{x1} {y1:.6f}h36V{y2:.6f}H{x1}"
             elif px < cx:
                 x1, x2 = cx, px + BOX_W
-                path = f"M{x1} {y1:.0f}C{x1 - 70} {y1:.0f} {x2 + 70} {y2:.0f} {x2} {y2:.0f}"
+                path = f"M{x1} {y1:.6f}C{x1 - 70} {y1:.6f} {x2 + 70} {y2:.6f} {x2} {y2:.6f}"
             else:
                 x1, x2 = cx + BOX_W, px
-                path = f"M{x1} {y1:.0f}C{x1 + 70} {y1:.0f} {x2 - 70} {y2:.0f} {x2} {y2:.0f}"
+                path = f"M{x1} {y1:.6f}C{x1 + 70} {y1:.6f} {x2 - 70} {y2:.6f} {x2} {y2:.6f}"
             parts.append(f'<g class="erd-fk {change}"><title>{esc(name)}: {esc(describe_key("keys", key))}</title>'
                          f'<path d="{path}" marker-start="url(#{prefix}-many)" marker-end="url(#{prefix}-one)"/></g>')
     for name, table in tables.items():
