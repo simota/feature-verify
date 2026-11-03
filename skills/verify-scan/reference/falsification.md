@@ -114,6 +114,10 @@ file, and may break only those files (`git diff --name-only <base> <head>`):
 a file the command names (`python suite.py`), the runner's configuration or a
 submodule's commit. Which files a test command
 reads cannot be told from the command, but the feature's own files are known.
+The saved mutation diff is checked again when evaluating a record. Test or runner
+edits remain disallowed even when their source contains Git submodule examples;
+such text does not turn a regular file into a submodule. An older capture with
+these edits cannot supply proof: recapture a permitted feature mutation instead.
 Without a pinned base, start over in a new output directory with
 `record.py init --base <the commit before the feature>`. For a change that only
 adds tests no mutant can prove anything: name the criterion in `limitations`
