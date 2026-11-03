@@ -123,7 +123,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
+    GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
@@ -502,16 +502,19 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
     names = [name for name in dict.fromkeys([*changed, *added, *hidden])
              if Path(os.path.abspath(top / name)) not in overlaid]
     names = list(dict.fromkeys([*names, *required, *head_tests]))
+    wanted, required_tests = set(names), set(head_tests)
     if found is not None:
         found.extend(names)                                 # FOUND gets them, for the check after
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
     for entry in git(cwd, "ls-tree", "-r", "-t", "-z", "--full-tree", meta["head"]).split("\0"):
         info, _, name = entry.partition("\t")
-        if name in names:
+        if name in wanted:
             head[name] = info.split()
     # One snapshot for the whole batch, including repositories with many filtered test files.
-    with (pinned_attributes(top, meta["head"]) if names else contextlib.nullcontext()) as attributes:
+    with contextlib.ExitStack() as stack:
+        attributes = stack.enter_context(pinned_attributes(top, meta["head"])) if names else None
+        read_blob = stack.enter_context(git_blob_reader(top)) if names else None
         for name in names:
             path = top / name
             if not is_test_path(name):
@@ -526,11 +529,12 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
                 if path.is_symlink() or not path.is_dir():
                     return f"{name} is removed or not a directory at the pinned head"
                 continue
-            if name in head_tests and name not in head:
+            if name in required_tests and name not in head:
                 if os.path.lexists(path):
                     return f"{name} was deleted at the pinned head; remove the old test copy"
                 continue
-            problem = head_test_copy_problem(top, meta["head"], name, head.get(name), file_mode, attributes)
+            problem = head_test_copy_problem(top, meta["head"], name, head.get(name), file_mode,
+                                             attributes, read_blob)
             if problem:
                 return problem
     # Anything else the copied tests could hide behind (an untracked .gitignore beside them, a file
@@ -541,7 +545,7 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
     return None
 
 
-def head_test_copy_problem(top, head, name, entry, file_mode, attributes=None):
+def head_test_copy_problem(top, head, name, entry, file_mode, attributes=None, read_blob=None):
     """A test copy is a regular head file with the same bytes and tracked executable bit."""
     if not entry or entry[1] != "blob":
         return f"{name} is not a file at the pinned head (tests inside a submodule cannot be overlaid)"
@@ -554,7 +558,8 @@ def head_test_copy_problem(top, head, name, entry, file_mode, attributes=None):
         return f"{name} differs from its version at the pinned head in its executable bit"
     # Compare the bytes actually read, allowing head's checkout conversion but not an arbitrary
     # clean filter that drops changed bytes and makes them hash alike.
-    if not checked_out_copy(top, head, name, attributes):
+    blob = read_blob(entry[2]) if read_blob is not None else None
+    if not checked_out_copy(top, head, name, attributes, blob):
         return f"{name} differs from its version at the pinned head"
     return None
 
@@ -605,18 +610,85 @@ def reported_base_test_problem(cwd, meta, results, command, cwd_in_repo):
         if name in named:
             entries[name] = info.split()
     file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
-    with pinned_attributes(top, meta["head"]) as attributes:
+    with pinned_attributes(top, meta["head"]) as attributes, git_blob_reader(top) as read_blob:
         for name in sorted(named):
-            problem = head_test_copy_problem(top, meta["head"], name, entries.get(name), file_mode, attributes)
+            problem = head_test_copy_problem(top, meta["head"], name, entries.get(name), file_mode,
+                                             attributes, read_blob)
             if problem:
                 return f"the base run used a different reported test: {problem}"
     return None
 
 
-def checked_out_copy(top, head, name, attributes=None):
+@contextlib.contextmanager
+def git_blob_reader(repo):
+    """Read raw blobs through one Git 2.30-compatible process for this check only.
+
+    Request full object IDs from ls-tree, never paths (which can contain newlines).
+    Read each response before sending the next request so neither pipe can fill
+    while we write, and retain at most one blob rather than the whole test suite.
+    Keep stderr off a pipe too: a corrupt object can produce diagnostics while
+    stdout is being read. Early refusals and exceptions must reap the process.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(["git", *GIT_ISOLATION, "-C", str(repo), "cat-file", "--batch"],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, env=env)
+        except OSError as exc:
+            raise RecordError(f"cannot run git: {exc}", code=2) from exc
+
+        def failure(detail):
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            errors.seek(0)
+            diagnostic = errors.read().decode(errors="replace").strip()
+            return RecordError(f"git cat-file --batch failed in {repo}: {detail}"
+                               + (f": {diagnostic}" if diagnostic else ""), code=2)
+
+        def read_blob(oid):
+            if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid):
+                raise failure("invalid blob object ID")
+            try:
+                process.stdin.write(oid.encode("ascii") + b"\n")
+                process.stdin.flush()
+                header = process.stdout.readline(256)
+                fields = header.split()
+                if (not header.endswith(b"\n") or len(fields) != 3
+                        or fields[0] != oid.encode("ascii") or fields[1] != b"blob"
+                        or not fields[2].isdigit()):
+                    raise failure(f"invalid blob response for {oid}")
+                size = int(fields[2])
+                content = process.stdout.read(size)
+                if len(content) != size or process.stdout.read(1) != b"\n":
+                    raise failure(f"incomplete blob response for {oid}")
+                return content
+            except OSError as exc:
+                raise failure(str(exc)) from exc
+
+        try:
+            yield read_blob
+            try:
+                process.stdin.close()
+            except OSError as exc:
+                raise failure(str(exc)) from exc
+            if process.wait():
+                raise failure("reader exited unsuccessfully")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            for stream in (process.stdin, process.stdout):
+                with contextlib.suppress(OSError):
+                    stream.close()
+
+
+def checked_out_copy(top, head, name, attributes=None, blob=None):
     """True for head's blob or its checkout bytes under head's own pinned attributes."""
     work = (top / name).read_bytes()
-    if work == git_bytes(top, "cat-file", "blob", f"{head}:{name}"):
+    if blob is None:
+        blob = git_bytes(top, "cat-file", "blob", f"{head}:{name}")
+    if work == blob:
         return True
     if attributes is not None:
         return work == attributes.bytes("cat-file", "--filters", f"{head}:{name}")
