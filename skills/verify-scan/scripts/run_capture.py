@@ -568,18 +568,33 @@ def reported_base_test_problem(cwd, meta, results, command, cwd_in_repo):
     changed = [name for name in git(cwd, "diff", "--name-only", "-z", "--no-renames", meta["base"],
                                     meta["head"], "--").split("\0")
                if name and not is_test_path(name) and not SETUP_NAME.match(PurePosixPath(name).name)]
+    if not changed:
+        return None
     named = set(runner_paths(changed, command, cwd_in_repo))
+    seen, resolved = set(), {}
     for case in results["cases"]:
+        file = case.get("file", "")
         classname = case.get("classname", "")
-        files = {case.get("file", "")}
+        # A suite can report thousands of cases from the same source. Only these
+        # two fields identify its test code; names and outcomes do not affect it.
+        identity = (file, classname)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        files = {file}
         if "/" in classname or re.search(r"\.(?:[cm]?[jt]sx?|py|rb)$", classname):
             files.add(classname)
         # Reporters use both repository-relative and command-relative file paths, or absolute
         # paths. Normalize the latter two as well; keep the original for root-relative reporters.
+        # Reuse only within this capture check: a later check must resolve symlinks again.
         for name in tuple(files):
             if name:
-                with contextlib.suppress(ValueError, OSError, RuntimeError):
-                    files.add((cwd / name).resolve().relative_to(top).as_posix())
+                if name not in resolved:
+                    resolved[name] = None
+                    with contextlib.suppress(ValueError, OSError, RuntimeError):
+                        resolved[name] = (cwd / name).resolve().relative_to(top).as_posix()
+                if resolved[name] is not None:
+                    files.add(resolved[name])
         named.update(name for name in changed
                      if any(mutates_test(file, classname, [name]) for file in files))
     if not named:

@@ -85,7 +85,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, _case_selectors, atomic_write, evaluate_all, load, locked,
     finite_number, note_cause, one_line, parse_json, percent,
 )
 
@@ -1737,6 +1737,12 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
 
 
 def evidence_index(record, arts, broken, cited_arts, t):
+    # Preserve artifact/citation order while looking up each parent's derived evidence once.
+    derived_citations = {}
+    for art in record["artifacts"]:
+        parent = art.get("derived_from")
+        if parent:
+            derived_citations.setdefault(parent, []).extend((cid, art["id"]) for cid in cited_arts.get(art["id"], []))
     kinds = sorted({a["kind"] for a in record["artifacts"]})
     parts = [f'<h2 id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
              f'<div class="toolbar js-only"><select data-ef="kind" aria-label="{esc(t["kind"])}">'
@@ -1758,8 +1764,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
                  if intact and art["kind"] in IMAGE_KINDS else "")
         cited = cited_arts.get(art["id"], [])
         # A video is reviewed through its keyframes; credit it with the criteria citing them.
-        via = [(cid, a["id"]) for a in record["artifacts"] if a.get("derived_from") == art["id"]
-               for cid in cited_arts.get(a["id"], [])]
+        via = derived_citations.get(art["id"], [])
         uncited = False
         if cited or via:
             cited_cell = " ".join([f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(cited)]
@@ -1849,7 +1854,8 @@ def run_details(run, arts, broken, cited_tests, t):
     cases = (run.get("junit") or {}).get("cases", [])
     problems = run.get("capture_problems", []) + ([run["checkout_problem"]] if run.get("checkout_problem") else [])
     command = " ".join(shlex.quote(arg) for arg in run.get("command", []))
-    cited_here = {test: ids for (rid, test), ids in cited_tests.items() if rid == run["id"]}
+    cited_here = {test: (order, ids) for order, ((rid, test), ids) in enumerate(cited_tests.items())
+                  if rid == run["id"]}
     # As case_bar counts them: a skipped case is neither a pass nor a failure.
     failing = sum(c["status"] not in ("passed", "skipped") for c in cases)
     parts.append(f'<details{" open" if run.get("label") == "head" and failing else ""}>'
@@ -1863,8 +1869,11 @@ def run_details(run, arts, broken, cited_tests, t):
     if cases:
         parts.append('<div class="wrap"><table><tbody>')
         for case in cases:
-            # The evaluator's own selector rules, so project-qualified citations are marked too.
-            ids = [cid for test, owners in cited_here.items() for cid in owners if case_matches(test, case)]
+            # Generate the evaluator's bounded set of spellings once per case, then restore
+            # citation order. One case can share spellings, and one selector can cite many cases.
+            matches = sorted((cited_here[test] for test in set(_case_selectors(case)) if test in cited_here),
+                             key=lambda match: match[0]) if cited_here else []
+            ids = [cid for _, owners in matches for cid in owners]
             name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]
             if case.get("project"):
                 name = f'{case["project"]}::{name}'
