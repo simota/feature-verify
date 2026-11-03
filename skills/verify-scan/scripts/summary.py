@@ -131,12 +131,13 @@ CSS = """
 --amber:#d4a72c;--grey:#afb8c1;--bad:#cf222e;--na:#8250df;
 --sans:"Hiragino Sans","Noto Sans JP",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
-*{box-sizing:border-box}body{margin:0;background:#eef1f4;color:var(--fg);font:14px/1.7 var(--sans)}
+*{box-sizing:border-box}body{margin:0;background:#eef1f4;color:var(--fg);font:14px/1.7 var(--sans);overflow-wrap:anywhere}
 main{max-width:900px;margin:24px auto;background:#fff;padding:48px 56px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 code{font:.92em var(--mono)}
 .doc-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid var(--fg);padding-bottom:12px}
+.doc-head>div,.concl>div,dl.facts>div,.pair .head>*,.pair .sides>figure{min-width:0}
 .doc-head .kind{margin:0;font-size:12px;letter-spacing:.12em;color:var(--muted)}.doc-head h1{margin:2px 0 0;font-size:24px;line-height:1.35}
-.doc-head .meta{text-align:right;font-size:12px;color:var(--muted);white-space:nowrap}
+.doc-head .meta{flex:none;text-align:right;font-size:12px;color:var(--muted);white-space:nowrap}
 h2{font-size:16px;margin:36px 0 12px}
 .concl{margin-top:24px;border-radius:8px;padding:20px 24px;display:flex;gap:18px;border:1px solid #aceebb;background:#f6fff8}
 .concl.warn{border-color:#f5e0a0;background:#fffbea}.concl.bad{border-color:#ffcecb;background:#fff5f5}
@@ -144,7 +145,7 @@ h2{font-size:16px;margin:36px 0 12px}
 .concl.warn .icon{background:var(--amber)}.concl.bad .icon{background:var(--bad)}
 .concl .label{margin:0;font-size:12px;color:var(--muted)}.concl p{margin:0}
 .concl .tone{margin:0 0 4px;font-size:20px;font-weight:700;color:var(--ok)}.concl.warn .tone{color:var(--weak)}.concl.bad .tone{color:var(--bad)}
-dl.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));border:1px solid var(--line);border-radius:8px;margin:0}
+dl.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));border:1px solid var(--line);border-radius:8px;margin:0}
 dl.facts div{padding:12px 16px;border-right:1px solid var(--line)}dl.facts div:last-child{border-right:0}
 dl.facts dt{font-size:11px;color:var(--muted)}dl.facts dd{margin:2px 0 0;font-weight:600}
 .bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:16px 0 8px;gap:2px}
@@ -156,7 +157,7 @@ ul.tally li{display:flex;align-items:center;gap:6px}ul.tally b{font-size:15px}.d
 ol.pending{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .pend{border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:6px;padding:10px 16px}
 .pend.Failed{border-left-color:var(--bad)}.pend.Unverified{border-left-color:var(--grey)}
-.pend .head{display:flex;gap:10px;align-items:center}.pend .stmt{margin:2px 0;font-weight:600}
+.pend .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pend .stmt{margin:2px 0;font-weight:600}
 .pend .why{margin:0;font-size:13px;color:var(--muted)}
 .cid{font:600 12px var(--mono);white-space:nowrap}
 .v{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:10px;white-space:nowrap}
@@ -166,14 +167,14 @@ ol.pending{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{font-size:11px;color:var(--muted);font-weight:600;text-align:left;border-bottom:2px solid var(--line);padding:6px 8px}
 td{border-bottom:1px solid var(--line);padding:10px 8px;vertical-align:top}
-ul.lv{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto auto;gap:2px 12px;width:max-content}
+ul.lv{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,auto) minmax(0,auto);gap:2px 12px;width:max-content;max-width:100%}
 ul.lv li{display:contents}.lvn{color:var(--muted)}.st{font-weight:600}
 .s-ok{color:var(--ok)}.s-weak{color:var(--weak)}.s-failed{color:var(--bad)}.s-missing{color:var(--muted)}
 .legend{font-size:12px;color:var(--muted);margin:10px 0 0;display:flex;flex-wrap:wrap;gap:4px 18px}.legend b{font-weight:600}
 .note{color:var(--muted)}
 .pairs{display:grid;gap:18px}.pair{border:1px solid var(--line);border-radius:8px;padding:12px 16px;break-inside:avoid}
 .pair .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pair .stmt{font-weight:600}
-.pair .sides{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
+.pair .sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:8px}
 figure{margin:0}figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:4px}
 .side{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
 figcaption{font-size:12px;margin-top:6px}figcaption b{color:var(--muted);font-weight:600}
@@ -185,7 +186,8 @@ footer b{color:var(--fg)}footer code{font-size:11px;word-break:break-all}
 @media screen and (max-width:600px){body{background:#fff}main{margin:0;padding:20px 16px;box-shadow:none}
 .doc-head{flex-wrap:wrap;align-items:flex-start}.doc-head .meta{text-align:left;white-space:normal}.concl{padding:16px;gap:12px}
 table,tbody,tr,td{display:block}thead{display:none}tr{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
-td{border:0;padding:2px 0}.pair .sides{grid-template-columns:1fr}}
+td{border:0;padding:4px 0}td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--muted)}
+td.num{text-align:left}.pair .sides{grid-template-columns:1fr}}
 @media print{body{background:#fff}main{margin:0;padding:0;box-shadow:none;max-width:none}
 .pend,tr,.concl{break-inside:avoid}h2{break-after:avoid}thead{display:table-header-group}}
 """
@@ -247,6 +249,7 @@ def pending(record, evaluation, t):
 def criteria_table(record, evaluation, t):
     if not record["criteria"]:
         return f'<h2>{esc(t["criteria"])}</h2><p class="note">{esc(t["none"])}</p>'
+    labels = ("ID", t["statement"], t["verdict"], t["breakdown"])
     rows = []
     for c in by_urgency(record, evaluation):
         result = evaluation[c["id"]]
@@ -255,13 +258,14 @@ def criteria_table(record, evaluation, t):
                          f'{esc(t["status_names"][result["levels"][lvl][0]])}</span></li>'
                          for lvl in LEVELS if lvl in result["levels"])
         empty = t["not_required"] if result["effective"] == "NotApplicable" else t["unplanned"]
-        rows.append(f'<tr><td class="cid">{esc(c["id"])}</td><td>{esc(c.get("statement", ""))}</td>'
-                    f'<td>{verdict(result["effective"], t)}</td>'
-                    f'<td>{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}</td></tr>')
+        rows.append(f'<tr><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
+                    f'<td data-label="{esc(labels[1])}">{esc(c.get("statement", ""))}</td>'
+                    f'<td data-label="{esc(labels[2])}">{verdict(result["effective"], t)}</td>'
+                    f'<td data-label="{esc(labels[3])}">{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}</td></tr>')
     legend = "".join(f'<span><b class="s-{s}">{esc(t["status_names"][s])}</b> {esc(t["status_notes"][s])}</span>'
                      for s in STATUSES)
-    return (f'<h2>{esc(t["criteria"])}</h2><table><thead><tr><th>ID</th><th>{esc(t["statement"])}</th>'
-            f'<th>{esc(t["verdict"])}</th><th>{esc(t["breakdown"])}</th></tr></thead><tbody>' + "".join(rows)
+    return (f'<h2>{esc(t["criteria"])}</h2><table><thead><tr>'
+            + "".join(f'<th>{esc(label)}</th>' for label in labels) + '</tr></thead><tbody>' + "".join(rows)
             + f'</tbody></table><p class="legend">{legend}</p>')
 
 
@@ -322,6 +326,8 @@ def comparisons(out, record, evaluation, broken, t):
 
 def perf_section(record, evaluation, t):
     """Each perf metric's base and head medians beside its budget, in the level's own words."""
+    labels = ("ID", t["metric"], f'{t["before"]} {t["median"]}', f'{t["after"]} {t["median"]}',
+              t["change"], t["budget"], t["state"])
     rows = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
@@ -331,17 +337,18 @@ def perf_section(record, evaluation, t):
             for d in details:
                 allowed = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
                            + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
-                rows.append(f'<tr><td class="cid">{esc(c["id"])}</td><td><code>{esc(d["metric"])}</code></td>'
-                            f'<td class="num">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
-                            f'<td class="num">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'
-                            f'<td class="num">{esc(change_percent(d.get("change")))}</td><td class="num">{esc(allowed)}</td>'
-                            f'<td><span class="st s-{esc(d["status"])}">{esc(t["status_names"][d["status"]])}</span></td></tr>')
+                rows.append(f'<tr><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
+                            f'<td data-label="{esc(labels[1])}"><code>{esc(d["metric"])}</code></td>'
+                            f'<td class="num" data-label="{esc(labels[2])}">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
+                            f'<td class="num" data-label="{esc(labels[3])}">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'
+                            f'<td class="num" data-label="{esc(labels[4])}">{esc(change_percent(d.get("change")))}</td>'
+                            f'<td class="num" data-label="{esc(labels[5])}">{esc(allowed)}</td>'
+                            f'<td data-label="{esc(labels[6])}"><span class="st s-{esc(d["status"])}">{esc(t["status_names"][d["status"]])}</span></td></tr>')
     if not rows:
         return ""
-    return (f'<h2>{esc(t["perf"])}</h2><table><thead><tr><th>ID</th><th>{esc(t["metric"])}</th>'
-            f'<th>{esc(t["before"])} {esc(t["median"])}</th><th>{esc(t["after"])} {esc(t["median"])}</th>'
-            f'<th>{esc(t["change"])}</th><th>{esc(t["budget"])}</th><th>{esc(t["state"])}</th>'
-            f'</tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    return (f'<h2>{esc(t["perf"])}</h2><table><thead><tr>'
+            + "".join(f'<th>{esc(label)}</th>' for label in labels)
+            + f'</tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
 def render_summary(out, record, evaluation, broken, gate, digest, lang):

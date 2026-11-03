@@ -1,5 +1,6 @@
 """The client-facing summary.html: rendered beside the dashboard, stamped, and free of internals."""
 import hashlib
+from html.parser import HTMLParser
 import shutil
 import unittest
 import unittest.mock
@@ -190,6 +191,64 @@ class Summary(unittest.TestCase):
         self.assertEqual(set(summary.TEXT["ja"]["status_names"]), set(summary.STATUSES))
         self.assertEqual(set(summary.TEXT["ja"]["status_notes"]), set(summary.STATUSES))
         self.assertIn("<th>検証の内訳</th>", page)
+
+
+class SummaryTables(unittest.TestCase):
+    class Cells(HTMLParser):
+        def __init__(self, page):
+            super().__init__()
+            self.headers = []
+            self.cells = []
+            self.current = None
+            self.feed(page)
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("th", "td"):
+                self.current = (tag, dict(attrs), [])
+
+        def handle_data(self, data):
+            if self.current is not None:
+                self.current[2].append(data)
+
+        def handle_endtag(self, tag):
+            if self.current is not None and tag == self.current[0]:
+                _, attrs, parts = self.current
+                if tag == "th":
+                    self.headers.append("".join(parts))
+                else:
+                    self.cells.append((attrs, "".join(parts)))
+                self.current = None
+
+    def test_mobile_cards_keep_the_meaning_of_each_result_and_performance_value(self):
+        statement = 'A long requirement ' + 'x' * 400 + ' <literal> & "quoted"'
+        record = {"criteria": [
+            {"id": "AC-001", "statement": statement, "checks": [{"level": "perf"}]},
+            {"id": "AC-002", "statement": "A second requirement"},
+        ]}
+        evaluation = {
+            "AC-001": {"effective": "Partial", "levels": {"perf": ("weak", "")}, "perf": [[{
+                "metric": "wall_s", "direction": "lower", "max_regression": 0.25,
+                "base_median": 1, "head_median": 1.2, "change": 0.2, "limit": 2, "status": "ok",
+            }]]},
+            "AC-002": {"effective": "Verified", "levels": {"unit": ("ok", "")}, "perf": []},
+        }
+        for lang in ("ja", "en"):
+            t = summary.TEXT[lang]
+            for renderer, row_count in ((summary.criteria_table, 2), (summary.perf_section, 1)):
+                with self.subTest(lang=lang, renderer=renderer.__name__):
+                    table = self.Cells(renderer(record, evaluation, t))
+                    # The mobile layout hides the table header; every visible value must retain
+                    # its own column's label, especially the otherwise indistinguishable medians.
+                    self.assertEqual([attrs.get("data-label") for attrs, _ in table.cells],
+                                     table.headers * row_count)
+                    if renderer is summary.criteria_table:
+                        self.assertEqual(table.cells[1][1], statement)
+                    else:
+                        values = {attrs["data-label"]: value for attrs, value in table.cells}
+                        self.assertEqual(values[f'{t["before"]} {t["median"]}'], "1 s")
+                        self.assertEqual(values[f'{t["after"]} {t["median"]}'], "1.2 s")
+                        self.assertEqual(values[t["change"]], "+20.0%")
+                        self.assertEqual(values[t["state"]], t["status_names"]["ok"])
 
 
 if __name__ == "__main__":

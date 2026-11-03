@@ -193,6 +193,15 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows |
 
+Both HTML reports wrap long names, paths and observations within their cards. On
+small screens, the dashboard stacks before/after panes and the client summary
+keeps each result and performance value labelled when tables become cards.
+Printing the dashboard uses the light palette, expands folded evidence and
+removes scroll-only limits from tables and text previews; the reader's expanded
+sections are restored after printing. Text preview truncation limits still apply.
+The Markdown report also preserves record text literally, including HTML-like
+text and Markdown punctuation in feature names, reasons and violations.
+
 Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
 The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed for
 keyframes, narration (which also needs `say` or `espeak-ng`) and use-case
