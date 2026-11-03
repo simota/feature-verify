@@ -850,11 +850,12 @@ def external_case_files(cases, root):
     result = set()
     for case in cases:
         file = case.get("file", "")
-        path = PurePosixPath(file)
-        if not file or not path.is_absolute():
+        # PurePosixPath(file).is_absolute() exactly when it starts with "/": most files are
+        # relative, so no path object is built for them.
+        if not file.startswith("/"):
             continue
         try:
-            path.relative_to(root)
+            PurePosixPath(file).relative_to(root)
         except ValueError:
             result.add(file)
     return result
