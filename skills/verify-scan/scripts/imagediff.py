@@ -33,6 +33,8 @@ HIGH_BIT = bytes(value >> 7 for value in range(256))
 # Pixel comparison is optional presentation work, bounded separately from valid evidence.
 STREAM_BYTES = 64 * 1024
 VALID_FILTERS = bytes(int(value <= 4) for value in range(256))
+# Bound integer masks and temporary buffers independently of a capture's row width.
+FILTER_BLOCK_BYTES = 4096
 PALETTE_WORK_BYTES = 16 * 1024 * 1024
 PALETTE_STORAGE_BYTES = 16 * 1024 * 1024
 DECODE_PIXELS = 4_000_000
@@ -349,31 +351,73 @@ def _remember(key, value):
     _cache_bytes += cost
 
 
+def _unfilter_sub(line, bpp, block, low, high):
+    """Undo Sub with bytewise prefix sums, retaining the previous pixel across blocks."""
+    if len(line) < 32:
+        for i in range(bpp, len(line)):
+            line[i] = (line[i] + line[i - bpp]) & 255
+        return
+    for offset in range(0, len(line), block):
+        end = min(offset + block, len(line))
+        if offset:
+            for i in range(bpp):
+                line[offset + i] = (line[offset + i] + line[offset + i - bpp]) & 255
+        value = int.from_bytes(line[offset:end], "big")
+        shift = bpp * 8
+        # Big-endian right shifts keep each intermediate within this block.
+        # Doubling the distance sums the same channel of every preceding pixel.
+        while shift < (end - offset) * 8:
+            left = value >> shift
+            value = ((value & low) + (left & low)) ^ ((value ^ left) & high)
+            shift *= 2
+        line[offset:end] = value.to_bytes(end - offset, "big")
+
+
 def _unfilter(raw, width, height, bpp):
     stride = width * bpp
     rows, prev, pos = [], bytearray(stride), 0
+    block = min(stride, FILTER_BLOCK_BYTES // bpp * bpp)
+    low = int.from_bytes(b"\x7f" * block, "big") if stride >= 32 else 0
+    high = ~low
+    # Each byte's low-seven-bit sum is at most 254, so it cannot carry into
+    # another byte. XOR of the original high bits restores addition modulo 256.
     for _ in range(height):
         kind, line = raw[pos], bytearray(raw[pos + 1:pos + 1 + stride])
         pos += 1 + stride
         if len(line) != stride:
             raise Corrupt("truncated image data")
         if kind == 1:
-            for i in range(bpp, stride):
-                line[i] = (line[i] + line[i - bpp]) & 255
+            _unfilter_sub(line, bpp, block, low, high)
         elif kind == 2:
-            line = bytearray((a + b) & 255 for a, b in zip(line, prev))
+            if stride < 32:
+                line = bytearray((a + b) & 255 for a, b in zip(line, prev))
+            else:
+                for offset in range(0, stride, block):
+                    end = min(offset + block, stride)
+                    value = int.from_bytes(line[offset:end], "big")
+                    above = int.from_bytes(prev[offset:end], "big")
+                    value = ((value & low) + (above & low)) ^ ((value ^ above) & high)
+                    line[offset:end] = value.to_bytes(end - offset, "big")
         elif kind == 3:
             for i in range(stride):
                 left = line[i - bpp] if i >= bpp else 0
                 line[i] = (line[i] + ((left + prev[i]) >> 1)) & 255
         elif kind == 4:
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                b = prev[i]
-                c = prev[i - bpp] if i >= bpp else 0
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            if line.count(0) == stride:
+                # With no residual, left equals upper-left and Paeth selects above.
+                # Keep rows independent for callers that modify an unfiltered row.
+                line = prev[:]
+            elif prev.count(0) == stride:
+                # On the first row, or after a zero row, Paeth reduces to Sub.
+                _unfilter_sub(line, bpp, block, low, high)
+            else:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
         elif kind != 0:
             raise Corrupt(f"unknown PNG filter {kind}")
         rows.append(line)
