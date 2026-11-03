@@ -66,6 +66,7 @@ Exit codes: 0 rendered, 2 unreadable record.
 """
 import argparse
 import base64
+from contextlib import redirect_stdout
 import difflib
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -110,7 +111,7 @@ TEXT = {
            "counter": "反証用の変更あり",
            "conclusion": "結論", "good": "問題なし", "warn": "要確認：検証が完了していません", "bad": "問題あり",
            "good_body": "受け入れ基準 {n} 件すべてが証拠によって検証されました。", "na_note": "（対象外 {n} 件）",
-           "bad_failed": "受け入れ基準 {n} 件で失敗が見つかりました。",
+           "bad_failed": "受け入れ基準 {n} 件の判定が Failed です。",
            "bad_broken": "証拠ファイル {n} 件が収集時から変更または欠落しています。",
            "open_body": "受け入れ基準 {n} 件が十分に検証されていません。", "no_failure": "失敗は見つかっていません。",
            "gate_body": "ゲートの違反が {n} 件あります。", "empty": "受け入れ基準が記録されていません。",
@@ -160,7 +161,7 @@ TEXT = {
            "recheck_file": "証拠 {id}：SHA-256 が {sha} であること。ほかのファイルの値は証拠一覧にあります",
            "recheck_limit": "ハッシュはファイルが記録と違うことを検出しますが、署名ではありません。記録とファイルの両方を"
                             "編集できる人は整合した証拠の束を作れます。また、画像を実際に誰かが見たことは記録では証明できません。"},
-    "en": {"title": "Feature verification report", "feature": "Feature", "head": "Verified commit",
+    "en": {"title": "Feature verification report", "feature": "Feature", "head": "Recorded commit",
            "base": "Base", "assessor": "Assessor", "created": "Created", "criteria": "Acceptance criteria",
            "declared": "Declared", "computed": "Computed from evidence", "effective": "Verdict", "runs": "Runs",
            "level": "Level", "label": "Label", "exit": "Exit", "tests": "Results", "duration": "Seconds", "log": "Log",
@@ -187,7 +188,7 @@ TEXT = {
            "good_body": ("The one acceptance criterion is verified by evidence.",
                          "All {n} acceptance criteria are verified by evidence."),
            "na_note": " ({n} not applicable)",
-           "bad_failed": ("{n} acceptance criterion shows a failure.", "{n} acceptance criteria show a failure."),
+           "bad_failed": ("{n} acceptance criterion has a Failed verdict.", "{n} acceptance criteria have a Failed verdict."),
            "bad_broken": ("{n} evidence file changed or went missing since capture.",
                           "{n} evidence files changed or went missing since capture."),
            "open_body": ("{n} acceptance criterion is not fully verified.", "{n} acceptance criteria are not fully verified."),
@@ -247,6 +248,22 @@ TEXT = {
 }
 
 TEXT["ja"].update({
+    "neutral": "受け入れ基準はすべて対象外です",
+    "na_body": "受け入れ基準 {n} 件はすべて対象外です。検証済みの基準はありません。",
+    "report_scope": "この結論は、記録したコミットと宣言した受け入れ基準の範囲に限ります。対象外の機能や運用環境まで保証するものではありません。",
+    "skip": "本文へ移動", "client_summary": "共有用サマリー", "statement": "要件",
+    "showing": "全 {total} 件中 {shown} 件を表示", "reset": "絞り込みを解除",
+    "reading_guide": "判定の読み方", "criteria_caption": "要件・判定・必要な検証レベルの一覧",
+    "level_legend": "ok：証拠が基準を満たしています。weak：証拠が不十分です。failed：失敗または不一致があります。missing：証拠がありません。—：計画に含まれていないレベルです。",
+    "verdict_legend": "Verified：必要な検証を満たしています。Partial：一部が未確認です。Unverified：確認できていません。Failed：失敗があります。NotApplicable：理由を記録して対象外としています。",
+    "gate_legend": "基準の判定とゲートは別の確認です。全基準が Verified でも、証拠や出力の不備がある場合はゲートに違反が残ります。",
+    "no_rationale": "対象外の理由が記録されていません", "no_levels": "必要な検証レベルがありません",
+    "incomplete_evidence": "証拠が不十分です", "no_use_case": "計画されたユースケースで確認されていません",
+    "declared_reason": "申告 {effective}（証拠からの判定: {computed}）",
+    "review_declaration": "慎重な判定とした理由を確認し、必要な確認や判断を完了します。",
+    "review_use_cases": "ユースケースの未達項目と確認用の動画を確認し、不足する検証を完了します。",
+    "plan_levels": "対象範囲と必要な検証レベルを決め、証拠を収集します。",
+    "verified_reason": "必要な検証を満たしています。", "cli_next": "次の一手",
     "use_cases": "ユースケースごとの検証", "uc_attempts": "すべての実行", "uc_checkpoints": "確認項目",
     "uc_correlation": "対象データ・照合ID", "uc_system": "アプリケーション・システム", "uc_actual": "実測値",
     "uc_missing": "未収集", "uc_movie": "確認用の動画", "uc_raw": "元の録画", "uc_no_movie": "確認用の動画が未生成です",
@@ -274,6 +291,23 @@ TEXT["ja"].update({
     "schema_missing": "この状態のスキーマは取得されていません", "schema_focus": "図示 {n} 表",
 })
 TEXT["en"].update({
+    "neutral": "All acceptance criteria are out of scope",
+    "na_body": ("The one acceptance criterion is out of scope. No criterion was verified.",
+                "All {n} acceptance criteria are out of scope. No criterion was verified."),
+    "report_scope": "This conclusion covers the recorded commit and declared acceptance criteria only. It does not establish correctness for other features or operating environments.",
+    "skip": "Skip to main content", "client_summary": "Client summary", "statement": "Requirement",
+    "showing": "Showing {shown} of {total}", "reset": "Reset filters",
+    "reading_guide": "How to read the verdicts", "criteria_caption": "Requirements, verdicts and required verification levels",
+    "level_legend": "ok: evidence meets the criterion. weak: evidence is insufficient. failed: a failure or mismatch was found. missing: evidence is absent. —: the level is not in the plan.",
+    "verdict_legend": "Verified: required verification is satisfied. Partial: some verification remains. Unverified: verification is not established. Failed: a failure was found. NotApplicable: excluded with a recorded rationale.",
+    "gate_legend": "Criterion verdicts and the gate are separate checks. Even when every criterion is Verified, evidence or output requirements can leave gate violations.",
+    "no_rationale": "no rationale recorded", "no_levels": "no required levels",
+    "incomplete_evidence": "incomplete evidence", "no_use_case": "not covered by a planned use case",
+    "declared_reason": "declared {effective} (evidence: {computed})",
+    "review_declaration": "Review the reason for the cautious verdict and complete the remaining checks or decisions.",
+    "review_use_cases": "Review the unmet use-case checkpoints and review movies, then complete the missing verification.",
+    "plan_levels": "Define the scope and required verification levels, then collect evidence.",
+    "verified_reason": "Required verification is satisfied.", "cli_next": "next",
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
     "uc_correlation": "Entity / correlation", "uc_system": "Application / system", "uc_actual": "Actual",
     "uc_missing": "Not captured", "uc_movie": "Review movie", "uc_raw": "Original recording", "uc_no_movie": "Review movie has not been generated",
@@ -303,7 +337,7 @@ TEXT["en"].update({
 
 # Most urgent first: the order of the matrix when sorted by verdict.
 SEVERITY = {"Failed": 0, "Unverified": 1, "Partial": 2, "Verified": 3, "NotApplicable": 4}
-ICON = {"good": "✓", "warn": "!", "bad": "✕"}
+ICON = {"good": "✓", "warn": "!", "bad": "✕", "neutral": "—"}
 
 LIGHT = ("color-scheme:light;--bg:#f5f7f9;--surface:#fff;--surface-2:#f6f8fa;--surface-3:#eaeef2;--fg:#1f2328;--muted:#59636e;"
          "--line:#d8dee4;--line-strong:#afb8c1;--accent:#0969da;--accent-soft:#ddf4ff;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;"
@@ -329,6 +363,9 @@ h3{margin:0;font:600 .95rem var(--mono)}h4{margin:20px 0 8px;font-size:.78rem;fo
 text-transform:uppercase;letter-spacing:.06em}
 a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px;text-decoration:none}a:hover{text-decoration:underline}
 code{font:.84em/1.5 var(--mono)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip-link{position:fixed;top:8px;left:8px;z-index:40;transform:translateY(-160%);padding:10px 16px;
+border:2px solid var(--accent);border-radius:6px;background:var(--surface);color:var(--fg)}
+.skip-link:focus{transform:none}
 .count{font:600 .72rem/1.6 var(--mono);color:var(--muted);background:var(--surface-3);border-radius:999px;padding:0 8px}
 .note{color:var(--muted);font-size:.85rem}.meta{color:var(--muted);font-size:.85rem;margin:0}.meta code{color:var(--fg)}
 .top{position:sticky;top:0;z-index:20;height:var(--top);background:color-mix(in srgb,var(--surface) 86%,transparent);
@@ -358,7 +395,7 @@ nav a .count{margin-left:auto}nav a.cl{font:.8rem var(--mono)}nav a.cl span:last
 .vdot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--tone,var(--line-strong))}
 main{padding:24px clamp(16px,3vw,40px) 80px;min-width:0;max-width:1440px;width:100%}
 html:not(.js) .js-only{display:none!important}@media screen{.is-filtered{display:none!important}}
-.good{--tone:var(--ok)}.warn{--tone:var(--weak)}.bad{--tone:var(--failed)}
+.good{--tone:var(--ok)}.warn{--tone:var(--weak)}.bad{--tone:var(--failed)}.neutral{--tone:var(--muted)}
 .card,.hero,.attention,.lists>section,.crit,.pair,.wrap{background:var(--surface);border:1px solid var(--line);
 border-radius:var(--radius);box-shadow:var(--shadow)}
 .hero{position:relative;overflow:hidden;padding:24px 24px 20px;margin:0}
@@ -384,6 +421,10 @@ background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid colo
 .tally a:hover{text-decoration:none;border-color:currentColor}
 .tally a[aria-current]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
 .hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.scope{margin:10px 0 0;font-size:.85rem;color:var(--muted);max-width:64em}
+.report-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.reading-guide{margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:var(--surface)}
+.reading-guide p{margin:8px 0 0}.filter-count{margin:0 0 12px;font-size:.8rem;color:var(--muted)}
 .attention{padding:4px 0;overflow:hidden}.attention h2{margin:12px 16px 8px}.attention>.note{margin:0 16px 8px}
 .attention ol{list-style:none;margin:0;padding:0}.attention li{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:baseline;
 padding:10px 16px 10px 14px;border-top:1px solid var(--line);border-left:3px solid transparent}
@@ -577,6 +618,7 @@ border-radius:4px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:
 .to-top.show{opacity:1;pointer-events:auto}
 .lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
+.modal-open{overflow:hidden}
 .lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
 .lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
 .why-red td{background:var(--surface-2)}.why-red ul{margin:6px 0;padding-left:18px}
@@ -596,7 +638,8 @@ padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{
 :root,:root[data-theme]{""" + LIGHT + """}
-.top,.side,.toolbar,.to-top,.lb,.copy,video,.idiff-bar .tabs,[data-empty]{display:none!important}.shell{display:block}
+.modal-open{overflow:visible}
+.top,.side,.toolbar,.to-top,.lb,.copy,video,.idiff-bar .tabs,[data-empty],.filter-count,.skip-link,.report-links{display:none!important}.shell{display:block}
 body{background:#fff;color:var(--fg)}main{max-width:none;width:auto;padding:0}
 .card,.hero,.attention,.lists>section,.crit,.pair,.wrap{box-shadow:none}
 .crit,.obs,.pair,.hero,.compare,.attention{break-inside:auto;overflow:visible}h2,h3,h4{break-after:avoid}
@@ -619,6 +662,7 @@ SCRIPT = """
 var d=document,root=d.documentElement;root.classList.add("js");
 function all(s,el){return Array.prototype.slice.call((el||d).querySelectorAll(s));}
 function empty(k,none){var em=d.querySelector("[data-empty="+k+"]");if(em)em.textContent=none?"":em.getAttribute("data-label");}
+function count(k,shown,total){var el=d.querySelector("[data-count="+k+"]");if(el)el.textContent=el.getAttribute("data-label").replace("{shown}",shown).replace("{total}",total);}
 var live=d.querySelector("[data-live]");function say(text){if(live){live.textContent="";setTimeout(function(){live.textContent=text;},50);}}
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}return null;}
 var themes=["auto","light","dark"],themeBtn=d.querySelector("[data-act=theme]"),theme=store("verify-scan-theme")||"auto";
@@ -640,15 +684,17 @@ rows.forEach(function(r){var v=r.getAttribute("data-verdict"),ok=(vf==="all"||(v
 &&(!text||r.getAttribute("data-text").indexOf(text)>=0),card=d.getElementById(r.getAttribute("data-cid"));
 r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);
 var nl=byId&&byId[r.getAttribute("data-cid")];if(nl)nl.classList.toggle("is-filtered",!ok);if(ok)shown++;});
-empty("criteria",shown>0||!rows.length);
+empty("criteria",shown>0||!rows.length);count("criteria",shown,rows.length);
 all("[data-vf]").forEach(function(b){var on=b.getAttribute("data-vf")===vf;if(b.tagName==="A"){if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}else b.setAttribute("aria-pressed",String(on));});}
+function resetCriteria(){vf="all";if(q)q.value="";filterCriteria();}
 if(q)q.addEventListener("input",filterCriteria);
 var ef={};all("[data-ef]").forEach(function(x){ef[x.getAttribute("data-ef")]=x;x.addEventListener("input",filterEvidence);x.addEventListener("change",filterEvidence);});
 function filterEvidence(){var k=ef.kind?ef.kind.value:"",text=ef.q?ef.q.value.trim().toLowerCase():"",shown=0,rs=all("tr[data-kind]");
 rs.forEach(function(r){var ok=(!k||r.getAttribute("data-kind")===k)&&(!ef.uncited||!ef.uncited.checked||r.getAttribute("data-uncited")==="1")
 &&(!ef.broken||!ef.broken.checked||r.getAttribute("data-broken")==="1")&&(!text||r.textContent.toLowerCase().indexOf(text)>=0);
 r.classList.toggle("is-filtered",!ok);if(ok)shown++;});
-empty("evidence",shown>0||!rs.length);}
+empty("evidence",shown>0||!rs.length);count("evidence",shown,rs.length);}
+function resetEvidence(){Object.keys(ef).forEach(function(k){if(k==="kind"||k==="q")ef[k].value="";else ef[k].checked=false;});filterEvidence();}
 function key(c){var s=c?c.getAttribute("data-sort"):null;if(s!==null&&s!==""&&!isNaN(s))return Number(s);return c?c.textContent.trim().toLowerCase():"";}
 all("table.sortable").forEach(function(tb){var ths=all("thead th",tb);ths.forEach(function(th,i){
 var btn=d.createElement("button");btn.type="button";btn.className="sort";while(th.firstChild)btn.appendChild(th.firstChild);th.appendChild(btn);
@@ -658,10 +704,24 @@ rs.sort(function(a,b){var x=key(a.cells[i]),y=key(b.cells[i]);return (x<y?-1:x>y
 btn.addEventListener("click",go);});});
 d.addEventListener("input",function(e){var t=e.target,m=t.getAttribute&&t.getAttribute("data-mix"),v=t.closest&&t.closest(".view");
 if(!m||!v)return;if(m==="swipe")v.style.setProperty("--pos",t.value+"%");else v.style.setProperty("--op",String(t.value/100));});
-var lbs=all(".lb"),opener=null;
-function show(id){location.replace("#"+id);var box=d.getElementById(id);
-if(box&&box.classList.contains("lb")){(box.querySelector("a[href='#close']")||box).focus();}
-else if(opener){opener.focus();opener=null;}}
+var lbs=all(".lb"),opener=null,modalBackground=null;
+// Difference viewers are emitted beside comparisons. Move them outside the inert report shell.
+lbs.forEach(function(box){if(box.parentElement!==d.body)d.body.appendChild(box);});
+function syncModal(box){var opened=box&&box.classList.contains("lb");
+if(opened){if(modalBackground===null){modalBackground=all(".top,.shell,.to-top,.skip-link").map(function(el){var saved={el:el,inert:el.inert};el.inert=true;return saved;});}
+root.classList.add("modal-open");(box.querySelector("a[href='#close']")||box).focus();}
+else if(modalBackground!==null){modalBackground.forEach(function(saved){saved.el.inert=saved.inert;});modalBackground=null;
+root.classList.remove("modal-open");var back=opener||d.querySelector("main");if(back)back.focus();opener=null;}}
+function targetFor(hash){if(!hash||hash.charAt(0)!=="#")return null;try{return d.getElementById(decodeURIComponent(hash.slice(1)));}catch(e){return null;}}
+function reveal(target){
+if(target.closest(".crit.is-filtered"))resetCriteria();
+if(target.closest("tr[data-kind].is-filtered"))resetEvidence();
+for(var parent=target;parent;parent=parent.parentElement){if(parent.tagName==="DETAILS")parent.open=true;}
+if(!target.matches("a[href],button,input,select,textarea,summary,[tabindex]"))target.setAttribute("tabindex","-1");
+target.focus({preventScroll:true});target.scrollIntoView({block:"start"});}
+function followHash(hash){var target=targetFor(hash);syncModal(target);
+if(target&&!target.classList.contains("lb"))reveal(target);}
+function show(id){location.replace("#"+id);followHash("#"+id);}
 var pendingReviewSeek=null;
 function seekReview(link,e){
 if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -680,23 +740,28 @@ function failed(){clear();location.href=link.href;}
 pendingReviewSeek=clear;player.addEventListener("loadedmetadata",ready);player.addEventListener("error",failed);
 e.preventDefault();player.load();}
 d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
+if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
 var chapter=t.closest("a[data-review-player]");if(chapter){seekReview(chapter,e);return;}
 var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();opener=lb;show(lb.getAttribute("href").slice(1));return;}
 if(t.closest("a[href='#close']")||(t.classList&&t.classList.contains("lb"))){e.preventDefault();show("close");return;}
 var f=t.closest("[data-vf]");if(f){var want=f.getAttribute("data-vf");vf=(f.tagName==="A"&&vf===want)?"all":want;if(q&&f.tagName==="A")q.value="";filterCriteria();}
+var anchor=t.closest("a[href^='#']");if(anchor)followHash(anchor.getAttribute("href"));
 var c=t.closest("[data-copy]");if(c){var flash=function(key,cls){var old=c.getAttribute("data-label")||c.textContent;c.setAttribute("data-label",old);
 c.textContent=c.getAttribute(key);c.classList.add(cls);say(c.textContent);setTimeout(function(){c.textContent=old;c.classList.remove(cls);},1500);};
 if(!navigator.clipboard)flash("data-fail","fail");else navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){flash("data-done","done");},function(){flash("data-fail","fail");});}
 var b=t.closest("[data-act]");if(!b)return;var a=b.getAttribute("data-act");
 if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("verify-scan-theme",theme==="auto"?null:theme);applyTheme();}
 else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a==="expand";});
+else if(a==="reset-criteria"){resetCriteria();if(q)q.focus();}
+else if(a==="reset-evidence"){resetEvidence();if(ef.q)ef.q.focus();}
 else if(a==="print")window.print();else if(a==="top")window.scrollTo(0,0);});
 d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb:target");
 if(cur){if(e.key==="Escape"){e.preventDefault();show("close");}else if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();
 var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}
 else if(e.key==="Tab"){var f=all("a[href]",cur),k=f.indexOf(d.activeElement);if(f.length){e.preventDefault();
 f[e.shiftKey?(k<=0?f.length-1:k-1):(k<0||k===f.length-1?0:k+1)].focus();}}}});
-var topBtn=d.querySelector("[data-act=top]");if(topBtn)window.addEventListener("scroll",function(){topBtn.classList.toggle("show",window.scrollY>600);},{passive:true});
+var topBtn=d.querySelector("[data-act=top]");if(topBtn){function topVisible(){var visible=window.scrollY>600;topBtn.hidden=!visible;topBtn.classList.toggle("show",visible);}
+window.addEventListener("scroll",topVisible,{passive:true});topVisible();}
 var links=all("nav a"),byId={};links.forEach(function(l){byId[l.getAttribute("href").slice(1)]=l;});
 function spy(){var line=window.innerHeight*.3,best={};links.forEach(function(l){var el=d.getElementById(l.getAttribute("href").slice(1));
 if(!el||!el.offsetParent)return;var r=el.getBoundingClientRect(),g=l.classList.contains("cl")?"c":"s";if(r.top>line||(g==="c"&&r.bottom<line))return;
@@ -704,6 +769,7 @@ if(!best[g]||r.top>best[g].top)best[g]={top:r.top,link:l};});links.forEach(funct
 Object.keys(best).forEach(function(g){best[g].link.setAttribute("aria-current","true");});}
 var spying=false;window.addEventListener("scroll",function(){if(!spying){spying=true;requestAnimationFrame(function(){spying=false;spy();});}},{passive:true});spy();
 filterCriteria();filterEvidence();
+window.addEventListener("hashchange",function(){followHash(location.hash);});followHash(location.hash);
 })();
 """
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
@@ -1667,11 +1733,14 @@ def evidence_index(record, arts, broken, cited_arts, t):
              + "".join(f'<option value="{esc(k)}">{esc(k)}</option>' for k in kinds) + "</select>"
              f'<label><input type="checkbox" data-ef="uncited"> {esc(t["uncited_only"])}</label>'
              f'<label><input type="checkbox" data-ef="broken"> {esc(t["broken_only"])}</label>'
-             f'<input type="search" data-ef="q" placeholder="{esc(t["ev_search"])}" aria-label="{esc(t["ev_search"])}"></div>',
-             f'<div class="wrap"><table class="sortable"><thead><tr><th>ID</th><th>{esc(t["preview"])}</th>'
-             f'<th>{esc(t["kind"])}</th><th>{esc(t["run"])}</th><th>{esc(t["size"])}</th><th>{esc(t["dims"])}</th>'
-             f'<th>{esc(t["time"])}</th><th>{esc(t["origin"])}</th><th>SHA-256</th><th>{esc(t["cited"])}</th>'
-             f'<th>{esc(t["status"])}</th></tr></thead><tbody>']
+             f'<input type="search" data-ef="q" placeholder="{esc(t["ev_search"])}" aria-label="{esc(t["ev_search"])}" aria-describedby="evidence-count">'
+             f'<button type="button" class="btn" data-act="reset-evidence">{esc(t["reset"])}</button></div>',
+             filter_status("evidence", len(record["artifacts"]), t),
+             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="evidence"><table class="sortable">'
+             f'<caption class="sr-only">{esc(t["index"])}</caption><thead><tr><th scope="col">ID</th><th scope="col">{esc(t["preview"])}</th>'
+             f'<th scope="col">{esc(t["kind"])}</th><th scope="col">{esc(t["run"])}</th><th scope="col">{esc(t["size"])}</th><th scope="col">{esc(t["dims"])}</th>'
+             f'<th scope="col">{esc(t["time"])}</th><th scope="col">{esc(t["origin"])}</th><th scope="col">SHA-256</th><th scope="col">{esc(t["cited"])}</th>'
+             f'<th scope="col">{esc(t["status"])}</th></tr></thead><tbody>']
     for art in record["artifacts"]:
         intact = art["id"] not in broken
         thumb = (f'<a href="#lb-{esc(art["id"])}"><img class="thumb" loading="lazy" src="{href(art)}" alt="{esc(art["id"])}"></a>'
@@ -1696,7 +1765,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
             origin = f'← {art["derived_from"]}'
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
-        parts.append(f'<tr data-kind="{esc(art["kind"])}" data-uncited="{int(uncited)}" data-broken="{int(not intact)}">'
+        parts.append(f'<tr data-kind="{esc(art["kind"])}" data-uncited="{int(uncited)}" data-broken="{int(not intact)}" id="{esc(art["id"])}">'
                      f'<td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
                      f'<td class="nw">{esc(art["kind"])}</td>'
                      f'<td class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
@@ -1825,34 +1894,70 @@ def next_moves(c, result, t):
         moves.append(f'<span class="move"><strong>{esc(lvl)}</strong> {chip(status)} {esc(what)}'
                      f'<span class="next">{esc(t["next"])}: {esc(step)}'
                      + (f'<code class="cmd">{esc(command)}</code>' if command else "") + "</span></span>")
+    if result["effective"] == result["computed"] and result["computed"] not in ("Verified", "NotApplicable") and (
+            "use_cases" in result and (not result["use_cases"] or
+                                      any(r["status"] != "Verified" for r in result["use_cases"].values()))):
+        moves.append(f'<span class="move"><strong>{esc(t["use_cases"])}</strong>'
+                     f'<span class="next">{esc(t["next"])}: {esc(t["review_use_cases"])}</span></span>')
     note = verdict_reason(c, result)
     if not moves:
-        return f'<span class="note">{esc(note)}</span>'
+        steps = criterion_steps(result, t)
+        return (f'<span class="note">{esc(verdict_reason(c, result, t))}</span>'
+                + (f'<span class="next">{esc(t["next"])}: {esc(" ".join(steps))}</span>' if steps else ""))
     return "".join(moves) + (f'<details class="raw"><summary>{esc(t["note_detail"])}</summary>'
                              f'<span class="note">{esc(note)}</span></details>')
 
 
-NEXT_EN = {code: step for code, (_, step, _) in TEXT["en"]["causes"].items()}
+def criterion_steps(result, t):
+    """Actions implied by the effective verdict, including gaps outside individual levels."""
+    if result["effective"] in ("Verified", "NotApplicable"):
+        return []
+    if result["effective"] != result["computed"]:
+        return [t["review_declaration"]]
+    steps = [t["causes"][code][1] for *_, code in level_gaps(result)]
+    if "use_cases" in result and (not result["use_cases"] or
+                                  any(r["status"] != "Verified" for r in result["use_cases"].values())):
+        steps.append(t["review_use_cases"])
+    if not steps:
+        steps.append(t["plan_levels"] if not result["levels"] else t["causes"]["other"][1])
+    return list(dict.fromkeys(steps))
 
 
-def verdict_reason(c, result):
+def verdict_reason(c, result, t=None):
     """Why a criterion is not Verified: its rationale when declared out of scope or more cautious than
     the evidence, else its evidence gaps."""
+    t = t or TEXT["en"]
     if result["computed"] == "NotApplicable":
-        return c.get("rationale", "") or "no rationale recorded"
+        return c.get("rationale", "") or t["no_rationale"]
     if result["effective"] != result["computed"]:
-        return f"declared {result['effective']} (evidence: {result['computed']}); {c.get('rationale', '')}".rstrip("; ")
+        return (t["declared_reason"].format(effective=result["effective"], computed=result["computed"])
+                + (f'; {c["rationale"]}' if c.get("rationale") else ""))
     if result["computed"] == "Verified":
         return ""   # every required level is ok: nothing to explain
     reasons = [f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok"]
     if "use_cases" in result:
         if not result["use_cases"]:
-            reasons.append("not covered by a planned use case")
+            reasons.append(t["no_use_case"])
         for uid, use_case in result["use_cases"].items():
             if use_case["status"] != "Verified":
                 reasons.extend(f"{uid}: {problem}" for problem in
                                (use_case.get("problems") or [use_case["status"]]))
-    return "; ".join(reasons) or ("incomplete evidence" if result["levels"] else "no required levels")
+    return "; ".join(reasons) or (t["incomplete_evidence"] if result["levels"] else t["no_levels"])
+
+
+def readable_reason(c, result, t):
+    """Localized level causes without dropping independent use-case gaps or cautious verdicts."""
+    if result["computed"] in ("Verified", "NotApplicable") or result["effective"] != result["computed"]:
+        return verdict_reason(c, result, t) or t["verified_reason"]
+    reasons = [f'{lvl}: {t["causes"][code][0]}' for lvl, _, _, code in level_gaps(result)]
+    if "use_cases" in result:
+        if not result["use_cases"]:
+            reasons.append(t["no_use_case"])
+        for uid, use_case in result["use_cases"].items():
+            if use_case["status"] != "Verified":
+                reasons.extend(f"{uid}: {problem}" for problem in
+                               (use_case.get("problems") or [use_case["status"]]))
+    return "; ".join(reasons) or verdict_reason(c, result, t)
 
 
 def verdict_tally(evaluation):
@@ -1862,24 +1967,33 @@ def verdict_tally(evaluation):
     return tally
 
 
-def summary_lines(record, evaluation):
+def summary_lines(record, evaluation, t=None, broken=None, gate=None):
+    t = t or TEXT["en"]
     tally = verdict_tally(evaluation)
-    lines = [" · ".join(f"{verdict} {count}" for verdict, count in tally.items() if count)
-             or "no acceptance criteria"]
+    counts = " · ".join(f"{verdict} {count}" for verdict, count in tally.items() if count) or t["empty"]
+    meta = record.get("meta", {})
+    heading = f'{t["feature"]}: {meta["feature"]} · ' if meta.get("feature") else ""
+    if gate is not None:
+        tone, _ = conclusion(tally, broken or {}, gate)
+        heading = f'{t[tone]} · ' + heading
+    lines = [one_line(heading + counts)]
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         if result["effective"] == "Verified":
             continue
-        steps = list(dict.fromkeys(NEXT_EN[code] for *_, code in level_gaps(result)))
-        lines.append(f"{c['id']} {result['effective']}: {one_line(verdict_reason(c, result))}"
-                     + (f" → next: {one_line('; '.join(steps))}" if steps else ""))
+        steps = criterion_steps(result, t)
+        requirement = f'{c["statement"]} — ' if c.get("statement") else ""
+        lines.append(one_line(f"{c['id']} {result['effective']}: {requirement}{verdict_reason(c, result, t)}"
+                              + (f' → {t["cli_next"]}: {"; ".join(steps)}' if steps else "")))
+    if gate is not None:
+        lines.append(one_line(f'{t["md_gate"]}: ' + (counted(t, "gate_n", len(gate)) if gate else t["gate_ok"])))
     return lines
 
 
 def conclusion(tally, broken, gate):
     """The page's answer to "is there a problem?": bad when a criterion failed or evidence changed,
-    warn when something is unverified or the gate objects, good otherwise. Returns the tone and the
-    message keys with their counts."""
+    warn when something is unverified or the gate objects, neutral when every criterion is out of
+    scope, good otherwise. Returns the tone and the message keys with their counts."""
     total = sum(tally.values())
     unverified = tally["Partial"] + tally["Unverified"]
     applicable = total - tally["NotApplicable"]
@@ -1890,6 +2004,8 @@ def conclusion(tally, broken, gate):
         tone, lines = "warn", [("empty", 0)]
     elif unverified or gate:
         tone, lines = "warn", [("open_body", unverified)] + ([("no_failure", 0)] if unverified else [])
+    elif not applicable:
+        tone, lines = "neutral", [("na_body", total)]
     else:
         tone, lines = "good", [("good_body", applicable)]
     lines = [(k, n) for k, n in lines if n or k in ("empty", "no_failure", "good_body")]
@@ -1929,7 +2045,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
-             f'<p class="lead">{esc(lead)}</p></div></div>',
+             f'<p class="lead">{esc(lead)}</p><p class="scope">{esc(t["report_scope"])}</p></div></div>',
              '<div class="kpis">' + "".join(
                  f'<dl class="kpi{" " + mood if mood else ""}"><dt>{esc(label)}</dt><dd>{value}</dd></dl>'
                  for label, value, mood in kpis) + "</div>"]
@@ -1945,7 +2061,9 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
                  f'{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
                  + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
                  + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
-                 + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p></section>")
+                 + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p>"
+                 + f'<p class="report-links"><a class="btn" href="summary.html">{esc(t["client_summary"])}</a>'
+                 + f'<a class="btn" href="#criteria">{esc(t["criteria"])}</a></p></section>')
     # What a reader must look at, most urgent first; nothing when the conclusion is good.
     pending = sorted((c for c in record["criteria"] if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")),
                      key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]])
@@ -2025,17 +2143,28 @@ def action_lists(record, t):
     return "".join(parts) + "</div></section>"
 
 
+def filter_status(kind, total, t):
+    return (f'<p class="filter-count js-only" id="{kind}-count" role="status" aria-live="polite" aria-atomic="true" '
+            f'data-count="{kind}" data-label="{esc(t["showing"])}">'
+            f'{esc(t["showing"].format(shown=total, total=total))}</p>')
+
+
 def criteria_matrix(record, evaluation, tally, t):
     # Only levels some criterion requires get a column, and the reason sits under the criterion,
     # so a verdict and why it holds stay in one view at desktop widths.
     used = [lvl for lvl in LEVELS if any(lvl in r["levels"] for r in evaluation.values())]
     parts = [f'<h2 id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
+             f'<details class="reading-guide"><summary>{esc(t["reading_guide"])}</summary>'
+             + "".join(f'<p class="note">{esc(t[key])}</p>' for key in ("verdict_legend", "level_legend", "gate_legend")) + "</details>",
              f'<div class="toolbar js-only"><div class="seg" role="group" aria-label="{esc(t["verdicts_label"])}">'
              f'<button type="button" class="btn" data-vf="all" aria-pressed="true">{esc(t["all"])}</button>'
              f'<button type="button" class="btn" data-vf="issues" aria-pressed="false">{esc(t["issues"])}</button></div>'
-             f'<input type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-label="{esc(t["search"])}"></div>',
-             f'<div class="wrap"><table class="sortable"><thead><tr><th>ID</th><th>{esc(t["effective"])}</th>'
-             + "".join(f"<th>{esc(lvl)}</th>" for lvl in used) + '</tr></thead><tbody>']
+             f'<input type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-label="{esc(t["search"])}" aria-describedby="criteria-count">'
+             f'<button type="button" class="btn" data-act="reset-criteria">{esc(t["reset"])}</button></div>',
+             filter_status("criteria", len(record["criteria"]), t),
+             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="criteria"><table class="sortable">'
+             f'<caption class="sr-only">{esc(t["criteria_caption"])}</caption><thead><tr><th scope="col">ID</th><th scope="col">{esc(t["effective"])}</th>'
+             + "".join(f'<th scope="col">{esc(lvl)}</th>' for lvl in used) + '</tr></thead><tbody>']
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         cells = "".join(
@@ -2064,24 +2193,31 @@ def md_cell(value):
         str.maketrans({char: "\\" + char for char in "\\`*_{}[]()#+-.!|~"}))
 
 
-def pr_markdown(record, evaluation, gate, digest, t):
+def pr_markdown(record, evaluation, gate, digest, t, broken=None):
     """The verification as Markdown for a pull request: the scope (feature, head, base), the verdicts,
-    why each criterion is not Verified, the gate as of rendering, the record's SHA-256 with how to
-    check it, and the scope sentence. No badge, no local path."""
+    every requirement and its effective verdict, reasons and next actions, the gate as of rendering,
+    the record's SHA-256 with how to check it, and the scope sentence. No generated local paths."""
     meta = record["meta"]
     tally = verdict_tally(evaluation)
+    tone, messages = conclusion(tally, broken or {}, gate)
+    lead = ("" if t is TEXT["ja"] else " ").join(counted(t, key, n) for key, n in messages)
     lines = [f'### {t["md_title"]}: {md_cell(meta.get("feature", ""))}', "",
+             f'**{t["conclusion"]}: {t[tone]}** — {lead}', "",
              f'- {t["head"]}: `{meta["head"][:12]}`' + (f' · {t["base"]}: `{meta["base"][:12]}`' if meta.get("base") else ""),
              f'- {t["summary"]}: ' + (" · ".join(f"{v} {n}" for v, n in tally.items() if n) or t["empty"]),
              f'- {t["md_gate"]}: ' + (counted(t, "gate_n", len(gate)) if gate else t["gate_ok"])]
-    pending = [c for c in record["criteria"] if evaluation[c["id"]]["effective"] != "Verified"]
-    if pending:
-        lines += ["", f'| ID | {t["effective"]} | {t["reason"]} |', "|---|---|---|"]
-        for c in sorted(pending, key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]]):
+    if record["criteria"]:
+        lines += ["", f'| ID | {t["statement"]} | {t["effective"]} | {t["reason"]} | {t["next"]} |', "|---|---|---|---|---|"]
+        for c in sorted(record["criteria"], key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]]):
             result = evaluation[c["id"]]
-            gaps = [f'{lvl}: {t["causes"][code][0]}' for lvl, _, _, code in level_gaps(result)]
-            reason = "; ".join(gaps) or verdict_reason(c, result)
-            lines.append(f'| {c["id"]} | {result["effective"]} | {md_cell(reason)} |')
+            cells = (c.get("statement", ""), result["effective"], readable_reason(c, result, t),
+                     "; ".join(criterion_steps(result, t)) or "—")
+            # Keep stable IDs searchable in the Markdown source as well as the rendered table.
+            cid = md_cell(c["id"]).replace("\\-", "-")
+            lines.append(f"| {cid} | " + " | ".join(md_cell(cell) for cell in cells) + " |")
+    for section in ("decisions", "limitations", "next_steps"):
+        if record.get(section):
+            lines += ["", f'#### {t[section]}', ""] + [f'- {md_cell(item)}' for item in record[section]]
     if gate:
         lines += ["", f'<details><summary>{t["md_violations"]}</summary>', ""]
         lines += [f"- {md_cell(v)}" for v in gate] + ["", "</details>"]
@@ -2140,6 +2276,7 @@ def render_locked(out, lang, markdown=False):
              'base-uri \'none\'; form-action \'none\'">',
              f'<meta name="verify-scan-source" content="sha256:{digest}">',
              f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
+             f'<a class="skip-link" href="#report-main">{esc(t["skip"])}</a>',
              f'<header class="top {tone}"><div class="top-in"><a class="brand" href="#overview">'
              f'<span class="logo" aria-hidden="true">{ICON[tone]}</span><span class="brand-t"><b>{esc(t["title"])}</b>'
              f'<span>{esc(meta.get("feature", ""))}</span></span></a>'
@@ -2148,7 +2285,7 @@ def render_locked(out, lang, markdown=False):
              f'<button type="button" class="btn" data-act="theme" data-label-auto="{esc(t["theme_auto"])}" '
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
-             f'<div class="shell">{side}<main>',
+             f'<div class="shell">{side}<main id="report-main" tabindex="-1">',
              top, lineage(record, evaluation, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
              schema_section(out, record, broken, gate, t),
@@ -2163,19 +2300,21 @@ def render_locked(out, lang, markdown=False):
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, uncounted, cited_tests, t))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'
-                 f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>'
+                 f'<button type="button" class="btn to-top js-only" data-act="top" hidden>↑ {esc(t["top"])}</button>'
                  '<p class="sr-only" role="status" data-live></p>')
     images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
     parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))
     parts.append(f"<script>{SCRIPT}</script></body></html>\n")
     atomic_write(out / "dashboard.html", "".join(parts))
-    print(one_line(f"rendered {out / 'dashboard.html'}"))
     from summary import render_summary
-    render_summary(out, record, evaluation, broken, gate, digest, lang)
+    # Redirect generation notices together: --markdown stdout is a reusable document.
+    with redirect_stdout(sys.stderr if markdown else sys.stdout):
+        print(one_line(f"rendered {out / 'dashboard.html'}"))
+        render_summary(out, record, evaluation, broken, gate, digest, lang)
     if markdown:
-        print(pr_markdown(record, evaluation, gate, digest, t))
+        print(pr_markdown(record, evaluation, gate, digest, t, broken))
         return
-    for line in summary_lines(record, evaluation):
+    for line in summary_lines(record, evaluation, t, broken, gate):
         print(line)
     for uid, result in use_case_results.items():
         print(one_line(f'{uid} {result["status"]}: ' + '; '.join(result.get("problems", []))))

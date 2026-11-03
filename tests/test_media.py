@@ -1218,7 +1218,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn(f"script-src 'sha256-{render.SCRIPT_HASH}'", page)
         self.assertEqual(render.SCRIPT_HASH, base64.b64encode(hashlib.sha256(render.SCRIPT.encode()).digest()).decode())
         self.assertIn("Partial 1", text)                    # the more cautious declared verdict is counted
-        self.assertIn("AC-001 Partial: declared Partial (evidence: Verified)", text)
+        self.assertIn("AC-001 Partial: The cart shows the total — declared Partial (evidence: Verified)", text)
 
     def test_each_image_pair_switches_between_2up_swipe_onion_skin_and_difference(self):
         self.full_run()
@@ -1496,14 +1496,14 @@ class Dashboard(unittest.TestCase):
                                   "verdict": "Partial"}]})
         _, text = self.page()
         self.assertIn("Partial 1", text)
-        self.assertIn("AC-001 Partial: e2e: no evidence cited", text)
+        self.assertIn("AC-001 Partial: total — e2e: no evidence cited", text)
 
     def test_summary_gives_the_rationale_of_a_not_applicable_criterion(self):
         self.merge({"criteria": [{"id": "AC-001", "statement": "Old export", "levels": ["unit"],
                                   "verdict": "NotApplicable", "rationale": "export was removed"}],
                     "decisions": ["AC-001 is out of scope"]})
         page, text = self.page()
-        self.assertIn("AC-001 NotApplicable: export was removed", text)
+        self.assertIn("AC-001 NotApplicable: Old export — export was removed", text)
         self.assertNotIn("no evidence cited", text)
 
     def test_summary_gives_a_reason_for_every_criterion_it_names(self):
@@ -1514,9 +1514,9 @@ class Dashboard(unittest.TestCase):
             {"artifact": "ART-009", "level": "visual", "state": "before", "expected": "the old total",
              "observed": "the old total", "matches": True}]}]})
         _, text = self.page()
-        self.assertIn("AC-001 Unverified: no required levels", text)
+        self.assertIn("AC-001 Unverified: total — no required levels", text)
         # A cited before picture is evidence; what is missing is the picture after the change.
-        self.assertIn("AC-002 Unverified: unit: no evidence cited; visual: no after visual at the pinned head cited",
+        self.assertIn("AC-002 Unverified: export — unit: no evidence cited; visual: no after visual at the pinned head cited",
                       text)
 
     def test_a_non_utf8_name_in_the_record_is_printed_as_its_escape(self):

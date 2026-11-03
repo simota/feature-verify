@@ -41,12 +41,60 @@ class MarkdownText(unittest.TestCase):
                 report = render.pr_markdown(record, evaluation, gate, "b" * 64, render.TEXT[lang])
                 self.assertIn(r"\*\*Account\*\* &lt;br&gt; status \#\#\#", report.splitlines()[0])
                 rows = [line for line in report.splitlines() if line.startswith("| AC-")]
-                self.assertEqual(rows, [r"| AC-001 | NotApplicable | Skip &lt;br&gt; until A &amp;amp; B are ready \| \`quoted\` |"])
+                self.assertEqual(rows, [r"| AC-001 |  | NotApplicable | Skip &lt;br&gt; until A &amp;amp; B are ready \| \`quoted\` | — |"])
                 self.assertEqual(report.count("<details>"), 1)
                 self.assertEqual(report.count("</details>"), 1)
                 self.assertNotIn("<br>", report)
                 self.assertNotIn("<summary>Injected</summary>", report)
                 self.assertIn(r"&lt;/details&gt;&lt;details&gt;&lt;summary&gt;Injected&lt;/summary&gt; \*\*oops\*\* &amp;amp;", report)
+
+    def test_level_and_use_case_gaps_both_keep_their_reason_and_action(self):
+        record = {"meta": {"feature": "Orders", "head": "a" * 40},
+                  "criteria": [{"id": "AC-001", "statement": "Persist the order"}]}
+        result = {"effective": "Failed", "computed": "Failed",
+                  "levels": {"e2e": ("failed", "journey::order is flaky: failed in RUN-002")},
+                  "use_cases": {"UC-001": {"status": "Failed", "problems": ["CP-002: actual mismatch"]}}}
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                t = render.TEXT[lang]
+                report = render.pr_markdown(record, {"AC-001": result}, [], "b" * 64, t)
+                self.assertIn(render.md_cell("UC-001: CP-002: actual mismatch"), report)
+                self.assertIn(render.md_cell(t["causes"]["test_failed"][0]), report)
+                self.assertIn(render.md_cell(t["causes"]["test_failed"][1]), report)
+                self.assertIn(render.md_cell(t["review_use_cases"]), report)
+                attention = render.next_moves(record["criteria"][0], result, t)
+                self.assertIn(render.esc(t["review_use_cases"]), attention)
+
+    def test_cautious_failed_verdict_is_not_presented_as_an_observed_failure(self):
+        record = {"meta": {"feature": "Orders", "head": "a" * 40},
+                  "criteria": [{"id": "AC-001", "statement": "Persist the order", "rationale": "Await sign-off"}]}
+        result = {"effective": "Failed", "computed": "Verified", "levels": {"unit": ("ok", "passed")}}
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                t = render.TEXT[lang]
+                report = render.pr_markdown(record, {"AC-001": result}, [], "b" * 64, t)
+                self.assertIn(render.counted(t, "bad_failed", 1), report)
+                self.assertIn(render.md_cell(t["declared_reason"].format(effective="Failed", computed="Verified")), report)
+                self.assertIn(render.md_cell(t["review_declaration"]), report)
+                self.assertNotIn("shows a failure", report)
+                self.assertNotIn("失敗が見つかりました", report)
+
+    def test_broken_evidence_changes_the_shared_conclusion_even_when_criteria_pass(self):
+        record = {"meta": {"feature": "Orders", "head": "a" * 40},
+                  "criteria": [{"id": "AC-001", "statement": "Persist the order"}],
+                  "decisions": ["Approve **scope** | <script>no</script>"],
+                  "limitations": ["No production traffic"], "next_steps": ["Review before release"]}
+        evaluation = {"AC-001": {"effective": "Verified", "computed": "Verified", "levels": {}}}
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                t = render.TEXT[lang]
+                report = render.pr_markdown(record, evaluation, [], "b" * 64, t, {"ART-001": "missing"})
+                self.assertIn(render.counted(t, "bad_broken", 1), report)
+                self.assertNotIn(render.counted(t, "good_body", 1), report)
+                for section in ("decisions", "limitations", "next_steps"):
+                    self.assertIn(t[section], report)
+                    self.assertIn(render.md_cell(record[section][0]), report)
+                self.assertNotIn("<script>", report)
 
 
 if __name__ == "__main__":

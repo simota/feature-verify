@@ -102,12 +102,15 @@ class NextMoves(unittest.TestCase):
             {"run": "RUN-002", "test": "cart.test_total", "level": "e2e"}]}]})
         code, text = fixtures.quiet(render.main, str(fixture.out))
         self.assertEqual(code, 0, text)
-        self.assertIn("→ next: Run the same test once more at head, without retries", text)
+        self.assertIn("→ 次の一手: 同じテストを head でもう一度、リトライなしで実行します", text)
         page = (fixture.out / "dashboard.html").read_text()          # the record's language: ja
         self.assertIn("安定した通過が 2 回に届いていません", page)
         self.assertIn("次の一手: 同じテストを head でもう一度、リトライなしで実行します", page)
         self.assertIn("run_capture.py &lt;out&gt; --level e2e --label head", page)
         self.assertIn('<details class="raw"><summary>注記</summary>', page)
+        code, text = fixtures.quiet(render.main, str(fixture.out), "--lang", "en")
+        self.assertEqual(code, 0, text)
+        self.assertIn("→ next: Run the same test once more at head, without retries", text)
 
 
     def test_markdown_for_a_pull_request_keeps_scope_gate_and_digest(self):
@@ -122,7 +125,7 @@ class NextMoves(unittest.TestCase):
         self.assertEqual(code, 0, text)
         digest = __import__("hashlib").sha256((fixture.out / "verification.json").read_bytes()).hexdigest()
         self.assertIn("### Verification: cart total", text)
-        self.assertIn("| AC-001 | Partial | e2e: No evidence is cited |", text)
+        self.assertIn(r"| AC-001 | The cart \| total | Partial | e2e: No evidence is cited |", text)
         self.assertIn("- Gate (as rendered, without the output-set and stamp checks): ", text)
         self.assertIn("<details><summary>Open violations</summary>", text)
         self.assertIn(f"SHA-256 of verification.json: `{digest}`", text)

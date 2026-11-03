@@ -11,7 +11,7 @@ did not run the verification:
   their counts
 - every criterion that is not Verified or NotApplicable, most urgent first, with why in fixed words:
   which required level is not `ok` and its state, a use case that failed it or is still open, or that the
-  declared verdict is more cautious than the evidence
+  declared verdict is more cautious than the evidence, and a next action built from those same states
 - every criterion with its statement, effective verdict and the state of each required level, then
   what each state means
 - the before and after of each criterion's screen and video level: the observation the dashboard's
@@ -41,18 +41,33 @@ MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif"
 
 TEXT = {
     "ja": {"title": "検証サマリー", "conclusion": "結論", "good": "検証済み",
-           "warn": "検証未完了", "bad": "問題あり",
+           "warn": "検証未完了", "bad": "問題あり", "neutral": "検証対象なし",
+           "na_body": "受け入れ基準 {n} 件はすべて対象外です。検証済みの対象はありません。",
+           "scope": "この結論は、記録された受け入れ基準と対象コミットの範囲に限ります。範囲外の動作を保証するものではありません。",
+           "navigation": "サマリー内の移動", "skip": "本文へ移動",
            "good_body": "受け入れ基準 {n} 件すべてが、記録された証拠によって検証されました。",
            "na_note": "（対象外 {n} 件）",
-           "bad_failed": "受け入れ基準 {n} 件で、要求どおりに動作しないことが確認されました。",
+           "bad_failed": "受け入れ基準 {n} 件の判定が Failed です。",
            "bad_broken": "証拠ファイル {n} 件が収集時から変更または欠落しています。",
            "open_body": "受け入れ基準 {n} 件はまだ十分に検証されていません。",
            "no_failure": "要求に反する動作は見つかっていません。",
            "gate_body": "機械検査で未解決の指摘が {n} 件あります。",
            "empty": "受け入れ基準が記録されていません。",
-           "overview": "概要", "feature": "対象機能", "head": "検証したコミット", "base": "比較した変更前",
+           "overview": "概要", "feature": "対象機能", "head": "対象コミット", "base": "比較した変更前",
            "created": "作成日", "count": "受け入れ基準", "count_n": "{n} 件", "verdicts": "判定の内訳",
-           "pending": "未達の受け入れ基準", "criteria": "受け入れ基準ごとの結果",
+           "pending": "未達の受け入れ基準", "criteria": "受け入れ基準ごとの結果", "next": "次の対応",
+           "action_level": "{level}：{action}",
+           "status_actions": {"failed": "要求と異なる結果を修正し、再検証してください。",
+                              "weak": "回数・再現性などの不足している確認を補い、再検証してください。",
+                              "missing": "必要な検証を実施し、結果の証拠を記録してください。"},
+           "action_declared": "慎重な判定の理由と、追加確認の要否を検証者に確認してください。",
+           "action_unplanned": "必要な検証の種類と完了条件を確定し、検証を実施してください。",
+           "action_use_case_failed": "不一致のある利用シナリオを修正し、再検証してください。",
+           "action_use_case_open": "未完了の利用シナリオを最後まで検証してください。",
+           "action_evidence": "不足している証拠を確認し、必要な検証を完了してください。",
+           "action_gate": "機械検査の指摘を検証担当者が確認し、証拠とレポートを再生成してください。",
+           "action_broken": "変更または欠落した証拠を再収集し、検証をやり直してください。",
+           "action_empty": "受け入れ基準と検証範囲を定めてから、検証を実施してください。",
            "statement": "要求", "verdict": "判定", "breakdown": "検証の内訳",
            "verdict_names": {"Verified": "検証済み", "Partial": "一部検証", "Unverified": "未検証",
                              "Failed": "失敗", "NotApplicable": "対象外"},
@@ -80,12 +95,16 @@ TEXT = {
            "integrity_body": "この文書は検証記録 {record}（SHA-256 {sha}）から生成されました。"
                              "詳細な証拠は同じ出力に含まれる dashboard.html と検証記録で確認できます。"},
     "en": {"title": "Verification summary", "conclusion": "Conclusion", "good": "Verified",
-           "warn": "Verification not complete", "bad": "Problems found",
+           "warn": "Verification not complete", "bad": "Problems found", "neutral": "No applicable criteria",
+           "na_body": ("The one acceptance criterion is out of scope. No applicable criterion was verified.",
+                       "All {n} acceptance criteria are out of scope. No applicable criterion was verified."),
+           "scope": "This conclusion covers only the recorded acceptance criteria and the identified commit. It does not establish behaviour outside that scope.",
+           "navigation": "Summary navigation", "skip": "Skip to main content",
            "good_body": ("The one acceptance criterion is verified by recorded evidence.",
                          "All {n} acceptance criteria are verified by recorded evidence."),
            "na_note": " ({n} not applicable)",
-           "bad_failed": ("{n} acceptance criterion was shown not to behave as required.",
-                          "{n} acceptance criteria were shown not to behave as required."),
+           "bad_failed": ("{n} acceptance criterion has a Failed verdict.",
+                          "{n} acceptance criteria have a Failed verdict."),
            "bad_broken": ("{n} evidence file changed or went missing since capture.",
                           "{n} evidence files changed or went missing since capture."),
            "open_body": ("{n} acceptance criterion is not fully verified yet.",
@@ -93,9 +112,21 @@ TEXT = {
            "no_failure": "No behaviour contrary to the requirements was found.",
            "gate_body": ("The automated checks report {n} open issue.", "The automated checks report {n} open issues."),
            "empty": "No acceptance criteria are recorded.",
-           "overview": "Overview", "feature": "Feature", "head": "Verified commit", "base": "Compared with",
+           "overview": "Overview", "feature": "Feature", "head": "Recorded commit", "base": "Compared with",
            "created": "Date", "count": "Acceptance criteria", "count_n": "{n}", "verdicts": "Verdicts",
-           "pending": "Acceptance criteria not met", "criteria": "Results by acceptance criterion",
+           "pending": "Acceptance criteria not met", "criteria": "Results by acceptance criterion", "next": "Next action",
+           "action_level": "{level}: {action}",
+           "status_actions": {"failed": "Fix the result that differs from the requirement, then verify it again.",
+                              "weak": "Complete the missing checks for repeats, stability or similar, then verify again.",
+                              "missing": "Run the required verification and record its evidence."},
+           "action_declared": "Ask the assessor why the verdict is more cautious and whether further checks are needed.",
+           "action_unplanned": "Define the required evidence kinds and completion criteria, then run the verification.",
+           "action_use_case_failed": "Fix the failing use-case scenario, then verify it again.",
+           "action_use_case_open": "Complete verification of the unfinished use-case scenarios.",
+           "action_evidence": "Identify the missing evidence and complete the required verification.",
+           "action_gate": "Have the verification owner review the automated findings, then regenerate the evidence and report.",
+           "action_broken": "Capture the changed or missing evidence again and repeat the verification.",
+           "action_empty": "Define the acceptance criteria and verification scope before running the verification.",
            "statement": "Requirement", "verdict": "Verdict", "breakdown": "Evidence by kind",
            "verdict_names": {"Verified": "Verified", "Partial": "Partially verified", "Unverified": "Unverified",
                              "Failed": "Failed", "NotApplicable": "Not applicable"},
@@ -133,6 +164,13 @@ CSS = """
 --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box}body{margin:0;background:#eef1f4;color:var(--fg);font:14px/1.7 var(--sans);overflow-wrap:anywhere}
 main{max-width:900px;margin:24px auto;background:#fff;padding:48px 56px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+a{color:#0969da;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+a:focus-visible,[tabindex]:focus-visible{outline:3px solid #0969da;outline-offset:4px}
+.skip{position:absolute;left:16px;top:8px;transform:translateY(-200%);background:#fff;padding:8px 12px;z-index:1}
+.skip:focus{transform:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.doc-nav{display:flex;gap:8px 18px;flex-wrap:wrap;margin-top:14px;font-size:12px}
+[id]{scroll-margin-top:16px}
 code{font:.92em var(--mono)}
 .doc-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid var(--fg);padding-bottom:12px}
 .doc-head>div,.concl>div,dl.facts>div,.pair .head>*,.pair .sides>figure{min-width:0}
@@ -141,10 +179,14 @@ code{font:.92em var(--mono)}
 h2{font-size:16px;margin:36px 0 12px}
 .concl{margin-top:24px;border-radius:8px;padding:20px 24px;display:flex;gap:18px;border:1px solid #aceebb;background:#f6fff8}
 .concl.warn{border-color:#f5e0a0;background:#fffbea}.concl.bad{border-color:#ffcecb;background:#fff5f5}
+.concl.neutral{border-color:var(--line);background:var(--soft)}
 .concl .icon{flex:none;width:44px;height:44px;border-radius:50%;color:#fff;font:700 24px/44px var(--sans);text-align:center;background:var(--ok)}
 .concl.warn .icon{background:var(--amber)}.concl.bad .icon{background:var(--bad)}
+.concl.neutral .icon{background:var(--muted)}
 .concl .label{margin:0;font-size:12px;color:var(--muted)}.concl p{margin:0}
 .concl .tone{margin:0 0 4px;font-size:20px;font-weight:700;color:var(--ok)}.concl.warn .tone{color:var(--weak)}.concl.bad .tone{color:var(--bad)}
+.concl.neutral .tone{color:var(--muted)}.concl .scope{margin-top:10px;font-size:12px;color:var(--muted)}
+.concl .follow-up{margin-top:10px;font-size:13px}
 dl.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));border:1px solid var(--line);border-radius:8px;margin:0}
 dl.facts div{padding:12px 16px;border-right:1px solid var(--line)}dl.facts div:last-child{border-right:0}
 dl.facts dt{font-size:11px;color:var(--muted)}dl.facts dd{margin:2px 0 0;font-weight:600}
@@ -159,6 +201,8 @@ ol.pending{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .pend.Failed{border-left-color:var(--bad)}.pend.Unverified{border-left-color:var(--grey)}
 .pend .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pend .stmt{margin:2px 0;font-weight:600}
 .pend .why{margin:0;font-size:13px;color:var(--muted)}
+.pend .next{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px}
+.pend ul{margin:4px 0 0;padding-left:1.2em;font-size:13px}.pend li+li{margin-top:3px}
 .cid{font:600 12px var(--mono);white-space:nowrap}
 .v{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:10px;white-space:nowrap}
 .v.Verified{background:#dafbe1;color:var(--ok)}.v.Partial{background:#fff8c5;color:var(--weak)}
@@ -185,10 +229,13 @@ footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin
 footer b{color:var(--fg)}footer code{font-size:11px;word-break:break-all}
 @media screen and (max-width:600px){body{background:#fff}main{margin:0;padding:20px 16px;box-shadow:none}
 .doc-head{flex-wrap:wrap;align-items:flex-start}.doc-head .meta{text-align:left;white-space:normal}.concl{padding:16px;gap:12px}
-table,tbody,tr,td{display:block}thead{display:none}tr{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
+table,tbody,tr,td{display:block}
+thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+tr{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
 td{border:0;padding:4px 0}td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--muted)}
 td.num{text-align:left}.pair .sides{grid-template-columns:1fr}}
 @media print{body{background:#fff}main{margin:0;padding:0;box-shadow:none;max-width:none}
+.skip,.doc-nav{display:none}a{color:inherit;text-decoration:none}
 .pend,tr,.concl{break-inside:avoid}h2{break-after:avoid}thead{display:table-header-group}}
 """
 
@@ -213,6 +260,30 @@ def by_urgency(record, evaluation):
     return sorted(record["criteria"], key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]])
 
 
+def next_actions(cid, result, t):
+    """Client-safe actions from structured states only, never evaluator notes or free-text advice."""
+    if result["effective"] in ("Verified", "NotApplicable"):
+        return []
+    if result["effective"] != result["computed"]:
+        return [t["action_declared"]]
+    actions = []
+    for lvl in LEVELS:
+        if lvl not in result["levels"]:
+            continue
+        status = result["levels"][lvl][0]
+        if status != "ok":
+            actions.append(t["action_level"].format(level=t["level_names"][lvl], action=t["status_actions"][status]))
+    if not result["levels"]:
+        actions.append(t["action_unplanned"])
+    use_cases = result.get("use_cases")
+    if use_cases is not None:
+        if any(cid in u.get("failed_criteria", ()) for u in use_cases.values()):
+            actions.append(t["action_use_case_failed"])
+        elif not use_cases or any(u["status"] != "Verified" for u in use_cases.values()):
+            actions.append(t["action_use_case_open"])
+    return actions or [t["action_evidence"]]
+
+
 def verdict(name, t):
     return f'<span class="v {esc(name)}">{esc(t["verdict_names"][name])}</span>'
 
@@ -223,7 +294,7 @@ def overview(record, tally, t):
     if meta.get("base"):
         facts.append((t["base"], f'<code>{esc(meta["base"][:12])}</code>'))
     facts.append((t["count"], esc(t["count_n"].format(n=len(record["criteria"])))))
-    parts = [f'<h2>{esc(t["overview"])}</h2><dl class="facts">'
+    parts = [f'<h2 id="overview">{esc(t["overview"])}</h2><dl class="facts">'
              + "".join(f"<div><dt>{esc(label)}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"]
     shown = [(v, n) for v, n in tally.items() if n]
     if shown:
@@ -238,17 +309,20 @@ def overview(record, tally, t):
 
 def pending(record, evaluation, t):
     items = [f'<li class="pend {esc(evaluation[c["id"]]["effective"])}"><div class="head">'
-             f'<span class="cid">{esc(c["id"])}</span>{verdict(evaluation[c["id"]]["effective"], t)}</div>'
+             f'<a class="cid" href="#summary-{esc(c["id"])}">{esc(c["id"])}</a>{verdict(evaluation[c["id"]]["effective"], t)}</div>'
              f'<p class="stmt">{esc(c.get("statement", ""))}</p>'
-             f'<p class="why">{esc(t["reason_sep"].join(reasons(c["id"], evaluation[c["id"]], t)))}</p></li>'
+             f'<p class="why">{esc(t["reason_sep"].join(reasons(c["id"], evaluation[c["id"]], t)))}</p>'
+             f'<p class="next"><b>{esc(t["next"])}</b></p><ul>'
+             + "".join(f'<li>{esc(action)}</li>' for action in next_actions(c["id"], evaluation[c["id"]], t))
+             + '</ul></li>'
              for c in by_urgency(record, evaluation)
              if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")]
-    return f'<h2>{esc(t["pending"])}</h2><ol class="pending">{"".join(items)}</ol>' if items else ""
+    return f'<h2 id="pending">{esc(t["pending"])}</h2><ol class="pending">{"".join(items)}</ol>' if items else ""
 
 
 def criteria_table(record, evaluation, t):
     if not record["criteria"]:
-        return f'<h2>{esc(t["criteria"])}</h2><p class="note">{esc(t["none"])}</p>'
+        return f'<h2 id="criteria">{esc(t["criteria"])}</h2><p class="note">{esc(t["none"])}</p>'
     labels = ("ID", t["statement"], t["verdict"], t["breakdown"])
     rows = []
     for c in by_urgency(record, evaluation):
@@ -258,20 +332,20 @@ def criteria_table(record, evaluation, t):
                          f'{esc(t["status_names"][result["levels"][lvl][0]])}</span></li>'
                          for lvl in LEVELS if lvl in result["levels"])
         empty = t["not_required"] if result["effective"] == "NotApplicable" else t["unplanned"]
-        rows.append(f'<tr><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
+        rows.append(f'<tr id="summary-{esc(c["id"])}" tabindex="-1"><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
                     f'<td data-label="{esc(labels[1])}">{esc(c.get("statement", ""))}</td>'
                     f'<td data-label="{esc(labels[2])}">{verdict(result["effective"], t)}</td>'
                     f'<td data-label="{esc(labels[3])}">{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}</td></tr>')
     legend = "".join(f'<span><b class="s-{s}">{esc(t["status_names"][s])}</b> {esc(t["status_notes"][s])}</span>'
                      for s in STATUSES)
-    return (f'<h2>{esc(t["criteria"])}</h2><table><thead><tr>'
-            + "".join(f'<th>{esc(label)}</th>' for label in labels) + '</tr></thead><tbody>' + "".join(rows)
+    return (f'<h2 id="criteria">{esc(t["criteria"])}</h2><table><caption class="sr-only">{esc(t["criteria"])}</caption><thead><tr>'
+            + "".join(f'<th scope="col">{esc(label)}</th>' for label in labels) + '</tr></thead><tbody>' + "".join(rows)
             + f'</tbody></table><p class="legend">{legend}</p>')
 
 
-def embedded(out, art, broken, t):
-    """The picture as a data: URI, or why it is not shown. Its alt text is the side's name, never the
-    artifact's ID or path."""
+def embedded(out, art, broken, t, label=""):
+    """The picture as a data: URI, or why it is not shown. Its label describes the criterion and side,
+    never the artifact's ID or path."""
     if art["id"] in broken:
         return f'<p class="gap">{esc(t["broken"])}</p>'
     mime = MIME.get(Path(art["path"]).suffix.lower())
@@ -280,7 +354,7 @@ def embedded(out, art, broken, t):
     if art.get("bytes", 0) > EMBED_LIMIT:
         return f'<p class="gap">{esc(t["too_large"])}</p>'
     data = safe_artifact_path(out, art["path"]).read_bytes()
-    return f'<img src="data:{mime};base64,{base64.b64encode(data).decode()}" alt="">'
+    return f'<img src="data:{mime};base64,{base64.b64encode(data).decode()}" alt="{esc(label)}">'
 
 
 def comparisons(out, record, evaluation, broken, t):
@@ -305,7 +379,8 @@ def comparisons(out, record, evaluation, broken, t):
                                  f'<p class="gap">{esc(t["not_captured"])}</p></figure>')
                     continue
                 art = arts.get(obs["artifact"])
-                picture = (embedded(out, art, broken, t) if art and art["kind"] in IMAGE_KINDS
+                picture_label = f'{c["id"]} · {t["level_names"][level]} · {t[state]}'
+                picture = (embedded(out, art, broken, t, picture_label) if art and art["kind"] in IMAGE_KINDS
                            else f'<p class="gap">{esc(t["broken"] if obs["artifact"] in broken else t["not_embeddable"])}</p>')
                 mark = (f'<span class="m-ok">✓ {esc(t["matches"])}</span>' if obs["matches"]
                         else f'<span class="m-bad">✕ {esc(t["mismatch"])}</span>')
@@ -320,7 +395,7 @@ def comparisons(out, record, evaluation, broken, t):
                          f'<div class="sides">{"".join(sides)}</div></div>')
     if not pairs:
         return ""
-    return (f'<h2>{esc(t["compare"])}</h2><p class="note">{esc(t["compare_note"])}</p>'
+    return (f'<h2 id="comparison">{esc(t["compare"])}</h2><p class="note">{esc(t["compare_note"])}</p>'
             f'<div class="pairs">{"".join(pairs)}</div>')
 
 
@@ -346,8 +421,8 @@ def perf_section(record, evaluation, t):
                             f'<td data-label="{esc(labels[6])}"><span class="st s-{esc(d["status"])}">{esc(t["status_names"][d["status"]])}</span></td></tr>')
     if not rows:
         return ""
-    return (f'<h2>{esc(t["perf"])}</h2><table><thead><tr>'
-            + "".join(f'<th>{esc(label)}</th>' for label in labels)
+    return (f'<h2 id="performance">{esc(t["perf"])}</h2><table><caption class="sr-only">{esc(t["perf"])}</caption><thead><tr>'
+            + "".join(f'<th scope="col">{esc(label)}</th>' for label in labels)
             + f'</tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
@@ -361,23 +436,43 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         lead = lead.rstrip("。.") + t["na_note"].format(n=tally["NotApplicable"]) + ("。" if lang == "ja" else ".")
     meta = record["meta"]
     feature = meta.get("feature", "")
+    pending_html = pending(record, evaluation, t)
+    comparison_html = comparisons(out, record, evaluation, broken, t)
+    performance_html = perf_section(record, evaluation, t)
+    destinations = [("conclusion", t["conclusion"]), ("overview", t["overview"])]
+    if pending_html:
+        destinations.append(("pending", t["pending"]))
+    destinations.append(("criteria", t["criteria"]))
+    if comparison_html:
+        destinations.append(("comparison", t["compare"]))
+    if performance_html:
+        destinations.append(("performance", t["perf"]))
+    navigation = (f'<nav class="doc-nav" aria-label="{esc(t["navigation"])}">'
+                  + "".join(f'<a href="#{target}">{esc(label)}</a>' for target, label in destinations) + '</nav>')
+    # Findings can block an otherwise Verified set of criteria. Give a safe next step even when
+    # there are no pending criterion cards; no raw gate text or local command enters this page.
+    action_key = "action_broken" if broken else "action_empty" if not record["criteria"] else "action_gate" if gate else None
+    follow_up = (f'<p class="follow-up"><b>{esc(t["next"])}</b> {esc(t[action_key])}</p>' if action_key else "")
     page = "".join([
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
         f'<meta name="verify-scan-source" content="sha256:{digest}">',
-        f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body><main>',
+        f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body>',
+        f'<a class="skip" href="#summary-main">{esc(t["skip"])}</a><main id="summary-main" tabindex="-1">',
         f'<header class="doc-head"><div><p class="kind">{esc(t["title"])}</p><h1>{esc(feature or t["title"])}</h1></div>'
         f'<div class="meta">' + (f'{esc(t["created"])} {esc(meta["created"][:10])}<br>' if meta.get("created") else "")
         + f'{esc(t["head"])} <code>{esc(meta["head"][:12])}</code></div></header>',
+        navigation,
         f'<section class="concl {tone}"><div class="icon" aria-hidden="true">{ICON[tone]}</div><div>'
-        f'<p class="label">{esc(t["conclusion"])}</p><p class="tone">{esc(t[tone])}</p><p>{esc(lead)}</p></div></section>',
+        f'<h2 class="label" id="conclusion">{esc(t["conclusion"])}</h2><p class="tone">{esc(t[tone])}</p>'
+        f'<p>{esc(lead)}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p></div></section>',
         overview(record, tally, t),
-        pending(record, evaluation, t),
+        pending_html,
         criteria_table(record, evaluation, t),
-        comparisons(out, record, evaluation, broken, t),
-        perf_section(record, evaluation, t),
+        comparison_html,
+        performance_html,
         f'<footer><b>{esc(t["integrity"])}</b><br>{esc(t["integrity_body"].format(record=RECORD, sha=digest))}</footer>',
         "</main></body></html>\n"])
     atomic_write(out / SUMMARY, page)
