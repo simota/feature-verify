@@ -1416,16 +1416,19 @@ def video_tracks(record, arts, broken):
     """Per video: its captions built from the record now, and its newest intact narration with whether
     that narration still speaks those captions."""
     import narrate
+    videos, narrations = [], {}
+    for artifact in arts.values():
+        if artifact["kind"] == "video":
+            videos.append(artifact)
+        elif artifact["kind"] == "narration" and artifact["id"] not in broken:
+            narrations[artifact.get("derived_from")] = artifact
+    lined_by_video = narrate.cue_lines_for_videos(record, (v["id"] for v in videos), broken)
     tracks = {}
-    for video in arts.values():
-        if video["kind"] != "video":
-            continue
-        lined = narrate.cue_lines(record, video["id"], broken)
+    for video in videos:
+        lined = lined_by_video[video["id"]]
         captions = narrate.player_captions(lined) if lined else ""
-        spoken = [a for a in arts.values() if a["kind"] == "narration" and a.get("derived_from") == video["id"]
-                  and a["id"] not in broken]
-        narration = spoken[-1] if spoken else None
-        said = narrate.webvtt(narrate.cues(record, video["id"], broken)) if lined else ""
+        narration = narrations.get(video["id"])
+        said = narrate.webvtt((start, end, " / ".join(lines)) for start, end, lines in lined) if lined else ""
         current = bool(narration and said and narration.get("cues_sha256") == narrate.cues_digest(said))
         tracks[video["id"]] = (captions, narration, current)
     return tracks

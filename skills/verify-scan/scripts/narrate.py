@@ -90,6 +90,37 @@ def cues(record, video_id, broken=()):
     return [(start, end, " / ".join(lines)) for start, end, lines in cue_lines(record, video_id, broken)]
 
 
+def cue_lines_for_videos(record, video_ids, broken=()):
+    """Build several videos' cues without scanning the whole record for each one.
+
+    These views live only for this call. Keep every derived artifact for duration
+    metadata, including broken frames and contact sheets; only intact individual
+    frames contribute observations. The existing single-video builder owns cue
+    ordering, deduplication and timing for both paths.
+    """
+    views = {vid: {"meta": record["meta"], "artifacts": [], "criteria": []} for vid in video_ids}
+    if not views:
+        return {}
+    frame_videos = {}
+    for artifact in record["artifacts"]:
+        vid = artifact.get("derived_from")
+        if vid not in views:
+            continue
+        views[vid]["artifacts"].append(artifact)
+        if (artifact["kind"] == "keyframe" and not artifact.get("sheet")
+                and artifact.get("at_s") is not None and artifact["id"] not in broken):
+            frame_videos[artifact["id"]] = vid
+    for criterion in record["criteria"]:
+        observations = {}
+        for observation in criterion.get("observations", []):
+            vid = frame_videos.get(observation["artifact"])
+            if vid is not None:
+                observations.setdefault(vid, []).append(observation)
+        for vid, items in observations.items():
+            views[vid]["criteria"].append({**criterion, "observations": items})
+    return {vid: cue_lines(view, vid, broken) for vid, view in views.items()}
+
+
 def cue_lines(record, video_id, broken=()):
     """The cues as (start, end, lines): one line per criterion heading or observed frame."""
     lang = record["meta"].get("lang", "ja")
