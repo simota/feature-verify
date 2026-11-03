@@ -16,7 +16,7 @@ class IndexedChecks(unittest.TestCase):
     criterion = hardening.EvidenceGate.criterion
     result = hardening.EvidenceGate.result
 
-    def test_many_checks_normalize_each_captured_case_once(self):
+    def test_sparse_checks_normalize_only_relevant_captured_cases(self):
         count, checks = 200, 60
 
         def xml(failed=False):
@@ -42,8 +42,9 @@ class IndexedChecks(unittest.TestCase):
             self.assertEqual(result["computed"], "Verified", result)
             self.assertEqual(result["falsified"], [True])
             self.assertEqual(result["before"], [[("RUN-003", "failed")]])
-        # A work-count bound is stable across machines and catches a return to checks × cases.
-        self.assertLessEqual(identities.call_count, count * len(self.data["runs"]))
+        # A work-count bound is stable across machines: unrelated suite cases need no
+        # identity normalization, even though their captured XML is still checked.
+        self.assertLessEqual(identities.call_count, checks * len(self.data["runs"]))
 
     def test_duplicate_selector_spellings_do_not_make_one_case_ambiguous(self):
         head = self.add_run(xml="<testsuite><testcase classname='cart' name='total' file='cart'/></testsuite>")
@@ -73,6 +74,50 @@ class IndexedChecks(unittest.TestCase):
         self.assertEqual(result["computed"], "Verified", result)
         self.assertEqual(result["before"], [[("RUN-003", "failed")]])
 
+    def test_raw_path_selector_keeps_aliased_duplicate_repeat_ambiguous(self):
+        absolute = str(self.out / "tests/cart.py")
+        head = self.add_run(level="e2e", xml=(
+            f"<testsuite><testcase classname='cart' name='total' file='{absolute}'/></testsuite>"))
+        repeat = self.add_run(level="e2e", xml=(
+            "<testsuite><testcase classname='cart' name='total' file='./tests//cart.py'/>"
+            "<testcase classname='cart' name='total' file='tests/cart.py'/></testsuite>"))
+        self.criterion(head)["checks"][0]["test"] = absolute + "::total"
+        # Neither raw spelling matches the citation, but both normalize to its identity.
+        self.assertIsNone(vrecord.find_case(repeat, absolute + "::total"))
+        result = self.result()
+        self.assertEqual(result["computed"], "Unverified", result)
+        self.assertIn("ambiguous in " + repeat["id"], result["checks"][0][1])
+
+    def test_raw_path_selector_counts_uncited_failure_in_another_checkout(self):
+        def xml(root, failed=False):
+            return (f"<testsuite><testcase classname='cart' name='total' file='{root}/tests/cart.py'>"
+                    + ("<failure/>" if failed else "") + "</testcase></testsuite>")
+
+        head_root, repeat_root, base_root = (self.out / name for name in ("head", "repeat", "base"))
+        head = self.add_run(level="e2e", cwd=str(head_root), xml=xml(head_root))
+        self.add_run(level="e2e", cwd=str(repeat_root), xml=xml(repeat_root))
+        self.add_run(level="e2e", label="base", cwd=str(base_root), failed=True, xml=xml(base_root, True))
+        selector = str(head_root / "tests/cart.py") + "::total"
+        self.criterion(head, proof=True)["checks"][0]["test"] = selector
+        before = self.result()
+        self.assertEqual(before["computed"], "Verified", before)
+        self.assertEqual(before["before"], [[("RUN-003", "failed")]])
+
+        failed = self.add_run(level="e2e", cwd=str(repeat_root), failed=True, xml=xml(repeat_root, True))
+        self.assertIsNone(vrecord.find_case(failed, selector))
+        after = self.result()
+        self.assertEqual(after["computed"], "Failed", after)
+        self.assertIn(failed["id"], after["checks"][0][1])
+
+    def test_unknown_selector_needs_no_case_normalization(self):
+        head = self.add_run()
+        self.criterion(head)["checks"][0]["test"] = "cart::missing"
+        with mock.patch.object(vrecord, "case_identity", wraps=vrecord.case_identity) as identities:
+            result = self.result()
+        self.assertEqual(result["computed"], "Unverified", result)
+        self.assertIn("not in", result["checks"][0][1])
+        identities.assert_not_called()
+
     def test_index_sees_suite_and_message_restored_from_legacy_junit(self):
         xml = "<testsuite hostname='chromium'><testcase classname='cart' name='total'>{}</testcase></testsuite>"
         head = self.add_run(level="e2e", xml=xml.format(""))
@@ -100,13 +145,16 @@ class IndexedChecks(unittest.TestCase):
         self.assertEqual(vrecord.failure_named_by_selector("cart::total", clean), [failed["id"]])
 
     def test_equal_length_tampering_is_rechecked_between_evaluations(self):
-        head = self.add_run()
+        head = self.add_run(xml=(
+            "<testsuite><testcase classname='cart' name='total'/>"
+            "<testcase classname='cart' name='other'/></testsuite>"))
         self.criterion(head)
         self.assertEqual(self.result()["computed"], "Verified")
         artifact = next(a for a in self.data["artifacts"] if a["id"] == head["junit_artifact"])
         path = self.out / artifact["path"]
         stat = path.stat()
-        path.write_bytes(path.read_bytes().replace(b"total", b"other"))
+        # Even a case excluded from the sparse index remains part of the hashed evidence.
+        path.write_bytes(path.read_bytes().replace(b"other", b"rogue"))
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         evaluation, broken, invalid = vrecord.evaluate_all(self.out, copy.deepcopy(self.data))
         self.assertIn(artifact["id"], broken)

@@ -908,25 +908,39 @@ class _CaseIndex:
 
     Build this only after captured JUnit and path mappings have been checked. Keep every raw
     case in order, including duplicate identities: duplicates can make a citation ambiguous.
-    Only requested selectors are retained, and no state survives an evaluation.
+    Only requested selectors are retained. Normalize identities only for names and classes
+    they select, including uncited repeats with different path/project spellings. No state
+    survives an evaluation.
     """
     def __init__(self, runs, paths, selectors):
         self.selectors = frozenset(selectors)
         self._selected = {}
         self._related = {}
         self._identities = {}
+        wanted = set()
         for rid, run in runs.items():
-            selected, related, identities = {}, {}, {}
+            selected = {}
+            for case in (run.get("junit") or {}).get("cases", []):
+                # A case may spell the same selector in several ways; count it once, while
+                # retaining distinct cases with the same spelling as separate candidates.
+                matches = self.selectors.intersection(_case_selectors(case))
+                if matches:
+                    wanted.add((case.get("classname", ""), case["name"]))
+                for selector in matches:
+                    selected.setdefault(selector, []).append(case)
+            self._selected[rid] = selected
+        for rid, run in runs.items():
+            related, identities = {}, {}
             root = run_root(run)
             for case in (run.get("junit") or {}).get("cases", []):
+                # Class and name are exact parts of every identity. Paths and projects must
+                # still be resolved for all their candidates: a different raw selector can
+                # identify the same repeat, base failure, or ambiguous duplicate.
+                if (case.get("classname", ""), case["name"]) not in wanted:
+                    continue
                 identity = case_identity(case, root, paths=paths.get(rid))
                 identities[id(case)] = identity
                 related.setdefault(identity[1:], []).append(case)
-                # A case may spell the same selector in several ways; count it once, while
-                # retaining distinct cases with the same spelling as separate candidates.
-                for selector in self.selectors.intersection(_case_selectors(case)):
-                    selected.setdefault(selector, []).append(case)
-            self._selected[rid] = selected
             self._related[rid] = related
             self._identities[rid] = identities
 
