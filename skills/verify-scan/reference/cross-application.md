@@ -463,33 +463,77 @@ DBの実測データを保ち、証拠や評価を変更した後は再生成・
 
 ## Save the full happy-path demo
 
-Once every use case has a complete passing head attempt, and after the
-review videos, save one demo of the whole feature working:
+The demo a client receives is one continuous recording of the feature
+working, never clips joined together. Record it in a dedicated demo run after
+the use-case attempts: one harness spec walks every use case's happy path in
+plan order, in one session, while the whole screen is recorded.
 
 ```sh
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results/demo --demo-results test-results/demo/demo.json -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test demo.spec.ts --project=chromium --reporter=junit --retries=0
 python3 <skill>/scripts/demo_video.py <out>
 python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-The silent movie opens with the feature, the head commit and the use cases
-in plan order, then plays each use case's latest complete passing head
-attempt: a title card (run, correlation, systems, checkpoints), every
-UI/admin checkpoint's full recorded interval with a caption band, and a card
-with the actual value of every data checkpoint. It closes with each use
-case's run and the input digest. It never shows a base, mutant, failed or
-partial attempt; `demo_video.py` refuses, naming the use case, until each has
-a complete passing head attempt. A `demo_video` artifact records the selected
-runs, source IDs, one chapter per use case and an input digest; a later
-attempt or changed evidence makes it stale, so run it after the last
-capture. The gate also checks the pinned head commit, one chapter for every
-use case in plan order, and the complete captured source set owned by the
-selected attempts. Missing sources, another attempt's files and derived
-presentations cannot satisfy that source set; empty console logs remain
-valid sources for commands that produced no output.
-The gate requires a fresh demo: while a use case has no complete
-passing head attempt it names that use case, since no demo can be built. It is a
-presentation like a review video: it satisfies no observation, verdict or
+Record the screen, not a page. Applications and roles keep their isolated
+browser contexts (each in its own headed window); the recording sees every
+window the viewer would see, so moving from the customer app to
+administration is one continuous shot. On a Linux runner, start a virtual
+display at a fixed 1920x1080, open the headed windows on it and record that
+display for the whole spec:
+
+```sh
+Xvfb :99 -screen 0 1920x1080x24 &
+DISPLAY=:99 ffmpeg -nostdin -y -f x11grab -video_size 1920x1080 -framerate 30 -i :99 -c:v libx264 -preset ultrafast -crf 18 test-results/demo/screen.mp4 &
+```
+
+Start the recorder before the first action and stop it (`q` on its stdin, or
+SIGINT, so the file is finalized) after the last checkpoint. Measure every
+time on that recording's own timeline: note the recorder's start, then take
+`start_s` / `end_s` for each use case and checkpoint as seconds since then.
+Run the demo spec with the same synthetic data rules as the attempts, with a
+fresh entity per use case, and keep pacing natural: wait for what a viewer
+must see (a toast, a status change) rather than sleeping.
+
+The harness writes this shape; the recorder issues `VERIFY_SCAN_RUN_TOKEN`
+and sets `VERIFY_SCAN_DEMO=1`:
+
+```json
+{
+  "run_token": "<VERIFY_SCAN_RUN_TOKEN from this process>",
+  "video": "test-results/demo/screen.mp4",
+  "use_cases": [
+    {"use_case": "UC-001", "correlation_id": "order-demo-1", "systems": {"shop": "shop-B", "orders": "schema-7", "admin": "admin-B"},
+     "start_s": 2.0, "end_s": 41.5,
+     "checkpoints": [
+       {"id": "CP-001", "correlation_id": "order-demo-1", "actual": {"created": true}, "start_s": 4.1, "end_s": 12.8},
+       {"id": "CP-002", "correlation_id": "order-demo-1", "actual": {"same_order": true, "count": 1, "status": "pending", "amount": 1200}, "start_s": 12.8, "end_s": 14.0},
+       {"id": "CP-003", "correlation_id": "order-demo-1", "actual": {"same_order": true, "visible": true, "status": "Pending", "amount": "¥1,200"}, "start_s": 14.0, "end_s": 41.5}]}
+  ]
+}
+```
+
+Every planned use case appears once, in plan order, with every planned
+checkpoint in order; times only move forward and each checkpoint lies inside
+its use case. The recording must be a fresh file inside a `--collect`
+directory. A demo run counts as a head e2e run for its JUnit, but it is never
+a use-case attempt and does not replace the two passing attempts per use case.
+
+`demo_video.py` presents the latest demo run only when it is clean, at the
+pinned head, its tests all passed, its systems are the planned after
+revisions, and every checkpoint's `actual` equals the planned after value;
+otherwise it refuses and the gate names the problem. It re-encodes the whole
+recording once (1920x1080 letterboxed, 30 fps, H.264 High, yuv420p,
+faststart, no audio) and checks that the result is as long as the recording:
+nothing is cut, reordered or joined. Subtitles come from the record: the use
+case playing (`1/2 UC-001: title`) at the top, the checkpoint happening at the
+bottom while it happens, with the captured actual value of a database, API or
+worker checkpoint. They are burned into the picture, so every player shows
+them, and saved as a WebVTT `captions` artifact that the dashboard's player
+uses and that can be handed to a client with the MP4. The `demo_video`
+artifact records the demo run, its sources, one chapter per use case and an
+input digest; a later demo run or changed evidence makes it stale. Like a
+review video it is a presentation: it satisfies no observation, verdict or
 use-case completion, and the dashboard shows it above the use cases with a
 jump to each one.
 

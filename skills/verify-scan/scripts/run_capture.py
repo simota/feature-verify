@@ -9,6 +9,8 @@
         [--metrics PATH] -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
         --use-case UC-NNN --scenario-results PATH -- COMMAND [ARG ...]
+    python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
+        --demo-results PATH -- COMMAND [ARG ...]
 
 The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
@@ -50,6 +52,12 @@ normalized manifest with run-owned artifact IDs are both preserved. Invalid or
 missing scenario evidence leaves the executed run recorded with a gap, never a
 fabricated pass. See reference/cross-application.md for the manifest contract.
 
+--demo-results names the JSON a demo run writes: one continuous screen recording
+of every planned use case's happy path, in plan order, with where each use case
+and checkpoint happens on that recording (reference/cross-application.md). The
+command receives VERIFY_SCAN_RUN_TOKEN and VERIFY_SCAN_DEMO=1. A demo run is a
+head e2e run kept for demo_video.py; it is never a use-case attempt.
+
 The command runs in its own process group with the caller's environment plus
 `CI=1` (so runners stay non-interactive; a repository config that reads `CI`,
 e.g. to enable retries, sees it too).
@@ -81,7 +89,7 @@ The test command's own exit code is recorded, not returned. Exit codes: 0
 recorded and usable, 1 refused before running (reason on stderr), 2 unreadable
 record or input, 3 recorded but it cannot count (why is printed: a dirty or
 unreadable head run, a base or mutant run in which no case failed, a head or
-base use-case attempt with a scenario gap, printed after the run's own reason).
+base use-case attempt with a scenario gap, or a demo run with a demo gap, printed after the run's own reason).
 A mutant run is never a use-case attempt: a scenario gap there is only a note.
 """
 import argparse
@@ -754,6 +762,64 @@ def register_scenario(out, record, run, plan, token, raw, manifest, collected, p
     return problem
 
 
+def capture_demo(path, plans, token, cwd, directories, before, wall, ended, scratch):
+    """Freeze the demo manifest and its one continuous recording, as capture_scenario does for an attempt."""
+    from scenarios import validate_demo_manifest
+    raw, manifest, attachments = None, None, []
+    try:
+        scenario_path(cwd, path.relative_to(cwd).as_posix())
+        state = file_state(path)
+        if state is None or state == before.get(path) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+            raise RecordError(f"{path}: demo results were not written by this run")
+        if state[2] > SCENARIO_BYTES:
+            raise RecordError(f"{path}: demo results exceed {SCENARIO_BYTES} bytes")
+        raw = snapshot(path, scratch / "demo" / "source.json")
+        manifest = parse_json(raw.read_text(encoding="utf-8"))
+        validate_demo_manifest(manifest, plans)
+        if manifest["run_token"] != token:
+            raise RecordError("demo results do not repeat this run's recorder-issued run token")
+        source = scenario_path(cwd, manifest["video"], directories)
+        if source == path:
+            raise RecordError("demo results cannot cite themselves as the recording")
+        state = file_state(source)
+        if state is None or state == before.get(source) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+            raise RecordError(f"{manifest['video']}: demo recording was not written by this run")
+        attachments.append((source, snapshot(source, scratch / "demo" / "video" / source.name)))
+        return raw, manifest, attachments, None
+    except (RecordError, OSError, ValueError, RuntimeError) as exc:
+        return raw, None, attachments, str(exc)
+
+
+def register_demo(out, record, run, raw, manifest, collected, problem, scratch, origin, token):
+    """Bind the demo manifest's recording to this run's artifact, like register_scenario."""
+    from scenarios import plans_digest, validate_demo_manifest
+    details = {"run_token": token, "plans_sha256": plans_digest(record.get("use_cases", []))}
+    run["demo"] = details
+    if raw is not None:
+        details["source_artifact"] = register_artifact(
+            out, record, raw, "other", run=run["id"], commit=run["commit"], origin=str(origin))["id"]
+    if manifest is not None and not problem:
+        try:
+            by_origin = {art.get("origin"): art for art in collected}
+            normalized = copy.deepcopy(manifest)
+            art = by_origin[str(Path(run["cwd"]) / normalized["video"])]
+            if art["kind"] != "video":
+                raise RecordError("video does not name a captured video")
+            normalized["video"] = art["id"]
+            validate_demo_manifest(normalized, record.get("use_cases", []), normalized=True)
+            kept = scratch / "demo" / "manifest.json"
+            kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True),
+                            encoding="utf-8", errors="backslashreplace")
+            artifact = register_artifact(out, record, kept, "other", run=run["id"],
+                                         commit=run["commit"], origin="demo-manifest.json")
+            details.update(manifest=normalized, manifest_artifact=artifact["id"])
+        except (RecordError, KeyError, OSError, ValueError) as exc:
+            problem = f"cannot bind the demo recording to this run: {exc}"
+    if problem:
+        run["demo_problem"] = problem
+    return problem
+
+
 def capture(args):
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= threading.TIMEOUT_MAX:
@@ -764,6 +830,9 @@ def capture(args):
         raise RecordError("--use-case and --scenario-results must be supplied together")
     if args.use_case and args.level != "e2e":
         raise RecordError("--use-case and --scenario-results belong to an e2e run")
+    if args.demo_results and (args.use_case or args.level != "e2e" or args.label != "head"):
+        raise RecordError("--demo-results belongs to a head e2e run without --use-case: a demo run records every "
+                          "use case in one continuous recording")
     probe = args.level in PROBE_LEVELS
     if not args.junit and not probe:
         raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
@@ -783,8 +852,11 @@ def capture(args):
     out = Path(args.out)
     initial = load(out)
     meta = initial["meta"]
-    if meta.get("require_use_cases") and args.level == "e2e" and not args.use_case:
-        raise RecordError("this record requires --use-case and --scenario-results for every e2e run")
+    if meta.get("require_use_cases") and args.level == "e2e" and not (args.use_case or args.demo_results):
+        raise RecordError("this record requires --use-case and --scenario-results (or --demo-results) for every e2e run")
+    if args.demo_results and not initial.get("use_cases"):
+        raise RecordError("--demo-results records planned use cases; merge their plans first")
+    args.demo_plans = initial.get("use_cases", [])
     args.scenario_plan = None
     if args.use_case:
         args.scenario_plan = next((plan for plan in initial.get("use_cases", [])
@@ -792,8 +864,9 @@ def capture(args):
         if args.scenario_plan is None:
             raise RecordError(f"{args.use_case}: merge its use-case plan before running it")
     cwd = Path(args.cwd or meta["repo"]).resolve()
-    if args.scenario_results:
-        scenario_path(cwd, args.scenario_results)
+    for name in (args.scenario_results, args.demo_results):
+        if name:
+            scenario_path(cwd, name)
     # The command's results are lost if they cannot be written, so find that out before running it.
     with locked(out):
         try:
@@ -892,10 +965,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
     before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
     scenario_directories = [directory.resolve() for directory in directories]
     scenario_source = scenario_path(cwd, args.scenario_results) if args.scenario_plan else None
-    before_scenario = scenario_file_states(scenario_directories) if scenario_source else {}
-    if scenario_source:
-        before_scenario[scenario_source] = file_state(scenario_source)
-    scenario_token = secrets.token_hex(24) if scenario_source else None
+    demo_source = scenario_path(cwd, args.demo_results) if args.demo_results else None
+    before_scenario = scenario_file_states(scenario_directories) if scenario_source or demo_source else {}
+    for source in (scenario_source, demo_source):
+        if source:
+            before_scenario[source] = file_state(source)
+    scenario_token = secrets.token_hex(24) if scenario_source or demo_source else None
     outputs = list(dict.fromkeys(cwd / name for name in args.output))
     output_targets = {path: file_target(path) for path in outputs}
     before_outputs = {path: file_state(target) for path, target in output_targets.items()}
@@ -917,6 +992,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
                                                extra_env={"VERIFY_SCAN_RUN_TOKEN": scenario_token,
                                                           "VERIFY_SCAN_USE_CASE": args.use_case})
+            elif demo_source:
+                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
+                                               extra_env={"VERIFY_SCAN_RUN_TOKEN": scenario_token,
+                                                          "VERIFY_SCAN_DEMO": "1"})
             else:
                 exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
         ended = time.time()
@@ -1010,6 +1089,17 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                 media.append((source, frozen))
             if scenario_problem:
                 capture_problems.append(scenario_problem)
+        demo_raw, demo_manifest, demo_problem = None, None, None
+        if demo_source:
+            demo_raw, demo_manifest, attachments, demo_problem = capture_demo(
+                demo_source, args.demo_plans, scenario_token, cwd, scenario_directories,
+                before_scenario, wall, ended, scratch)
+            for source, frozen in attachments:
+                scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
+                media = [(path, kept) for path, kept in media if Path(os.path.abspath(path)) != source]
+                media.append((source, frozen))
+            if demo_problem:
+                capture_problems.append(demo_problem)
         with locked(out):
             record = load(out)
             with registering(out, record):
@@ -1066,6 +1156,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                         scenario_manifest, collected, scenario_problem, scratch, scenario_source)
                     if scenario_problem and scenario_problem not in capture_problems:
                         capture_problems.append(scenario_problem)
+                if demo_source:
+                    demo_problem = register_demo(out, record, run, demo_raw, demo_manifest, collected,
+                                                 demo_problem, scratch, demo_source, scenario_token)
+                    if demo_problem and demo_problem not in capture_problems:
+                        capture_problems.append(demo_problem)
                 if capture_problems:
                     run["capture_problems"] = capture_problems
                 run["artifacts"] = [entry["id"] for entry in collected]
@@ -1094,6 +1189,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         # Only head and base runs are use-case attempts: a mutant's own tests decide what it shows.
         print(f"  note: scenario ({one_line(scenario_gap)}): a mutant run is never a use-case attempt")
     code = run_outcome(args, run, unusable, junit_path_problem)
+    if run.get("demo_problem"):
+        print(f"UNUSABLE demo ({one_line(run['demo_problem'])}): demo_video.py cannot present this run")
+        return 3
     if scenario_gap and args.label != "mutant":
         # After the run's own diagnosis, which still holds for its checks (a base that proves nothing).
         print(f"UNUSABLE scenario ({one_line(scenario_gap)}): this use-case attempt is incomplete")
@@ -1157,6 +1255,8 @@ def main(argv=None):
     parser.add_argument("--metrics")
     parser.add_argument("--use-case", help="planned UC-NNN recorded by this e2e invocation")
     parser.add_argument("--scenario-results", help="fresh JSON results written by the use-case test")
+    parser.add_argument("--demo-results", help="fresh JSON a demo run writes: one continuous recording of every "
+                        "use case and where each checkpoint happens on it")
     args = parser.parse_args(options)
     args.command = command
     # A harness timeout or a closed terminal sends SIGTERM/SIGHUP: unwind like Ctrl-C, so the test's

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems,
-                     finite_number, find_case, parse_json, run_evidence_problems,
+                     finite_number, find_case, parse_json, run_evidence_problems, run_problem,
                      safe_artifact_path)
 
 SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
@@ -23,6 +23,8 @@ RESULT_KEYS = {"id", "correlation_id", "actual", "video", "evidence"}
 STEP_KEYS = {"system", "screen", "title", "screenshot", "action", "checkpoint"}
 ACTION_KINDS = ("navigate", "click", "input", "select", "submit", "api", "db", "job", "wait", "other")
 MAX_STEPS = 200
+DEMO_CASE_KEYS = {"use_case", "correlation_id", "systems", "start_s", "end_s", "checkpoints"}
+DEMO_CHECKPOINT_KEYS = {"id", "correlation_id", "actual", "start_s", "end_s"}
 
 
 def require(condition, message):
@@ -669,80 +671,189 @@ def apply_use_case_ceilings(record, evaluation, results):
                 item["effective"] = "Partial"
 
 
-def demo_selection(results):
-    """The full happy path: each use case's latest complete passing head attempt, in plan order.
-    None while any use case has no such attempt: a demo never stitches a failed or partial attempt in."""
-    selection = []
-    for uid, result in results.items():
-        passed = [a for a in result.get("attempts", []) if a["run"].get("label") == "head" and a["status"] == "ok"]
-        if not passed:
-            return None
-        selection.append((uid, passed[-1]))
-    return selection or None
+def validate_demo_manifest(manifest, plans=None, normalized=False):
+    """One continuous recording of every use case's happy path: where each use case and checkpoint
+    happens on that recording's timeline. A demo run is presentation, never a use-case attempt."""
+    key = "artifact" if normalized else "path"
+    require(isinstance(manifest, dict) and set(manifest) == {"run_token", "video", "use_cases"},
+            "demo manifest: expected run_token, video and use_cases")
+    text(manifest["run_token"], "demo.run_token")
+    if normalized:
+        ident(manifest["video"], "ART", "demo.video")
+    else:
+        relative_path(manifest["video"], "demo.video")
+    require(isinstance(manifest["use_cases"], list) and manifest["use_cases"], "demo.use_cases: expected a list")
+    clock = 0.0
+    for case in manifest["use_cases"]:
+        require(isinstance(case, dict) and set(case) == DEMO_CASE_KEYS,
+                f"demo use case: expected {sorted(DEMO_CASE_KEYS)}")
+        ident(case["use_case"], "UC", "demo.use_case")
+        uid = case["use_case"]
+        text(case["correlation_id"], f"demo.{uid}.correlation_id")
+        require(isinstance(case["systems"], dict), f"demo.{uid}.systems: expected an object")
+        for sid, revision in case["systems"].items():
+            text(sid, f"demo.{uid}.systems key")
+            text(revision, f"demo.{uid}.systems.{sid}")
+        _demo_span(case, clock, f"demo.{uid}")
+        require(isinstance(case["checkpoints"], list) and case["checkpoints"], f"demo.{uid}.checkpoints: expected a list")
+        inner = case["start_s"]
+        for checkpoint in case["checkpoints"]:
+            require(isinstance(checkpoint, dict) and set(checkpoint) == DEMO_CHECKPOINT_KEYS,
+                    f"demo.{uid} checkpoint: expected {sorted(DEMO_CHECKPOINT_KEYS)}")
+            ident(checkpoint["id"], "CP", f"demo.{uid}.checkpoint.id")
+            pid = checkpoint["id"]
+            text(checkpoint["correlation_id"], f"demo.{uid}.{pid}.correlation_id")
+            json_value(checkpoint["actual"], f"demo.{uid}.{pid}.actual")
+            _demo_span(checkpoint, inner, f"demo.{uid}.{pid}")
+            require(checkpoint["end_s"] <= case["end_s"], f"demo.{uid}.{pid}: outside its use case's time range")
+            inner = checkpoint["start_s"]
+        clock = case["end_s"]
+    if plans is not None:
+        require([case["use_case"] for case in manifest["use_cases"]] == [plan["id"] for plan in plans],
+                "demo manifest: use cases must be every planned use case, in plan order")
+        for case, plan in zip(manifest["use_cases"], plans):
+            require([cp["id"] for cp in case["checkpoints"]] == [cp["id"] for cp in plan["checkpoints"]],
+                    f"demo.{plan['id']}: checkpoints must be every planned checkpoint, in plan order")
 
 
-def demo_input_digest(out, record, selection, evaluation=None, broken=None):
-    """Freshness of the demo: the selected attempts and each one's use-case review input."""
-    return digest({"demo": [[uid, attempt["run_id"],
-                             use_case_input_digest(out, record, uid, attempt["run"], evaluation, broken)]
-                            for uid, attempt in selection]})
+def _demo_span(item, earliest, where):
+    require(all(finite_number(item.get(k)) and item[k] >= 0 for k in ("start_s", "end_s"))
+            and item["end_s"] > item["start_s"], f"{where}: expected a finite increasing time range")
+    require(item["start_s"] >= earliest, f"{where}: starts before the previous one on the recording")
 
 
-def demo_status(out, record, results, evaluation=None, broken=None):
-    """(selection, fresh demo artifact or None, latest demo artifact or None)."""
-    demos = [a for a in record["artifacts"] if a["kind"] == "demo_video"]
-    selection = demo_selection(results)
-    if selection is None:
-        return None, None, demos[-1] if demos else None
+def validate_demo(run):
+    if "demo" not in run:
+        return
+    demo = run["demo"]
+    required = {"run_token", "plans_sha256"}
+    allowed = required | {"manifest", "manifest_artifact", "source_artifact"}
+    require(isinstance(demo, dict) and required <= set(demo) and not set(demo) - allowed,
+            f"{run['id']}.demo: invalid keys")
+    text(demo["run_token"], f"{run['id']}.demo.run_token")
+    require(isinstance(demo["plans_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", demo["plans_sha256"]),
+            f"{run['id']}.demo.plans_sha256: invalid digest")
+    require(("manifest" in demo) == ("manifest_artifact" in demo),
+            f"{run['id']}.demo: manifest and manifest_artifact go together")
+    for key in ("manifest_artifact", "source_artifact"):
+        if key in demo:
+            ident(demo[key], "ART", f"{run['id']}.demo.{key}")
+    if "manifest" in demo:
+        validate_demo_manifest(demo["manifest"], normalized=True)
+        require("source_artifact" in demo, f"{run['id']}.demo: missing captured raw manifest")
+    if "demo_problem" in run:
+        text(run["demo_problem"], f"{run['id']}.demo_problem")
+
+
+def plans_digest(plans):
+    return digest({"use_cases": [plan_digest(plan) for plan in plans]})
+
+
+def demo_run_problems(record, run, broken, invalid=None):
+    """Why a demo run cannot be presented to a client as the feature working."""
+    problems = []
+    plans = record.get("use_cases", [])
+    if run.get("level") != "e2e" or run.get("label") != "head":
+        problems.append("a demo run is a head e2e run")
+    if run.get("commit") != record["meta"].get("head") or run.get("dirty"):
+        problems.append("the demo run is not at the clean pinned head revision")
+    usable = (invalid or {}).get(run["id"]) or run_problem(run, broken)
+    if usable:
+        problems.append(usable)
+    junit = run.get("junit") or {}
+    if junit and (junit.get("failures") or junit.get("errors") or not junit.get("passed")):
+        problems.append("the demo run's tests did not all pass")
+    if run.get("demo_problem"):
+        problems.append(run["demo_problem"])
+    demo = run.get("demo", {})
+    manifest = demo.get("manifest")
+    if demo.get("plans_sha256") != plans_digest(plans):
+        problems.append("the demo run was recorded against other use-case plans")
+    if manifest is None:
+        return problems or ["the demo run has no captured demo manifest"]
+    arts = {a["id"]: a for a in record["artifacts"]}
+    for key, kinds in (("video", ("video",)), ("manifest_artifact", ("other",)), ("source_artifact", ("other",))):
+        aid = manifest["video"] if key == "video" else demo.get(key)
+        problem = _owned(arts.get(aid), run, broken, kinds, collected=key == "video")
+        if problem:
+            problems.append(f"{key}: {problem}")
+    duration = arts.get(manifest["video"], {}).get("video_duration_s")
+    for case, plan in zip(manifest["use_cases"], plans):
+        uid = plan["id"]
+        revisions = {system["id"]: system["revisions"]["after"] for system in plan["systems"]}
+        if case["systems"] != revisions:
+            problems.append(f"{uid}: captured system revisions do not match the planned after revisions")
+        if duration is not None and case["end_s"] > duration:
+            problems.append(f"{uid}: its time range ends after the recording")
+        for checkpoint, planned in zip(case["checkpoints"], plan["checkpoints"]):
+            if checkpoint["correlation_id"] != case["correlation_id"]:
+                problems.append(f"{uid} {planned['id']}: checkpoint names another correlation_id")
+            if not exact_equal(checkpoint["actual"], planned["expected"]["after"]):
+                problems.append(f"{uid} {planned['id']}: actual does not equal the planned after value")
+    return problems
+
+
+def demo_run(record, broken, invalid=None):
+    """(latest demo run or None, its problems): the run a demo movie presents."""
+    runs = [run for run in record["runs"] if "demo" in run]
+    if not runs:
+        return None, []
+    return runs[-1], demo_run_problems(record, runs[-1], broken, invalid)
+
+
+def demo_input_digest(record, run):
+    """Freshness of the demo: the recorded run and every hashed input its picture and captions show."""
+    arts = {a["id"]: a for a in record["artifacts"]}
+    demo = run["demo"]
+    files = [demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"]]
+    plans = record.get("use_cases", [])
+    return digest({"demo": run["id"], "files": [[aid, arts[aid]["sha256"]] for aid in files],
+                   "plans": plans_digest(plans), "lang": record["meta"].get("lang", "ja"),
+                   "feature": record["meta"].get("feature", ""),
+                   "titles": [[p["id"], p["title"], [[c["id"], c["description"], c["system"]] for c in p["checkpoints"]]]
+                              for p in plans],
+                   "systems": [[p["id"], [[s["id"], s["name"], s["kind"]] for s in p["systems"]]] for p in plans]})
+
+
+def demo_sources(run):
+    demo = run["demo"]
+    return sorted({demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"]})
+
+
+def demo_status(out, record, results=None, evaluation=None, broken=None, invalid=None):
+    """(demo run or None, its problems, fresh demo artifact or None, latest demo artifact or None)."""
     if broken is None:
         broken = artifact_problems(out, record)
-    want = demo_input_digest(out, record, selection, evaluation, broken)
+    demos = [a for a in record["artifacts"] if a["kind"] == "demo_video"]
+    latest = demos[-1] if demos else None
+    run, problems = demo_run(record, broken, invalid)
+    if run is None or problems:
+        return run, problems, None, latest
+    want = demo_input_digest(record, run)
     arts = {a["id"]: a for a in record["artifacts"]}
-    owners = {attempt["run_id"]: attempt["run"] for _, attempt in selection}
-    required_sources = set()
-    for _, attempt in selection:
-        run = attempt["run"]
-        required_sources.update(run.get("artifacts", []))
-        required_sources.update(run[key] for key in ("log", "junit_artifact", "junit_paths_artifact")
-                                if isinstance(run.get(key), str))
-        scenario = run.get("scenario", {})
-        required_sources.update(scenario[key] for key in ("source_artifact", "manifest_artifact")
-                                if isinstance(scenario.get(key), str))
-        for checkpoint in (attempt.get("manifest") or {}).get("checkpoints", []):
-            required_sources.update(checkpoint.get("evidence", []))
-            if checkpoint.get("video"):
-                required_sources.add(checkpoint["video"]["artifact"])
-
-    def owned_raw_source(aid):
-        source = arts.get(aid)
-        owner = owners.get(source.get("run")) if source else None
-        # A silent command has a valid empty log; unlike checkpoint evidence, the
-        # presentation's source list also includes such auxiliary captured files.
-        return (owner is not None and aid not in broken and source.get("commit") == owner["commit"]
-                and source["kind"] not in ("review_video", "demo_video", "narration"))
-
+    plans = [plan["id"] for plan in record.get("use_cases", [])]
     fresh = [a for a in demos if a.get("input_sha256") == want and a["id"] not in broken
-             and a.get("commit") == record["meta"].get("head")
-             and a.get("runs") == [attempt["run_id"] for _, attempt in selection]
-             and [chapter["use_case"] for chapter in a.get("chapters", [])] == [uid for uid, _ in selection]
-             and required_sources <= set(a.get("sources", []))
-             and all(owned_raw_source(aid) for aid in a.get("sources", []))]
-    return selection, fresh[-1] if fresh else None, demos[-1] if demos else None
+             and a.get("commit") == record["meta"].get("head") and a.get("runs") == [run["id"]]
+             and [chapter["use_case"] for chapter in a.get("chapters", [])] == plans
+             and a.get("sources") == demo_sources(run)
+             and a.get("captions") in arts and arts[a["captions"]]["kind"] == "captions"
+             and a["captions"] not in broken]
+    return run, problems, fresh[-1] if fresh else None, latest
 
 
-def demo_problems(out, record, results, evaluation=None, broken=None):
-    """Once every use case has a complete passing head attempt, the bundle carries a fresh demo of them all."""
-    selection, fresh, latest = demo_status(out, record, results, evaluation, broken)
+def demo_problems(out, record, results=None, evaluation=None, broken=None, invalid=None):
+    """The bundle carries one fresh, captioned demo cut from a single continuous recording of every use case."""
+    run, problems, fresh, latest = demo_status(out, record, results, evaluation, broken, invalid)
     if fresh:
         return []
-    if selection is None:
-        waiting = [uid for uid, result in results.items()
-                   if not any(a["run"].get("label") == "head" and a["status"] == "ok" for a in result.get("attempts", []))]
-        return [f"no full happy-path demo video; {', '.join(waiting) or 'no use case'} has no complete passing head "
-                "attempt to play, and demo_video.py needs one for every use case"]
+    if run is None:
+        return ["no full happy-path demo video; record one continuous demo run of every use case with "
+                "run_capture.py --demo-results, then run demo_video.py"]
+    if problems:
+        return [f"{run['id']}: demo run cannot be presented: {'; '.join(problems)}"]
     if latest:
-        return [f"{latest['id']}: full happy-path demo video is stale; run demo_video.py after the last evidence change"]
-    return ["no full happy-path demo video; run demo_video.py once every use case has a complete passing head attempt"]
+        return [f"{latest['id']}: full happy-path demo video is stale; run demo_video.py after the last demo run"]
+    return [f"no full happy-path demo video; run demo_video.py to present {run['id']}"]
 
 
 def flow_attempt(attempts, label):

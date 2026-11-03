@@ -94,10 +94,15 @@ movie is a presentation of recorded evidence and is never an artifact that
 can satisfy an ordinary `video` observation. Raw recordings and keyframes
 remain necessary under the existing rules.
 
-`demo_video.py` writes one `demo_video` artifact for the whole record: `runs`
-(the selected head attempt of each use case, in plan order), `commit`,
-`sources`, `chapters` (`use_case`, `start_s`, `end_s`, one per use case) and
-`input_sha256`. Like a review video it is never evidence.
+A demo run (`run_capture.py --demo-results`) carries `demo`: `run_token`,
+`plans_sha256`, the captured raw manifest `source_artifact`, and the
+normalized `manifest` (its `video` an artifact ID) with `manifest_artifact`;
+`demo_problem` says why it could not be bound. It is never a use-case attempt.
+`demo_video.py` writes a `captions` artifact (the WebVTT subtitles) and one
+`demo_video` artifact: `runs` (the demo run), `commit`, `sources` (its
+recording and both manifests), `captions`, `chapters` (`use_case`, `start_s`,
+`end_s`, one per use case, on the recording's own timeline),
+`video_duration_s` and `input_sha256`. Like a review video it is never evidence.
 
 An artifact's optional `use_case` field must be a valid `UC-001`-style ID
 whenever present, including on raw evidence. Invalid optional metadata is
@@ -319,7 +324,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
 | no schema snapshot of database X / schema snapshot … has no before/after pair / invalid schema snapshot / not from a usable clean run | Dumping the planned database's schema at head and base with one output probe, `system` set to its plan ID; running the same dump probe at the missing state, or fixing the dump to the `verify-scan-schema/1` shape and capturing it again (`reference/data-model.md`) |
-| no full happy-path demo video / demo video is stale | Running `demo_video.py <out>` after the last attempt and evidence change, then rendering and gating again ; while a use case is named as having no complete passing head attempt, capturing one first |
+| no full happy-path demo video / demo run cannot be presented / demo video is stale | Recording one continuous demo run of every use case with `run_capture.py --demo-results` (fixing the harness when the run names a problem), then running `demo_video.py <out>`, rendering and gating again |
 | no screen-transition steps in any base/head attempt / no complete passing head attempt recorded screen-transition steps | Making the e2e harness write `steps` into the scenario manifest (`reference/cross-application.md` §Record the screen transitions) and capturing the attempt again; a bad step screenshot is captured again fresh in its run |
 
 Never edit `verification.json` by hand to make the gate pass.

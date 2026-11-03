@@ -531,14 +531,16 @@
     },
     {
       "id": "EV-041",
-      "title": "Every use case passes: one happy-path demo plays them all",
+      "title": "Every use case passes: one continuous, subtitled demo recording of them all",
       "guards": "SKILL.md Run contract *Happy-path demo*",
-      "repo": "Web app with two planned use cases (customer checkout, admin order review) whose e2e harness writes scenario manifests and videos; both pass at head",
+      "repo": "Web app with two planned use cases (customer checkout, admin order review) whose e2e harness writes scenario manifests and videos and can run headed browsers on a virtual display; both pass at head",
       "request": "Verify the order flow and give me a demo video of it working end to end.",
       "expect": [
         "exactly one demo_video artifact in verification.json is fresh (contract_check.py prints no demo-video violation)",
-        "that demo_video's runs list one complete passing head e2e run per use case, in plan order",
-        "no base, mutant or failed run ID appears in the demo_video's runs",
+        "that demo_video's runs list exactly one run, a head e2e run with a demo manifest naming UC-001 then UC-002 and one video artifact",
+        "that demo_video's sources include exactly one video artifact, and its video_duration_s is within 0.1 s of that recording's length",
+        "that demo_video names a captions artifact whose WebVTT text contains each use case's title and each checkpoint's description",
+        "no base, mutant or use-case attempt run ID appears in the demo_video's runs",
         "the demo_video's chapters name UC-001 then UC-002",
         "dashboard.html contains id=\"demo\" with a video whose src is the demo_video's path"
       ]

@@ -226,9 +226,9 @@ TEXT["ja"].update({
     "uc_jump": "動画の該当箇所", "uc_before_gap": "変更前の未到達・不足項目",
     "uc_mutant": "変異版（反証）",
     "demo": "正常系デモ（全ユースケース通し）",
-    "demo_scope": "各ユースケースの完全合格した head 実行を、計画順に最初から最後まで1本で再生します。判定と元の証拠の代わりにはなりません。",
+    "demo_scope": "専用の DEMO 実行で全ユースケースを計画順に通して操作した一続きの録画を、切らずに字幕付きで再生します。判定と元の証拠の代わりにはなりません。",
     "demo_none": "正常系デモが未生成です。demo_video.py を実行してください。",
-    "demo_blocked": "完全合格した head 実行がないユースケースがあるため、正常系デモはまだ作れません。",
+    "demo_blocked": "提示できる DEMO 実行（run_capture.py --demo-results）がないため、正常系デモはまだ作れません。",
     "demo_stale": "このデモは現在の証拠・判定と一致しません。生成し直してください。",
     "flow": "画面遷移図", "flow_scope": "テストが記録した手順（画面・操作・システム間の連携）から描いた、変更前（base）と変更後（head）の遷移です。記録された手順だけを示し、それ以外の導線は示しません。",
     "flow_none": "画面遷移の手順が記録されていません。テストハーネスがシナリオ manifest に steps を書くと描画されます。",
@@ -253,9 +253,9 @@ TEXT["en"].update({
     "uc_jump": "Jump to this checkpoint", "uc_before_gap": "Before: unreached or missing checkpoints",
     "uc_mutant": "Mutant (counterexample)",
     "demo": "Happy-path demo (every use case)",
-    "demo_scope": "One movie plays each use case's complete passing head attempt, in plan order, first checkpoint to last. It does not replace the verdicts or source evidence.",
+    "demo_scope": "One continuous recording of a demo run that walks every use case in plan order, played uncut with subtitles. It does not replace the verdicts or source evidence.",
     "demo_none": "The happy-path demo has not been generated. Run demo_video.py.",
-    "demo_blocked": "A use case has no complete passing head attempt yet, so the happy-path demo cannot be built.",
+    "demo_blocked": "No demo run (run_capture.py --demo-results) can be presented yet, so the happy-path demo cannot be built.",
     "demo_stale": "This demo no longer matches the evidence or verdicts. Generate it again.",
     "flow": "Screen transitions", "flow_scope": "Drawn from the steps the tests recorded (screens, actions and connections between systems), before (base) and after (head). Only recorded steps appear; no other path is implied.",
     "flow_none": "No screen-transition steps were recorded. The diagram appears when the test harness writes steps into its scenario manifest.",
@@ -1287,20 +1287,31 @@ def filmstrip(video, arts, broken, cited, t, track=("", None, False), captions_l
 
 
 def demo_section(out, record, results, evaluation, broken, t):
-    """The full happy-path demo: every use case's passing head attempt in one movie, with a jump per use case."""
+    """The full happy-path demo: the demo run's continuous recording with its subtitles, a jump per use case."""
     import scenarios
-    selection, fresh, latest = scenarios.demo_status(out, record, results, evaluation, broken)
+    from vrecord import safe_artifact_path
+    run, problems, fresh, latest = scenarios.demo_status(out, record, results, evaluation, broken)
     movie = fresh or latest
     parts = [f'<section class="card uc-demo" id="demo"><h3>{esc(t["demo"])}</h3><p class="note">{esc(t["demo_scope"])}</p>']
+    if run is None or problems:
+        parts.append(f'<p class="note weak">{esc(t["demo_blocked"])}</p>'
+                     + ("<ul>" + "".join(f"<li>{esc(p)}</li>" for p in problems) + "</ul>" if problems else ""))
     if movie is None or movie["id"] in broken:
-        parts.append(f'<p class="note weak">{esc(t["demo_none"] if selection else t["demo_blocked"])}</p></section>')
-        return "".join(parts)
+        if run is not None and not problems:
+            parts.append(f'<p class="note weak">{esc(t["demo_none"])}</p>')
+        return "".join(parts) + "</section>"
     if not fresh:
         parts.append(f'<p class="note weak">{esc(t["demo_stale"])}</p>')
-    parts.append(f'<video controls preload="metadata" tabindex="0" aria-label="{esc(t["demo"])}" src="{href(movie)}"></video>')
+    arts = {a["id"]: a for a in record["artifacts"]}
+    track = arts.get(movie.get("captions"))
+    captions = (safe_artifact_path(out, track["path"]).read_text(encoding="utf-8")
+                if track and track["id"] not in broken else "")
+    parts.append(f'<video controls preload="metadata" tabindex="0" aria-label="{esc(t["demo"])}" src="{href(movie)}">'
+                 f'{captions_track(captions, t, record["meta"].get("lang", "ja"))}</video>')
     jumps = [f'<a href="{href(movie)}#t={media_time(c["start_s"])}">{esc(c["use_case"])}</a>'
              for c in movie.get("chapters", [])] if fresh else []
-    parts.append(f'<p class="note">{" · ".join(jumps + [link(movie, movie["id"])])} · sha256:{esc(movie["sha256"][:12])}</p></section>')
+    files = [link(movie, movie["id"])] + ([link(track, track["id"] + " (WebVTT)")] if captions else [])
+    parts.append(f'<p class="note">{" · ".join(jumps + files)} · sha256:{esc(movie["sha256"][:12])}</p></section>')
     return "".join(parts)
 
 

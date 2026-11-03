@@ -217,7 +217,7 @@ def unique_items(items, prefix, where):
 
 
 def validate_record(record):
-    from scenarios import validate_scenario, validate_use_case
+    from scenarios import validate_demo, validate_scenario, validate_use_case
     object_value(record, "record")
     require(type(record.get("schema_version")) is int and record["schema_version"] == 1,
             "schema_version must be 1")
@@ -234,6 +234,7 @@ def validate_record(record):
             validate_use_case(use_case)
     for run in record["runs"]:
         validate_scenario(run)
+        validate_demo(run)
         require(run.get("level") in RUN_LEVELS and run.get("label") in RUN_LABELS,
                 f"{run['id']}: invalid run level or label")
         text(run.get("commit"), f"{run['id']}.commit")
@@ -319,6 +320,8 @@ def validate_record(record):
             require(isinstance(artifact.get("input_sha256"), str)
                     and re.fullmatch(r"[0-9a-f]{64}", artifact["input_sha256"]),
                     f"{artifact['id']}: invalid input_sha256")
+            if "captions" in artifact:
+                identifier(artifact["captions"], "ART", f"{artifact['id']}.captions")
             for key, prefix in (("runs", "RUN"), ("sources", "ART")):
                 list_value(artifact.get(key), f"{artifact['id']}.{key}")
                 for value in artifact[key]:

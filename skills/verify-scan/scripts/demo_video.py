@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Build one full happy-path demo movie that plays every use case end to end.
+"""Present the demo run's one continuous recording as a client-ready happy-path demo with subtitles.
 
     python3 demo_video.py OUT [--timeout SECONDS]
 
-For each planned use case, in plan order, the movie takes its latest complete passing
-head attempt and shows its recorded application clips checkpoint by checkpoint, with
-the data checkpoints' actual values on cards between them. A demo_video is derived
-presentation, never evidence: it stitches no failed or partial attempt in, and is
-refused until every use case has a complete passing head attempt. Its input digest
-lets the gate reject an obsolete demo.
+The demo run (run_capture.py --demo-results) records every planned use case's happy path in one
+continuous screen recording and says where each use case and checkpoint happens on it. This script
+re-encodes that recording whole, never cut or stitched: 1920x1080 (letterboxed), 30 fps, H.264
+High, yuv420p, faststart, no audio. It burns in subtitles built from the record: each use case's
+title at the top while it plays, each checkpoint's description at the bottom while it happens, with
+the captured actual value of each database, API or worker checkpoint. The same cues are saved as a
+WebVTT file (a `captions` artifact) that the dashboard uses as the player's caption track.
+
+A demo_video is derived presentation, never evidence. It is refused while the latest demo run has a
+problem (not a clean passing head run, a checkpoint whose actual differs from the planned after
+value, a recording that is not its own, ...). Its input digest lets the gate reject an obsolete demo.
 
 ffmpeg with libx264, subtitles/libass and fonts for the record's text is required.
 Exit codes: 0 saved, 1 refused, 2 unreadable record, 3 ffmpeg/font/decoding failure.
 """
 import argparse
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -21,78 +27,154 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scenarios  # noqa: E402
-from use_case_video import (MAX_PAGES, clip_overlay, display_json, encode, pages,  # noqa: E402
-                            source_ids, status_text)
-from use_case_video import TEXT as REVIEW_TEXT  # noqa: E402
-from vrecord import (RecordError, artifact_problems, evaluate_all, finite_number, load, locked,  # noqa: E402
+from keyframes import VIDEO_FORMATS  # noqa: E402
+from use_case_video import (ass_text, decoded_duration, has_subtitles, progress, publish_encoded,  # noqa: E402
+                            run_ffmpeg, wrapped)
+from vrecord import (RecordError, evaluate_all, finite_number, load, locked, parse_json,  # noqa: E402
                      register_artifact, registering, safe_artifact_path, save, sha256_file,
                      wait_for_own_children)
 
+WIDTH, HEIGHT, FPS = 1920, 1080, 30
+CAPTION_WIDTH = 64          # display cells per subtitle line at 46px on a 1920px frame, inside its margins
+CAPTION_LINES = 3           # lines shown at once; longer text pages through its time
+MIN_CAPTION_S = 2.5         # a short checkpoint keeps its caption up long enough to read
+TOLERANCE_S = 0.1           # decoded durations differ by frame rounding only
+
 TEXT = {
-    "en": {"demo": "Happy-path demo", "use_cases": "Use cases, in order", "commit": "Commit (head)",
-           "scope": "Each use case plays its recorded, complete passing head attempt from first to last checkpoint.",
-           "derived": "Derived presentation; the verdicts and raw recordings are in the dashboard.",
-           "run": "Run", "correlation": "Entity / correlation", "system": "Application / system",
-           "checkpoints": "Checkpoints", "actual": "Actual", "result": "Result", "end": "End of demo",
-           "input": "Demo input SHA-256"},
-    "ja": {"demo": "正常系デモ", "use_cases": "ユースケース（再生順）", "commit": "コミット（head）",
-           "scope": "各ユースケースを、記録された完全合格の head 実行で最初から最後の確認項目まで通して再生します。",
-           "derived": "確認用の派生動画です。判定と元の録画はダッシュボードにあります。",
-           "run": "実行", "correlation": "対象データ・照合ID", "system": "アプリケーション・システム",
-           "checkpoints": "確認項目", "actual": "実測値", "result": "結果", "end": "デモ終了",
-           "input": "デモ内容の SHA-256"},
+    "en": {"demo": "Happy-path demo", "actual": "Actual", "end": "End of demo"},
+    "ja": {"demo": "正常系デモ", "actual": "実測値", "end": "デモ終了"},
 }
 
 
-def story(record, selection, input_digest, lang="ja"):
-    """Opening, then each use case's title card and checkpoints in order, then a closing card."""
-    labels = {**REVIEW_TEXT.get(lang, REVIEW_TEXT["en"]), **TEXT.get(lang, TEXT["en"])}
-    meta = record["meta"]
-    plans = {plan["id"]: plan for plan in record["use_cases"]}
-    feature = meta.get("feature") or labels["demo"]
-    opening = [f'{labels["commit"]}: {meta.get("head", "")}', "", f'{labels["use_cases"]}:',
-               *(f'{index}. {uid}: {plans[uid]["title"]}' for index, (uid, _) in enumerate(selection, 1)),
-               "", labels["scope"], labels["derived"]]
-    segments = [{"kind": "card", "section": "opening", "card": card}
-                for card in pages(f'{labels["demo"]}: {feature}', opening, labels, "ok")]
-    for index, (uid, attempt) in enumerate(selection, 1):
-        plan, run = plans[uid], attempt["run"]
-        manifest = attempt.get("manifest") or {}
-        systems = {system["id"]: system for system in plan["systems"]}
-        observed = {cp["id"]: cp for cp in manifest.get("checkpoints", [])}
-        title = [f'{labels["run"]}: {run["id"]}',
-                 f'{labels["correlation"]}: {manifest.get("correlation_id", labels["missing"])}',
-                 f'{labels["system"]}: ' + ", ".join(f'{s["name"]} ({s["kind"]})' for s in plan["systems"]),
-                 f'{labels["checkpoints"]}:',
-                 *(f'{cp["id"]}: {cp["description"]}' for cp in plan["checkpoints"])]
-        part = [{"kind": "card", "section": "use_case", "card": card}
-                for card in pages(f'{index}/{len(selection)} {uid}: {plan["title"]}', title, labels, "ok")]
-        total = len(plan["checkpoints"])
-        for position, checkpoint in enumerate(plan["checkpoints"], 1):
-            cid, actual = checkpoint["id"], observed[checkpoint["id"]]
-            system = systems[checkpoint["system"]]
-            heading = f'{uid} > {cid} ({position}/{total}) | {status_text("ok", labels)} | {checkpoint["description"]}'
-            if actual.get("video"):
-                video = actual["video"]
-                fields = [heading, f'{system["name"]} ({system["kind"]}) | {checkpoint["criterion"]} | {run["id"]}']
-                part.append({"kind": "clip", "artifact": video["artifact"], "start_s": video["start_s"],
-                             "end_s": video["end_s"], "status": "ok", "label": "\n".join(fields),
-                             "overlay": clip_overlay(fields, video["end_s"] - video["start_s"], labels)})
-            else:
-                lines = [f'{labels["system"]}: {system["name"]} ({system["kind"]})',
-                         f'{labels["actual"]}: {display_json(actual["actual"])}',
-                         f'{labels["result"]}: {status_text("ok", labels)}']
-                part.extend({"kind": "card", "section": "checkpoint", "card": card} for card in
-                            pages(f'{uid} > {cid} ({position}/{total}): {checkpoint["description"]}', lines, labels, "ok"))
-        segments.extend({**item, "checkpoint": uid} for item in part)
-    closing = [*(f'{uid}: {status_text("ok", labels)} / {attempt["run_id"]} / {plans[uid]["title"]}'
-                 for uid, attempt in selection),
-               "", labels["derived"], f'{labels["input"]}:', input_digest]
-    segments.extend({"kind": "card", "section": "closing", "card": card}
-                    for card in pages(labels["end"], closing, labels, "ok"))
-    if sum(segment["kind"] == "card" for segment in segments) > MAX_PAGES:
-        raise RecordError("demo requires too many text pages")
-    return segments
+def cues(record, manifest, duration, lang="ja"):
+    """Subtitle cues on the recording's own timeline: a title track (the use case playing) and a
+    caption track (the checkpoint happening, with a non-UI checkpoint's captured actual value)."""
+    labels = TEXT.get(lang, TEXT["en"])
+    plans = {plan["id"]: plan for plan in record.get("use_cases", [])}
+    cases = manifest["use_cases"]
+    found = []
+    first, last = cases[0]["start_s"], cases[-1]["end_s"]
+    feature = record["meta"].get("feature", "")
+    if first >= 1:
+        found.append({"track": "title", "start_s": 0.0, "end_s": first,
+                      "lines": [f'{labels["demo"]}: {feature}' if feature else labels["demo"]]})
+    timeline = [(case, checkpoint) for case in cases for checkpoint in case["checkpoints"]]
+    for index, case in enumerate(cases, 1):
+        plan = plans[case["use_case"]]
+        found.append({"track": "title", "start_s": case["start_s"], "end_s": min(case["end_s"], duration),
+                      "lines": [f'{index}/{len(cases)} {plan["id"]}: {plan["title"]}']})
+    for position, (case, checkpoint) in enumerate(timeline):
+        plan = plans[case["use_case"]]
+        planned = next(cp for cp in plan["checkpoints"] if cp["id"] == checkpoint["id"])
+        system = next(s for s in plan["systems"] if s["id"] == planned["system"])
+        start = checkpoint["start_s"]
+        end = max(checkpoint["end_s"], start + MIN_CAPTION_S)
+        later = [cp["start_s"] for _, cp in timeline[position + 1:] if cp["start_s"] > start]
+        end = min(end, *(later[:1] or [end]), duration)
+        end = max(end, min(checkpoint["end_s"], duration))
+        lines = wrapped(f'{planned["id"]} {planned["description"]}', CAPTION_WIDTH)
+        if system["kind"] not in scenarios.UI_KINDS:
+            actual = readable(checkpoint["actual"])
+            lines += wrapped(f'{system["name"]} {labels["actual"]}: {actual}', CAPTION_WIDTH)
+        pages = [lines[i:i + CAPTION_LINES] for i in range(0, len(lines), CAPTION_LINES)]
+        step = (end - start) / len(pages)
+        found.extend({"track": "caption", "start_s": start + i * step, "end_s": start + (i + 1) * step, "lines": page}
+                     for i, page in enumerate(pages))
+    if duration - last >= 1:
+        found.append({"track": "title", "start_s": last, "end_s": duration, "lines": [labels["end"]]})
+    return [cue for cue in found if cue["end_s"] > cue["start_s"]]
+
+
+def readable(value):
+    """An actual value as a viewer reads it: an object's fields as `key: value`, each value still JSON so
+    true, "true", 0 and null stay distinct. Braces would show as escapes in burned-in text."""
+    def one(item):
+        return json.dumps(item, ensure_ascii=False, sort_keys=True)
+    if isinstance(value, dict) and value:
+        return ", ".join(f"{key}: {one(value[key])}" for key in sorted(value))
+    return one(value)
+
+
+def ass_stamp(seconds):
+    centis = round(seconds * 100)
+    return f"{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
+
+
+def vtt_stamp(seconds):
+    millis = round(seconds * 1000)
+    return f"{millis // 3600000:02d}:{millis // 60000 % 60:02d}:{millis // 1000 % 60:02d}.{millis % 1000:03d}"
+
+
+def ass_file(found):
+    """Burned-in subtitles: an opaque, readable box at the top (title) and bottom (caption)."""
+    style = ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+             "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+             "Alignment, MarginL, MarginR, MarginV, Encoding")
+    lines = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {WIDTH}", f"PlayResY: {HEIGHT}", "WrapStyle: 2",
+             "ScaledBorderAndShadow: yes", "", "[V4+ Styles]", style,
+             "Style: Title,Noto Sans CJK JP,34,&H00FFFFFF,&H00FFFFFF,&H40000000,&H40000000,1,0,0,0,100,100,0,0,3,10,0,7,48,48,36,1",
+             "Style: Caption,Noto Sans CJK JP,46,&H00FFFFFF,&H00FFFFFF,&H33000000,&H33000000,0,0,0,0,100,100,0,0,3,14,0,2,96,96,56,1",
+             "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+    for cue in found:
+        style_name = "Title" if cue["track"] == "title" else "Caption"
+        text = "\\N".join(ass_text(line) for line in cue["lines"])
+        lines.append(f"Dialogue: 0,{ass_stamp(cue['start_s'])},{ass_stamp(cue['end_s'])},{style_name},,0,0,0,,{text}")
+    return "\n".join(lines) + "\n"
+
+
+def vtt_file(found):
+    """The same cues as WebVTT, for the dashboard's player and for a client's own player."""
+    def escape(text):
+        return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("-->", "--&gt;")
+    blocks = ["WEBVTT", ""]
+    for index, cue in enumerate(sorted(found, key=lambda c: (c["start_s"], c["track"] != "title")), 1):
+        settings = " line:0 align:start position:2%" if cue["track"] == "title" else ""
+        blocks += [str(index), f"{vtt_stamp(cue['start_s'])} --> {vtt_stamp(cue['end_s'])}{settings}",
+                   *(escape(line) for line in cue["lines"]), ""]
+    return "\n".join(blocks)
+
+
+def encode(binary, scratch, source, subtitles, duration, timeout):
+    """Re-encode the whole recording once, with the subtitles burned in: no cut, no join."""
+    if not has_subtitles(binary, timeout):
+        raise RecordError("ffmpeg has no subtitles filter; install an ffmpeg built with libass", code=3)
+    scratch = scratch.resolve()
+    captions = scratch / "demo.ass"
+    captions.write_text(subtitles, encoding="utf-8")
+    working, target = scratch / "demo-encoding.mp4", scratch / "happy-path-demo.mp4"
+    filters = [f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv",
+               f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=0x10151c", "setsar=1", f"fps={FPS}",
+               # Only the generated basename enters filtergraph syntax; the encoder runs in SCRATCH.
+               "subtitles=" + captions.name]
+    result = run_ffmpeg(binary, ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,
+                                 "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-map_metadata", "-1",
+                                 "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                                 "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS),
+                                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                                 "-movflags", "+faststart", "-threads", "0", "-progress", "pipe:1", str(working)],
+                        timeout, cwd=scratch)
+    publish_encoded(working, target, expected_bytes=progress(result, "total_size"))
+    decoded = decoded_duration(binary, target, timeout)
+    if abs(decoded - duration) > TOLERANCE_S:
+        raise RecordError(f"the demo ({decoded:g}s) does not contain the whole recording ({duration:g}s)", code=3)
+    return target, decoded
+
+
+def selected(out, record):
+    """The demo run to present, its digest, and the bound manifest read back from its hashed copy."""
+    evaluation, broken, invalid = evaluate_all(out, record, include_use_cases=False)
+    run, problems = scenarios.demo_run(record, broken, invalid)
+    if run is None:
+        raise RecordError("no demo run; record every use case in one continuous recording with "
+                          "run_capture.py --demo-results (reference/cross-application.md)")
+    if problems:
+        raise RecordError(f"{run['id']}: " + "; ".join(problems))
+    arts = {artifact["id"]: artifact for artifact in record["artifacts"]}
+    captured = parse_json(safe_artifact_path(out, arts[run["demo"]["manifest_artifact"]]["path"])
+                          .read_text(encoding="utf-8"))
+    if not scenarios.exact_equal(captured, run["demo"]["manifest"]):
+        raise RecordError(f"{run['id']}: recorded demo manifest disagrees with its captured JSON")
+    return run, scenarios.demo_input_digest(record, run), arts[run["demo"]["manifest"]["video"]]
 
 
 def create(out, timeout):
@@ -103,59 +185,35 @@ def create(out, timeout):
         scratch = Path(name)
         with locked(out):
             record = load(out)
-            if not record.get("use_cases"):
-                raise RecordError("a demo video plays planned use cases; none are recorded")
-            evaluation, broken, invalid = evaluate_all(out, record, include_use_cases=False)
-            results = scenarios.evaluate_use_cases(out, record, evaluation=evaluation, broken=broken,
-                                                   invalid=invalid, require_video=False)
-            selection = scenarios.demo_selection(results)
-            if selection is None:
-                missing = [uid for uid, result in results.items()
-                           if not any(a["run"].get("label") == "head" and a["status"] == "ok"
-                                      for a in result["attempts"])]
-                raise RecordError("no complete passing head attempt for " + ", ".join(missing)
-                                  + "; a happy-path demo shows only complete passing attempts")
-            digest = scenarios.demo_input_digest(out, record, selection, evaluation, broken)
-            segments = story(record, selection, digest, record["meta"].get("lang", "ja"))
-            arts = {artifact["id"]: artifact for artifact in record["artifacts"]}
-            origins, frozen = {}, {}
-            for _, attempt in selection:
-                context = {"run": attempt["run"], "manifest": attempt["manifest"]}
-                for aid in source_ids(context):
-                    artifact = arts.get(aid)
-                    if not artifact or aid in broken:
-                        raise RecordError(f"{aid}: source evidence is missing or changed; cannot present it in a demo")
-                    if artifact.get("run") != attempt["run_id"] or artifact["kind"] in ("review_video", "demo_video",
-                                                                                         "narration"):
-                        raise RecordError(f"{aid}: source evidence does not belong to the selected attempt")
-                    origins[aid] = artifact["sha256"]
-                    if artifact["kind"] == "video":
-                        frozen[aid] = scratch / (aid + Path(artifact["path"]).suffix)
-                        shutil.copyfile(safe_artifact_path(out, artifact["path"]), frozen[aid])
-                        if sha256_file(frozen[aid]) != artifact["sha256"]:
-                            raise RecordError(f"{aid}: source video changed while being copied")
-            runs = [attempt["run_id"] for _, attempt in selection]
-        movie, chapters, duration = encode(binary, scratch, segments, frozen, timeout)
-        named = scratch / "happy-path-demo.mp4"
-        movie.rename(named)
+            run, digest, video = selected(out, record)
+            frozen = scratch / ("recording" + Path(video["path"]).suffix)
+            shutil.copyfile(safe_artifact_path(out, video["path"]), frozen)
+            if sha256_file(frozen) != video["sha256"]:
+                raise RecordError(f"{video['id']}: demo recording changed while being copied")
+        manifest = run["demo"]["manifest"]
+        duration = decoded_duration(binary, frozen, timeout)
+        if manifest["use_cases"][-1]["end_s"] > duration + TOLERANCE_S:
+            raise RecordError(f"{run['id']}: the demo manifest ends after the recording ({duration:g}s)")
+        found = cues(record, manifest, duration, record["meta"].get("lang", "ja"))
+        movie, length = encode(binary, scratch, frozen, ass_file(found), duration, timeout)
+        captions = scratch / "happy-path-demo.vtt"
+        captions.write_text(vtt_file(found), encoding="utf-8")
         with locked(out):
             record = load(out)
-            evaluation, broken, invalid = evaluate_all(out, record, include_use_cases=False)
-            results = scenarios.evaluate_use_cases(out, record, evaluation=evaluation, broken=broken,
-                                                   invalid=invalid, require_video=False)
-            current = scenarios.demo_selection(results)
-            if current is None or scenarios.demo_input_digest(out, record, current, evaluation, broken) != digest:
-                raise RecordError("use-case evidence or results changed while generating the demo; run demo_video.py again")
-            arts = {artifact["id"]: artifact for artifact in record["artifacts"]}
-            broken = artifact_problems(out, record)
-            if any(aid in broken or arts.get(aid, {}).get("sha256") != checksum for aid, checksum in origins.items()):
-                raise RecordError("source evidence changed while generating the demo video")
+            current, current_digest, _ = selected(out, record)
+            if current["id"] != run["id"] or current_digest != digest:
+                raise RecordError("the demo run or its evidence changed while generating the demo; run demo_video.py again")
             with registering(out, record):
-                entry = register_artifact(out, record, named, "demo_video", commit=record["meta"].get("head"),
-                                          runs=runs, input_sha256=digest, sources=sorted(origins),
-                                          chapters=[{"use_case": c["checkpoint"], "start_s": c["start_s"],
-                                                     "end_s": c["end_s"]} for c in chapters],
-                                          video_duration_s=duration)
+                head = record["meta"].get("head")
+                track = register_artifact(out, record, captions, "captions", commit=head)
+                entry = register_artifact(out, record, movie, "demo_video", commit=head, runs=[run["id"]],
+                                          input_sha256=digest, sources=scenarios.demo_sources(run),
+                                          captions=track["id"],
+                                          chapters=[{"use_case": case["use_case"],
+                                                     "start_s": round(case["start_s"], 6),
+                                                     "end_s": round(min(case["end_s"], length), 6)}
+                                                    for case in manifest["use_cases"]],
+                                          video_duration_s=round(length, 6))
                 save(out, record)
         return entry
 
@@ -164,14 +222,14 @@ def main(argv=None):
     wait_for_own_children()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out", type=Path)
-    parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--timeout", type=float, default=1800)
     args = parser.parse_args(argv)
     try:
         if not finite_number(args.timeout) or args.timeout <= 0:
             raise RecordError("--timeout must be finite and greater than zero")
         entry = create(args.out, args.timeout)
         print(f'{entry["id"]} demo_video {", ".join(entry["runs"])}: {entry["path"]} '
-              f'sha256:{entry["sha256"][:12]}')
+              f'sha256:{entry["sha256"][:12]} captions {entry["captions"]}')
     except RecordError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return exc.code

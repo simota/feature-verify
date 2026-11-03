@@ -167,7 +167,9 @@ python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/narrate.py out ART-012                 # after the last observations: spoken captions
 python3 $S/use_case_video.py out UC-001 --run RUN-002  # selected head attempt (After)
 python3 $S/use_case_video.py out UC-001 --run RUN-004  # selected base attempt (Before); use its actual ID
-python3 $S/demo_video.py out                          # one happy-path demo of every use case
+python3 $S/run_capture.py out --level e2e --label head --junit playwright-report/junit.xml --collect test-results/demo \
+  --demo-results test-results/demo/demo.json -- npx playwright test demo.spec.ts  # one continuous recording
+python3 $S/demo_video.py out                          # client-ready demo with subtitles
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input
 ```
@@ -180,7 +182,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
 | `use_case_video.py` | A saved, silent MP4 for one use-case attempt: results first, every ordered checkpoint, typed side-by-side Expected / Actual comparisons, full source intervals, and a final result/provenance summary. Cards wrap and paginate without omitting values, and their duration follows their reading load. Original recordings remain intact; changed source evidence or judgments make an existing review video stale |
-| `demo_video.py` | One saved, silent MP4 of the full happy path: every use case's latest complete passing head attempt in plan order, each checkpoint's recorded clip or actual value, a chapter per use case. Refused until every use case passes; the gate requires a fresh one; stale after a later attempt or changed evidence |
+| `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head), drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems; the gate requires steps in every use case's base and passing head attempt |
 | `erd.py` | ER diagrams for `render.py`: schema snapshots (`verify-scan-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
 | `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index, a folded "check it yourself" panel with the gate command and SHA-256 values to compare, each observation labelled a self-review or another (declared) reviewer's; filters and sorting from one hash-pinned inline script), and the chat summary on stdout |
