@@ -3,6 +3,7 @@
 
     python3 run_capture.py OUT --level unit|e2e --label head|base|mutant \
         [--cwd DIR] [--junit PATH] [--collect DIR ...] [--overlay PATH ...] [--timeout SECONDS] \
+        [--port NAME ...] \
         -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level output --label head|base [--output PATH ...] -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level perf --label head|base [--repeat N] [--warmup K] \
@@ -58,9 +59,16 @@ and checkpoint happens on that recording (reference/cross-application.md). The
 command receives VERIFY_SCAN_RUN_TOKEN and VERIFY_SCAN_DEMO=1. A demo run is a
 head e2e run kept for demo_video.py; it is never a use-case attempt.
 
-The command runs in its own process group with the caller's environment plus
-`CI=1` (so runners stay non-interactive; a repository config that reads `CI`,
-e.g. to enable retries, sees it too).
+The command runs in its own process group with `CI=1` and an isolated environment:
+a fresh VERIFY_SCAN_NAMESPACE / COMPOSE_PROJECT_NAME, private TMPDIR/TMP/TEMP
+and VERIFY_SCAN_BROWSER_PROFILE_DIR. `--port NAME` leases a loopback port shared
+by no other cooperating capture, supplied as VERIFY_SCAN_PORT_NAME and
+VERIFY_SCAN_URL_NAME. Request each service separately and wire these variables
+into both server and test configuration; arbitrary PORT or database URLs are
+not rewritten. The environment lasts through all perf repetitions and capture,
+then its temporary files and port leases are released after the process group
+stops. Only this run's non-secret environment metadata is recorded. See
+reference/parallel-execution.md for service setup and cleanup.
 
 Labels: `head` runs prove the feature at `meta.head`; `base` runs execute the
 new tests against `meta.base` (a worktree with the tests overlaid) and are
@@ -123,6 +131,7 @@ from vrecord import (  # noqa: E402
 )
 from junit import parse_junit  # noqa: E402
 from git_attributes import pinned_attributes  # noqa: E402
+from run_environment import child_environment, isolated_environment, normalize_port_names  # noqa: E402
 from validation import METRIC_NAME  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
@@ -267,7 +276,7 @@ def recorder_rss():
         return None
 
 
-def execute(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None):
+def execute(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None, pass_fds=()):
     """Bound the whole non-detached process group, including shell grandchildren. With LOCK_FD,
     the group's ID is kept in the capture lock while it runs. USAGE, a dict, gets the command's
     wall time, CPU time and peak memory, and the recorder's own memory as it starts the command."""
@@ -282,7 +291,7 @@ def execute(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None
     try:
         # The tests themselves get the usual mask: browsers and servers are stopped with SIGTERM.
         process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                   env={**os.environ, "CI": "1", **(extra_env or {})}, start_new_session=True,
+                                   env=child_environment(extra_env), start_new_session=True, pass_fds=pass_fds,
                                    preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred))
     except (OSError, subprocess.SubprocessError) as exc:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
@@ -402,7 +411,7 @@ def read_metrics(path, state_before, since, problems, label, until=None, target_
     return metrics
 
 
-def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
+def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems, extra_env=None, pass_fds=()):
     """Run the command --warmup times untimed, then --repeat times timed; stop at the first
     repetition that fails or times out. Returns (exit code, timed out) of the last one."""
     exit_code, timed_out = 0, False
@@ -426,7 +435,8 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems):
         since, usage = time.time(), {}
         if lock_fd is not None:
             since = min(since, filesystem_now(lock_fd))
-        exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd, usage)
+        exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd, usage,
+                                       extra_env=extra_env, pass_fds=pass_fds)
         if timed_out:
             break
         if timed:
@@ -821,6 +831,7 @@ def register_demo(out, record, run, raw, manifest, collected, problem, scratch, 
 
 
 def capture(args):
+    ports = normalize_port_names(getattr(args, "port", ()))
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= threading.TIMEOUT_MAX:
         raise RecordError(f"--timeout must be a number greater than zero and at most {threading.TIMEOUT_MAX:g} seconds")
@@ -874,10 +885,12 @@ def capture(args):
         except OSError as exc:
             raise RecordError(f"{out}: cannot write evidence ({exc})", code=2) from exc
     with capture_lock(cwd, args.timeout) as lock_fd:
-        return capture_in_checkout(args, out, meta, cwd, lock_fd)
+        checkout = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+        with isolated_environment(checkout, ports) as environment:
+            return capture_in_checkout(args, out, meta, cwd, lock_fd, environment)
 
 
-def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
+def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
@@ -971,6 +984,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         if source:
             before_scenario[source] = file_state(source)
     scenario_token = secrets.token_hex(24) if scenario_source or demo_source else None
+    extra_env = dict(environment.env) if environment is not None else {}
+    pass_fds = environment.pass_fds if environment is not None else ()
+    if scenario_source:
+        extra_env.update(VERIFY_SCAN_RUN_TOKEN=scenario_token, VERIFY_SCAN_USE_CASE=args.use_case)
+    elif demo_source:
+        extra_env.update(VERIFY_SCAN_RUN_TOKEN=scenario_token, VERIFY_SCAN_DEMO="1")
     outputs = list(dict.fromkeys(cwd / name for name in args.output))
     output_targets = {path: file_target(path) for path in outputs}
     before_outputs = {path: file_state(target) for path, target in output_targets.items()}
@@ -987,17 +1006,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
         samples, capture_problems = [], []
         with log_path.open("wb") as log:
             if args.level == PERF_LEVEL:
-                exit_code, timed_out = timed_repetitions(args, cwd, log, lock_fd, metrics, samples, capture_problems)
-            elif scenario_source:
-                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
-                                               extra_env={"VERIFY_SCAN_RUN_TOKEN": scenario_token,
-                                                          "VERIFY_SCAN_USE_CASE": args.use_case})
-            elif demo_source:
-                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
-                                               extra_env={"VERIFY_SCAN_RUN_TOKEN": scenario_token,
-                                                          "VERIFY_SCAN_DEMO": "1"})
+                exit_code, timed_out = timed_repetitions(args, cwd, log, lock_fd, metrics, samples,
+                                                         capture_problems, extra_env=extra_env, pass_fds=pass_fds)
             else:
-                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd)
+                exit_code, timed_out = execute(args.command, cwd, log, args.timeout, lock_fd,
+                                               extra_env=extra_env, pass_fds=pass_fds)
         ended = time.time()
         if lock_fd is not None:
             ended = max(ended, filesystem_now(lock_fd))
@@ -1108,6 +1121,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None):
                        "cwd": str(cwd), "cwd_in_repo": cwd_in_repo, "commit": commit, "dirty": dirty,
                        "exit_code": exit_code,
                        "timed_out": timed_out, "started": started, "duration_s": duration}
+                if environment is not None:
+                    run["environment"] = environment.metadata
                 if dirty:
                     run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"
                 if overlay:
@@ -1249,6 +1264,9 @@ def main(argv=None):
     parser.add_argument("--collect", action="append", default=[])
     parser.add_argument("--overlay", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=1800)
+    parser.add_argument("--port", action="append", default=[], metavar="NAME",
+                        help="lease a private loopback port as VERIFY_SCAN_PORT_NAME / VERIFY_SCAN_URL_NAME; "
+                             "repeat for each service")
     parser.add_argument("--output", action="append", default=[])
     parser.add_argument("--repeat", type=int)
     parser.add_argument("--warmup", type=int)

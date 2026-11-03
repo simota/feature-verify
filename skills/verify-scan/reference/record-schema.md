@@ -34,6 +34,15 @@ on Linux `recorder_rss_bytes`, the recorder's memory as it started the command),
 compared with. An output run (`--level output`) has no JUnit; the files it
 wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
 
+New captures also carry `environment`: the run's `namespace`, canonical
+`checkout_id`, loopback `host`, named `ports`, `runtime_dir` and
+`browser_profile_dir`. These values describe the environment issued to the
+command, not proof that the application consumed it; no credentials or full
+process environment are stored. Temporary paths are removed after capture,
+so keep evidence in the checkout's ignored output paths. Older records without
+this optional field remain readable. See `reference/parallel-execution.md`
+for connecting application services to the assigned environment.
+
 `meta.previous` is written only by `record.py init --previous <old-out>`: the
 output directory this one replaces, with its record's SHA-256 and each
 criterion's effective verdict as evaluated then. The dashboard shows how each

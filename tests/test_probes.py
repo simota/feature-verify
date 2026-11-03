@@ -67,8 +67,8 @@ class Probes(unittest.TestCase):
         execute = fixtures.run_capture.execute
         values = iter([walls[0], *walls])  # timed() has one discarded warm-up.
 
-        def fixed_wall(command, cwd, log, timeout, lock_fd=None, usage=None):
-            result = execute(command, cwd, log, timeout, lock_fd, usage)
+        def fixed_wall(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None, pass_fds=()):
+            result = execute(command, cwd, log, timeout, lock_fd, usage, extra_env=extra_env, pass_fds=pass_fds)
             self.assertIn("wall_s", usage)
             usage["wall_s"] = next(values)
             return result

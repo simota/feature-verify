@@ -18,15 +18,21 @@ passed to `--collect`, using paths relative to `--cwd`.
 ## Environment
 
 Start the app the way the repository documents (its `dev`/`start` script,
-Compose file or test server fixture) on a local port with seed or fixture
-data. Never point e2e tests at a shared, staging or production URL. If the app
+Compose file or test server fixture), inside the captured command and in the
+isolated environment described in `reference/parallel-execution.md`. Request
+each listening service with `--port NAME`; wire the application's port and the
+runner's URL to the corresponding `VERIFY_SCAN_PORT_NAME` and
+`VERIFY_SCAN_URL_NAME`. Seed this capture's own database and fixture namespace.
+Never point e2e tests at a shared, staging or production URL. If the app
 cannot start here, record the limitation and the exact command, and judge the
 affected criteria on the remaining levels.
 
 When the Playwright config has a `webServer`, let Playwright start the app and
-do not start it yourself: `run_capture.py` sets `CI=1`, and configs commonly
-set `reuseExistingServer: !process.env.CI`, so an app you already started makes
-the run fail on a port in use.
+set `reuseExistingServer: false` explicitly. Do not start a separate server
+before capture or connect to one left by another checkout. A port conflict must
+fail startup, not fall back to a fixed origin or another available port.
+`run_capture.py` still sets `CI=1`, but CI alone does not isolate server ports,
+Compose resources or application data.
 
 Run from the directory that holds the runner's config (`--cwd` when it is not
 `meta.repo`, as in a monorepo): Playwright resolves `outputDir` and the JUnit
@@ -85,12 +91,22 @@ it — the base or mutant run in FALSIFY copies it too (or copy it back from the
 run's `overlay_artifact`). While it exists, every other run (the unit suite)
 sees an untracked file and is dirty, so run the unit suite first.
 
+This example assumes one Vite server whose `dev` script accepts `--host`,
+`--port` and `--strictPort`. Adapt the startup command to the repository and
+preserve any required options; for multiple servers/projects, wire every origin as described in
+`reference/parallel-execution.md`.
+
 ```ts
 // playwright.verify.config.ts — untracked, created before the e2e runs, removed after
 import base from './playwright.config';
 import { defineConfig } from '@playwright/test';
+const port = process.env.VERIFY_SCAN_PORT_WEB;
+const url = process.env.VERIFY_SCAN_URL_WEB;
+if (!port || !url) throw new Error('Run with run_capture.py --port web');
 export default defineConfig(base, {
-  use: { screenshot: 'on', trace: 'retain-on-failure',
+  webServer: { command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+               url, reuseExistingServer: false },
+  use: { baseURL: url, screenshot: 'on', trace: 'retain-on-failure',
          video: { mode: 'on', size: base.use?.viewport ?? { width: 1280, height: 720 } } },
   outputDir: 'test-results', retries: 0,
 });
@@ -150,8 +166,8 @@ every run has retries off and writes JUnit to the path given to `--junit`.
 the reason before the second run.
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
 ```
 
 With test changes committed, drop `--overlay` and `--config` and keep the rest.
