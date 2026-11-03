@@ -49,7 +49,9 @@ class Summary(unittest.TestCase):
         self.assertNotIn('class="pending"', page)
         # On a phone the results table becomes one card per criterion inside the page width.
         self.assertIn("@media screen and (max-width:600px)", page)
-        self.assertIn("table,tbody,tr,td{display:block}thead{display:none}", page)
+        self.assertIn("table,tbody,tr,td{display:block}", page)
+        self.assertIn("thead{position:absolute;width:1px;height:1px", page)
+        self.assertNotIn("thead{display:none}", page)
         for internal in (str(self.fixture.repo), str(self.out), "RUN-00", "ART-00", "cart::test_total",
                          "cart.test_total", "suite.py", "model-x", "evidence/"):
             self.assertNotIn(internal, page)
@@ -62,7 +64,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(self.fixture.merge_criterion()[0], 0)
         page = self.page()
         self.assertIn("img-src data:;", page)
-        self.assertIn("<h2>Before and after</h2>", page)
+        self.assertIn('<h2 id="comparison">Before and after</h2>', page)
         self.assertIn('<img src="data:image/png;base64,', page)
         record = vrecord.load(self.out)
         observed = [o for c in record["criteria"] for o in c.get("observations", []) if o["level"] == "visual"]
@@ -190,7 +192,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(set(summary.TEXT["ja"]["level_names"]), set(vrecord.LEVELS))
         self.assertEqual(set(summary.TEXT["ja"]["status_names"]), set(summary.STATUSES))
         self.assertEqual(set(summary.TEXT["ja"]["status_notes"]), set(summary.STATUSES))
-        self.assertIn("<th>検証の内訳</th>", page)
+        self.assertIn('<th scope="col">検証の内訳</th>', page)
 
 
 class SummaryTables(unittest.TestCase):
@@ -237,7 +239,7 @@ class SummaryTables(unittest.TestCase):
             for renderer, row_count in ((summary.criteria_table, 2), (summary.perf_section, 1)):
                 with self.subTest(lang=lang, renderer=renderer.__name__):
                     table = self.Cells(renderer(record, evaluation, t))
-                    # The mobile layout hides the table header; every visible value must retain
+                    # The mobile layout visually hides the header; every visible value must retain
                     # its own column's label, especially the otherwise indistinguishable medians.
                     self.assertEqual([attrs.get("data-label") for attrs, _ in table.cells],
                                      table.headers * row_count)

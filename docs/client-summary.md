@@ -26,12 +26,16 @@
 
 上から順に（どれもスクリプトなしで読め、1 ページ目で結論が分かる）:
 
-1. **結論** — `conclusion()` と同じ tone（問題あり / 未完了 / 検証済み）。
-   ゲート違反があれば tone は最低でも「未完了」で、「機械検査で未解決の指摘が N 件」とだけ書く
+1. **結論** — `conclusion()` と同じ tone（問題あり / 未完了 / 検証済み / 全件対象外）。
+   全基準が対象外なら「検証済み」とせず、検証された対象がないことを明示する。
+   ゲート違反があれば tone は最低でも「未完了」で、「機械検査で未解決の指摘が N 件」とだけ書く。
+   結論は宣言した受け入れ基準と記録したコミットの範囲に限る旨を直下に示す。
+   基準の未作成、証拠の変更・欠落、ゲート違反には、構造化状態から作った対応案を添える
 2. **概要** — 機能名（`meta.feature`）、対象コミット（`head`/`base` の短縮 SHA）、作成日、
    判定の内訳（Verified / Partial / Unverified / Failed / NotApplicable の件数）
 3. **未達の基準** — 実効判定が Verified/NotApplicable でない基準を重い順に。
-   ID・要求文（`statement`）・判定・**構造化した理由**（下記）
+   ID・要求文（`statement`）・判定・**構造化した理由と次の対応**（下記）。
+   ID から基準表の該当行へ移動できる
 4. **基準ごとの結果** — 全基準の表。ID・要求文・実効判定・検証の種類ごとの状態
    （単体テスト / E2E / 画面 / 動画 / 出力 / 性能 を 確認済み / 不十分 / 失敗 / 未実施 で）。
    表の下に各状態の意味の凡例（「不十分」はクライアントに自明でないため）
@@ -39,7 +43,7 @@
    各々の `expected`・`observed`・一致/不一致。選び方はダッシュボードの比較と同じ
    （不一致がある側は不一致を代表にする）
 6. **性能**（perf 基準があるときのみ） — 指標ごとの base / head 中央値、変化率、予算、判定
-7. **照合情報**（末尾、小さく） — 記録の SHA-256、証拠ファイル数と改変検知数、
+7. **照合情報**（末尾、小さく） — 記録の SHA-256、
    「詳細な証拠はダッシュボードと `verification.json` で確認できる」旨
 
 載せないもの: 実行一覧、ログ、JUnit ケース、証拠一覧、再検証コマンド、
@@ -63,6 +67,11 @@ use case も構造化データだけを使う（`status` と、その基準を `
 検証の内訳が空の場合、「対象外（合意済み）」と表示するのは実効判定が NotApplicable のときだけ。
 それ以外は「必要な検証の種類が未指定」とし、未完成の PLAN を合意済みの除外と扱わない。
 
+次の対応も同じ構造化状態から固定文で作る。失敗は修正と再検証、不十分・未実施は
+不足する確認の完了、未計画は必要な検証の種類の確定、慎重な申告判定は判断の確認を案内する。
+利用シナリオの失敗・未完了も区別する。評価器の注記、`rationale`、`next_steps` などの
+自由文は転載しないため、対応案を追加しても内部のテスト名・実行コマンドを露出しない。
+
 不採用: (a) 補足文を正規表現で伏せ字にする — 何が漏れるかを列挙しきれず、伏せ損ねが
 静かに提出物へ出る。(b) 記録に `client_note` を新設 — スキーマ・merge 検証・SKILL 手順・
 evals まで広がり、「未完了時に何と書くか」をまたエージェントの申告に戻してしまう。
@@ -72,10 +81,11 @@ evals まで広がり、「未完了時に何と書くか」をまたエージ�
 
 `statement`、`expected`、`observed`、`meta.feature` はクライアントにとって中身そのもの
 なので表示する（エスケープのみ、ダッシュボードと同じ）。ここにパスが混ざる可能性は残るため、
-ゲートに機械検査を足す: `summary.html` が `meta.repo`、各 run の `cwd`、
-各 artifact の `source` の文字列を含んでいたら違反
-（「summary.html exposes a local path; reword the criterion text」）。
-既知の文字列との照合なので誤検知が少なく、漏れたら提出前に止まる。
+ゲートは表示する自由文を `meta.repo`、各 run の `cwd`、各 artifact の `source`、
+引用されたテスト名、assessor と照合し、RUN-/ART- ID も検査する。検出した基準と
+フィールドを違反に名指す（例: `summary.html would expose a local path in AC-001 statement`）。
+生成後の HTML を検索する方式ではないため、レイアウトやエスケープに左右されない。
+既知の文字列と所定の ID に対する検査であり、未知の機密情報すべてを検出する保証ではない。
 
 ### 3. 画像の埋め込みと容量
 
@@ -89,6 +99,9 @@ evals まで広がり、「未完了時に何と書くか」をまたエージ�
 
 CSP は `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'`。
 スクリプトは持たない（フィルタもテーマ切替も不要、印刷前提）。外部参照なし。
+結論・概要・未達・結果・比較・性能へのページ内ナビゲーションと、キーボードで
+本文へ進むスキップリンクを置く。表には caption と見出しの scope を与え、
+フォーカス位置を視覚的に示す。ナビゲーションは印刷時に隠す。
 ライトテーマ固定、`@media print` で改ページ位置（基準・比較ペアの途中で切らない）を指定。
 長い機能名・要求・観察文は枠内で折り返す。画面幅 600px 以下では表を基準・性能指標ごとの
 カードにし、各値に元の列見出しを表示する（変更前・変更後の中央値、変化率、許容幅など）。
@@ -97,8 +110,7 @@ CSP は `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-sr
 
 ### 5. コードの置き場所
 
-新モジュール `summary.py`（scripts/ 配下）に `render_summary(out, record, evaluation, broken, gate, digest, lang)`
-を置き、`render_locked()` の最後で呼ぶ。`render.py` はすでに 1738 行で、
+`summary.py`（scripts/ 配下）に `render_summary()` を置き、`render_locked()` の最後で呼ぶ。
 提出用ページの CSS と文言はダッシュボードと共有しない部分が大半のため分ける。
 `render_locked` は `from scenarios import …` を関数内で行う前例があり、
 `summary.py` からは `render` の `esc`・`verdict_tally`・`conclusion`・`SEVERITY` を
@@ -116,7 +128,7 @@ HTML ソースには残る。別スクリプトで任意実行 — 「毎回生�
 | ファイル | 変更 |
 |---|---|
 | `summary.py`（新規） | 上記のページ生成 |
-| `skills/verify-scan/scripts/render.py` | 最後に `render_summary` 呼び出し、代表選びの切り出し、標準出力に summary のパスを 1 行 |
+| `skills/verify-scan/scripts/render.py` | 最後に `render_summary` 呼び出し、代表選びを共有。通常は標準出力に生成先を表示し、`--markdown` 時は生成ログを標準エラー出力に分離 |
 | `skills/verify-scan/scripts/contract_check.py` | 出力セットに `summary.html`、`--no-render` で任意扱い、スタンプ検査、漏洩検査 |
 | `skills/verify-scan/SKILL.md` | Outputs 行・REPORT 行・Outputs 表に `summary.html`（クライアント提出用、編集禁止） |
 | `skills/verify-scan/reference/record-schema.md` | ゲート項目に漏洩検査 |

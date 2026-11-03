@@ -189,9 +189,20 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head), drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems; the gate requires steps in every use case's base and passing head attempt |
 | `erd.py` | ER diagrams for `render.py`: schema snapshots (`verify-scan-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
-| `render.py` | `dashboard.html` from the record (a conclusion first — problem found, not fully verified, or none — then observations beside their images, each before-and-after image pair switchable between 2-up, swipe, onion skin and its pixel difference, with the changed regions boxed and numbered, video players captioned from the observations beside their narrated copies, video filmstrips, evidence index, a folded "check it yourself" panel with the gate command and SHA-256 values to compare, each observation labelled a self-review or another (declared) reviewer's; filters and sorting from one hash-pinned inline script; under each proof check, why its counterexamples went red as their JUnit recorded it; per gap in *Needs attention*, what is wrong and the next step in the report's language; disagreeing reviewers named; how verdicts moved since a `--previous` directory), `summary.html` for a client (the conclusion and results, each criterion's before and after pictures embedded with their expected and observed text, and perf numbers), and the chat summary on stdout, each line ending in `→ next:` (`--markdown` prints a pull-request summary with the scope, the gate and the record's SHA-256 instead) |
+| `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. The chat summary uses the selected language; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows |
+
+The conclusion is limited to the declared acceptance criteria and recorded builds.
+When every criterion is out of scope, the reports say so without claiming that a
+feature was verified; failed criteria, changed evidence and open gate issues
+still take priority. The client summary derives its next steps from structured
+verification states and never copies internal notes, commands or test names.
+
+Both HTML reports provide section navigation and a keyboard skip link to the
+main content. The dashboard shows the number of criteria matching its filters
+and a reset control. Following a criterion link reveals its details even when
+the current filter would hide it. The reports remain readable without JavaScript.
 
 Both HTML reports wrap long names, paths and observations within their cards. On
 small screens, the dashboard stacks before/after panes and the client summary
@@ -199,8 +210,11 @@ keeps each result and performance value labelled when tables become cards.
 Printing the dashboard uses the light palette, expands folded evidence and
 removes scroll-only limits from tables and text previews; the reader's expanded
 sections are restored after printing. Text preview truncation limits still apply.
-The Markdown report also preserves record text literally, including HTML-like
-text and Markdown punctuation in feature names, reasons and violations.
+The Markdown report includes successful and out-of-scope requirements as well
+as pending work, and preserves record text literally, including HTML-like text
+and Markdown punctuation. With `--markdown`, stdout contains only the report;
+file-generation notices go to stderr, so redirecting stdout produces a document
+ready to paste into a PR without local output paths.
 
 Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
 The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed for
