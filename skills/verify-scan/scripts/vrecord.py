@@ -1610,10 +1610,18 @@ def _perf_status(check, criterion, record, runs, invalid, details):
             no_value = (f"{name}: a peak_rss_bytes sample is no larger than the recorder's own memory as it started "
                         "the command, so it measured the recorder, not the command; budget the memory of a probe "
                         "that needs more")
-        status, note, detail = perf_metric(name, rule, metric_values(head_samples, name, rule),
-                                           metric_values(base_samples, name, rule), comparison_problem, no_value)
+        head_values = metric_values(head_samples, name, rule)
+        base_values = metric_values(base_samples, name, rule)
+        status, note, detail = perf_metric(name, rule, head_values, base_values, comparison_problem, no_value)
         heads, bases = head, base
-        proven = proven_regression(name, rule, head, base) if status != "failed" else None
+        # With one comparable machine and every metric present, the subset is
+        # the same comparison we just made, including its noise/zero-base result.
+        # Mixed hosts or missing values still need the subset search: they must
+        # never hide a regression that the remaining usable runs already prove.
+        proven = None
+        if status != "failed" and (comparison_problem is not None
+                                   or None in head_values or None in base_values):
+            proven = proven_regression(name, rule, head, base)
         if proven:
             note, detail, heads, bases = proven
             status, note = "failed", f"{note} (in {', '.join(r['id'] for r in heads + bases)}, timed on one machine)"
