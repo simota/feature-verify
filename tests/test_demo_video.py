@@ -219,19 +219,58 @@ class DemoVideo(unittest.TestCase):
         self.assertFalse(any(a["kind"] == "demo_video" for a in vrecord.load(self.out)["artifacts"]))
 
     def test_dashboard_plays_the_demo_with_its_captions_and_a_jump_per_use_case(self):
+        from html.parser import HTMLParser
+
+        class Links(HTMLParser):
+            def __init__(self, page):
+                super().__init__()
+                self.links, self.current = [], None
+                self.feed(page)
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "a":
+                    self.current = {"href": dict(attrs).get("href"), "text": ""}
+
+            def handle_data(self, data):
+                if self.current is not None:
+                    self.current["text"] += data
+
+            def handle_endtag(self, tag):
+                if tag == "a" and self.current is not None:
+                    self.links.append(self.current)
+                    self.current = None
+
         self.assertEqual(self.demo_run()[0], 0)
         for lang, missing in (("en", "has not been generated"), ("ja", "未生成")):
             self.assertEqual(fixtures.quiet(render.main, str(self.out), "--lang", lang)[0], 0)
             self.assertIn(missing, (self.out / "dashboard.html").read_text())
         self.assertEqual(self.generate()[0], 0)
+        record = vrecord.load(self.out)
+        movie = record["artifacts"][-1]
+        plan = record["use_cases"][0]
+        jump_href = movie["path"] + "#t=0"
         for lang, heading in (("en", "Happy-path demo"), ("ja", "正常系デモ")):
             code, message = fixtures.quiet(render.main, str(self.out), "--lang", lang)
             self.assertEqual(code, 0, message)
             page = (self.out / "dashboard.html").read_text()
-            for part in (heading, 'id="demo"', 'evidence/demo_video/', '#t=0">UC-001</a>',
+            for part in (heading, 'id="demo"', 'evidence/demo_video/',
                          '<track kind="captions" default srclang="en"', "(WebVTT)"):
                 self.assertIn(part, page)
+            jumps = [link for link in Links(page).links if link["href"] == jump_href]
+            self.assertEqual(len(jumps), 1)
+            self.assertIn(plan["id"], jumps[0]["text"])
+            self.assertIn(plan["title"], jumps[0]["text"])
             self.assertEqual(page.count("<script"), 1)
+            self.assertIn(f"script-src 'sha256-{render.SCRIPT_HASH}'", page)
+            self.assertNotIn("script-src 'unsafe-inline'", page)
+        # A newer demo run invalidates this presentation's chapter positions.
+        self.assertEqual(self.demo_run()[0], 0)
+        for lang in ("en", "ja"):
+            code, message = fixtures.quiet(render.main, str(self.out), "--lang", lang)
+            self.assertEqual(code, 0, message)
+            page = (self.out / "dashboard.html").read_text()
+            self.assertIn(render.TEXT[lang]["demo_stale"], page)
+            self.assertFalse(any(link["href"] == jump_href for link in Links(page).links))
 
 
 @unittest.skipUnless(movie_tests.SUBTITLES, "ffmpeg with a subtitles filter (libass) not installed")

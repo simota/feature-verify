@@ -240,9 +240,18 @@ main content. The dashboard shows the number of criteria matching its filters
 and a reset control. Following a criterion link reveals its details even when
 the current filter would hide it. The reports remain readable without JavaScript.
 
-Both HTML reports wrap long names, paths and observations within their cards. On
-small screens, the dashboard stacks before/after panes and the client summary
-keeps each result and performance value labelled when tables become cards.
+Both HTML reports use a 16px reading size, clearly separated headings and cards,
+and wrap long names, paths, requirements and observations instead of truncating
+them. All dashboard videos, including the happy-path DEMO, stay inside their
+cards and fit within 70% of the viewport height (up to 720px), with the complete
+frame visible. The native full-screen control removes that preview size limit.
+DEMO chapter links show each use case's title separately from video, caption and
+digest metadata. On small screens, the dashboard keeps its expand, collapse,
+theme and print controls available and stacks before/after panes; the client
+summary keeps each result and performance value labelled when tables become
+cards at 720px and below. Wide tables scroll inside the page; the criteria and
+evidence indexes and the summary's result/performance tables expose named,
+keyboard-accessible scroll regions.
 Printing the dashboard uses the light palette, expands folded evidence and
 removes scroll-only limits from tables and text previews; the reader's expanded
 sections are restored after printing. Text preview truncation limits still apply.

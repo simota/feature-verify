@@ -275,6 +275,14 @@ JSONの型・ネスト・配列を保持し、長い値をページ分割して�
 
 ## Captions and narration
 
+All dashboard players (DEMO, review movies, source recordings and narrated
+copies) fit their cards, preserve the complete frame and cap preview height at
+70% of the viewport or 720px, whichever is smaller. Use the native full-screen
+control for a larger view; that mode removes the preview limit. DEMO chapter
+links include the use-case titles, with video/caption files and digest metadata
+shown separately. The size rules affect presentation only, never the saved
+recordings or evidence verdicts.
+
 Every raw video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each
 cited keyframe's time, what the observation saw there (a keyframe whose bytes
