@@ -77,7 +77,19 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
   no readable results keeps its level from `ok` in that output directory
 - **Create a new, empty output directory** outside the repository, and a
   separate scratch directory for fragments, notes and worktrees, also outside
-  it: anything new inside the checkout makes its head runs dirty
+  it: anything new inside the checkout makes its head runs dirty. Allocate a
+  unique scratch root for this verification (for example with `mktemp -d` in
+  an external parent); keep its report, fragments and head/base/mutant
+  worktrees in separate children. Never reuse a fixed root based only on the
+  repository name, branch or commit
+- **Isolate every verification environment** (`reference/parallel-execution.md`).
+  Map each app/client origin to ports requested with `run_capture.py --port
+  NAME`, and use the provided namespace for databases, caches, queues, Compose
+  resources and browser profiles. The recorder gives each capture unique names
+  and temporary directories; applications must consume them. Start services
+  inside the captured command, disable existing-server reuse, and clean up only
+  that invocation's resources. Distinct clones/worktrees may run in parallel;
+  keep the same-checkout lock that protects fixed evidence paths
 - **Auditing someone's claim** that a feature is verified is the same run:
   re-run every level yourself. Their CI artifacts, PR screenshots and reports
   are for comparison only and are never registered as evidence; each mismatch
@@ -88,6 +100,7 @@ Phases: `SCOPE → PLAN → RUN → FALSIFY → OBSERVE → JUDGE → REPORT`.
 | Item | Fixed choice |
 |---|---|
 | Paths | `scripts/…` and `reference/…` are relative to this skill's directory (`<skill>` in commands). Run the scripts by absolute path; never run a same-named file from the repository under test |
+| Parallel environments | Every `run_capture.py` command receives a fresh `VERIFY_SCAN_NAMESPACE`, `COMPOSE_PROJECT_NAME`, private temp and browser-profile directories. Request each listening service with repeatable `--port NAME` and connect the app and clients to `VERIFY_SCAN_PORT_NAME` / `VERIFY_SCAN_URL_NAME`; never reuse another invocation's server, data, profile or scratch worktree. Set `reuseExistingServer: false`. The recorder does not rewrite application-specific URLs or clean detached services: wire the settings and own teardown explicitly. Separate clones/worktrees run concurrently; the same checkout remains serialized. See `reference/parallel-execution.md` |
 | Single record | `verification.json` in the output directory is the only source of the report. `scripts/record.py init` creates it and pins `head`/`base`; nothing else changes the pins. Only the scripts write `verification.json` and `evidence/`: never open them with Edit/Write, `sed`, `jq` or a script, not even to fix a typo — a wrong fragment means a new output directory |
 | Who writes evidence | `runs` only from `scripts/run_capture.py`; `artifacts` only from `run_capture.py --collect` / `--scenario-results` / `--demo-results`, `scripts/artifact_capture.py`, `scripts/keyframes.py`, `scripts/narrate.py`, `scripts/use_case_video.py` and `scripts/demo_video.py`. The agent never types a test result, pass count, hash or file path into the record. Scenario manifests are written by the running test harness, never drafted by the agent |
 | Writing the record | Criteria, observations, verdicts, limitations and decisions go in JSON fragments written with the host's file-write tool into scratch, then `scripts/record.py merge`. Never a heredoc, `echo` redirection or generated script. At most five new criteria per fragment. `checks` and `observations` replace a criterion's whole list: merge each criterion's checks for all levels in one fragment, and the same for observations. A recorded `statement`, `source`, `expected` or `budget` never changes and `levels` never shrink; evidence of a failure stays cited. A criterion written wrongly is corrected in a new output directory. *Every new output directory that replaces one* is initialized with `record.py init --previous <old out>`, so the dashboard shows where it came from and how each verdict moved; nothing of the old directory counts as evidence |

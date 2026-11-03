@@ -1,4 +1,5 @@
 """Record readers reject malformed optional metadata before rendering it."""
+import copy
 import json
 import unittest
 
@@ -6,6 +7,43 @@ import test_hardening as hardening
 import test_pipeline as fixtures
 
 import vrecord
+
+
+class RunEnvironmentShape(unittest.TestCase):
+    setUp = hardening.EvidenceGate.setUp
+    add_run = hardening.EvidenceGate.add_run
+
+    def test_legacy_records_and_removed_runtime_paths_remain_readable(self):
+        run = self.add_run()
+        vrecord.save(self.out, self.data)
+        self.assertNotIn("environment", vrecord.load(self.out)["runs"][0])
+        run["environment"] = self.environment()
+        vrecord.save(self.out, self.data)
+        self.assertEqual(vrecord.load(self.out)["runs"][0]["environment"], run["environment"])
+        code, message = fixtures.quiet(fixtures.render.main, str(self.out))
+        self.assertEqual(code, 0, message)
+
+    def environment(self):
+        return {"namespace": "vs_123456abcdef_1234567890abcdef", "checkout_id": "123456abcdef",
+                "host": "127.0.0.1", "ports": {"WEB": 40000, "API": 40001},
+                "runtime_dir": "/removed/runtime", "browser_profile_dir": "/removed/runtime/profile"}
+
+    def test_malformed_environment_is_a_controlled_input_error_in_all_readers(self):
+        run = self.add_run()
+        bad = [None, {}, {**self.environment(), "namespace": "another-run"},
+               {**self.environment(), "ports": {"WEB": True}},
+               {**self.environment(), "ports": {"WEB": 40000, "API": 40000}},
+               {**self.environment(), "runtime_dir": "relative/path"}]
+        for environment in bad:
+            with self.subTest(environment=environment):
+                run["environment"] = copy.deepcopy(environment)
+                with self.assertRaisesRegex(vrecord.RecordError, "RUN-001.environment"):
+                    vrecord.save(self.out, self.data)
+                (self.out / vrecord.RECORD).write_text(json.dumps(self.data), encoding="utf-8")
+                for reader in (fixtures.render.main, fixtures.contract_check.main):
+                    code, message = fixtures.quiet(reader, str(self.out))
+                    self.assertEqual(code, 2, message)
+                    self.assertIn("RUN-001.environment", message)
 
 
 class ArtifactUseCaseShape(unittest.TestCase):

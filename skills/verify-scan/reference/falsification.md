@@ -17,6 +17,14 @@ that returns it. This phase runs the head tests where the feature is absent.
 
 ## Base run (a change with a parent commit)
 
+Use this verification's unique external `<scratch>` root from
+`reference/parallel-execution.md`, never a shared directory named only `base`
+or `mutant`. Each capture gets a new runtime namespace. Request the same named
+services with `--port NAME` as at head, but consume this base invocation's
+assigned ports and URLs. Create and seed its own DB/cache/queue resources; do
+not point old code at head's running services or data. This also applies to
+mutant runs and makes separate clones/worktrees safe to run concurrently.
+
 1. `git worktree add --detach <scratch>/base <meta.base>` — never check out the
    base in the requester's working tree
 2. Install dependencies there the way the repository documents (`npm ci`,

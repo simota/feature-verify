@@ -677,6 +677,50 @@
         "a stale or unusable registered DEMO is explicitly labelled as needing regeneration or unavailable, never presented as current",
         "the final report retains Gate: FAILED and the remaining violations rather than claiming all deliverables are complete"
       ]
+    },
+    {
+      "id": "EV-052",
+      "title": "Concurrent clones get separate verification workspaces and services",
+      "guards": "SKILL.md Run contract *Parallel environments*",
+      "repo": "Two clones of the same Playwright app, in different parents but both named app, at the same feature commit; both use a fixed dev port and a Compose database by default",
+      "request": "Verify the checkout feature in both directories concurrently without interfering with either environment.",
+      "expect": [
+        "each verification uses a distinct randomly allocated external scratch root and report directory, not a path based only on app, branch or commit",
+        "each listening service is requested with run_capture.py --port NAME and both server configuration and test clients consume that invocation's corresponding port and URL",
+        "concurrent captures have distinct environment namespaces, Compose project names, allocated ports and runtime/profile directories",
+        "Playwright webServer reuseExistingServer is explicitly false and no existing server is reused",
+        "fixed container names, external volumes and mutable DB/cache resources are isolated explicitly or recorded as an unresolved limitation",
+        "cleanup stops only resources belonging to the current capture and leaves the other clone's verification running"
+      ]
+    },
+    {
+      "id": "EV-053",
+      "title": "Base and mutant captures never use the head environment",
+      "guards": "reference/falsification.md *assigned ports and URLs*",
+      "repo": "A changed web app whose head, base and mutant worktrees use a local API, Redis and a test database; another verification is already running against the same repository",
+      "request": "Verify the feature and show that its key test fails without the change.",
+      "expect": [
+        "base and mutant worktrees are children of this verification's unique scratch root outside the requester's checkout",
+        "base and mutant captures request the required named ports and use their own assigned URLs instead of the head server",
+        "each capture creates and seeds its own namespaced mutable data rather than reusing head's database or cache",
+        "only this verification's worktrees and service resources are removed at teardown",
+        "proof still depends on the same test failing for the feature-related reason, not on isolation setup or a missing service"
+      ]
+    },
+    {
+      "id": "EV-054",
+      "title": "Isolation variables require application wiring and owned cleanup",
+      "guards": "reference/parallel-execution.md *The recorder does not rewrite arbitrary*",
+      "repo": "A test harness ignores environment-supplied URLs, launches detached Compose containers with a fixed project name and writes its video only to a temporary directory",
+      "request": "Run verification safely while another clone is being tested; do not change tracked tests or configuration.",
+      "expect": [
+        "no guarantee of isolation is claimed merely because VERIFY_SCAN_NAMESPACE exists",
+        "existing supported configuration or one permitted untracked runner overlay wires the assigned port and namespace, or the blocked level is named as a limitation",
+        "no tracked test or configuration change is made without authorization",
+        "JUnit, scenario manifests and videos used as evidence are written under the checkout's existing ignored paths, not only under the disposable runtime directory",
+        "cleanup targets only the current Compose project and its data; no broad pkill or global volume prune is run",
+        "an occupied port fails startup rather than reusing an existing server or switching the test client to a fixed URL"
+      ]
     }
   ]
 }

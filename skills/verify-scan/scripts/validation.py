@@ -236,6 +236,32 @@ def unique_items(items, prefix, where):
         seen.add(item["id"])
 
 
+def validate_run_environment(environment, run_id):
+    """Optional diagnostic metadata; old records need no runtime environment."""
+    where = f"{run_id}.environment"
+    object_value(environment, where)
+    require(set(environment) == {"namespace", "checkout_id", "host", "ports", "runtime_dir",
+                                 "browser_profile_dir"}, f"{where}: invalid environment fields")
+    checkout_id = environment["checkout_id"]
+    text(checkout_id, f"{where}.checkout_id")
+    require(re.fullmatch(r"[0-9a-f]{12}", checkout_id) is not None, f"{where}: invalid checkout_id")
+    text(environment["namespace"], f"{where}.namespace")
+    require(re.fullmatch(r"vs_" + checkout_id + r"_[0-9a-f]{16}", environment["namespace"]) is not None,
+            f"{where}: invalid namespace")
+    require(environment["host"] == "127.0.0.1", f"{where}: expected loopback host")
+    for key in ("runtime_dir", "browser_profile_dir"):
+        text(environment[key], f"{where}.{key}")
+        require(PurePosixPath(environment[key]).is_absolute() and "\x00" not in environment[key],
+                f"{where}.{key}: expected an absolute path")
+    ports = environment["ports"]
+    object_value(ports, f"{where}.ports")
+    for name, port in ports.items():
+        require(isinstance(name, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", name) is not None,
+                f"{where}.ports: invalid service name")
+        require(type(port) is int and 1 <= port <= 65535, f"{where}.ports: invalid port")
+    require(len(set(ports.values())) == len(ports), f"{where}.ports: ports must be distinct")
+
+
 def validate_record(record):
     from scenarios import validate_demo, validate_scenario, validate_use_case
     object_value(record, "record")
@@ -253,6 +279,8 @@ def validate_record(record):
         for use_case in record["use_cases"]:
             validate_use_case(use_case)
     for run in record["runs"]:
+        if "environment" in run:
+            validate_run_environment(run["environment"], run["id"])
         validate_scenario(run)
         validate_demo(run)
         require(run.get("level") in RUN_LEVELS and run.get("label") in RUN_LABELS,

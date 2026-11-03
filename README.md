@@ -156,6 +156,41 @@ checkout are preserved.
 
 Then invoke `verify-scan` (or `/verify-scan`).
 
+## Parallel verification environments
+
+Separate clones and Git worktrees can run verification concurrently, including
+directories with the same name or at the same commit. Each `run_capture.py`
+invocation provides a unique `VERIFY_SCAN_NAMESPACE`, `COMPOSE_PROJECT_NAME`,
+temporary workspace and browser-profile directory to its command. Request
+ports with repeatable options such as `--port web --port api`; the child then
+receives `VERIFY_SCAN_PORT_WEB` / `VERIFY_SCAN_URL_WEB` and the equivalent API
+variables. Allocations are leased across verify-scan processes on the host
+until the capture ends, independently of each checkout's `TMPDIR`.
+
+If the default `/tmp` storage is unavailable, set `VERIFY_SCAN_STATE_DIR` to
+an existing writable directory outside all checkouts. Every concurrent capture
+on the same host/user must use the same setting: it is the common parent for
+runtime directories and the port-lease registry, not a per-checkout directory.
+
+Connect application settings and test clients to these values: arbitrary
+`PORT`, database URLs, Redis keys, fixed Compose container/volume names and
+absolute test URLs are not automatically rewritten. Set Playwright's
+`reuseExistingServer: false`, start services inside the captured command, and
+clean up only that capture's resources. A port claimed by an unrelated process
+must fail startup rather than redirect tests to an existing server. The run's
+`environment` metadata records its allocation for diagnosis.
+
+Allocate a unique external scratch root for each verification and put its
+report, fragments and head/base/mutant worktrees in separate children. The
+same checkout remains serialized to protect fixed JUnit/media paths; use
+separate worktrees for simultaneous captures. Perf warmups and repetitions in
+one capture share its environment, while successive captures get fresh ones.
+Runtime temp/profile directories are removed afterward, so evidence still goes
+to the checkout's ignored paths before the recorder copies it into the report.
+
+See `skills/verify-scan/reference/parallel-execution.md` for the environment
+variables, Playwright wiring, Compose/data isolation and teardown workflow.
+
 ## Scripts
 
 Run from the source repository's root (the skill itself cites them as `scripts/...`):
@@ -181,7 +216,8 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | Script | Owns |
 |---|---|
 | `record.py` | Creating the record, pinning commits and optional required-use-case mode (`--previous <old out>` pins the output directory a new one replaces, with its record's SHA-256 and verdicts); merging criteria and immutable use-case plans |
-| `run_capture.py` | Running a test command; the run record, log, JUnit and fresh media. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
+| `run_capture.py` | Running a test command in an isolated per-capture environment; the run record, log, JUnit and fresh media. Repeatable `--port NAME` allocates leased local ports for application/runner configuration. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
+| `run_environment.py` | Internal helper for `run_capture.py`: unique checkout/capture namespaces, private temporary/profile directories, scoped child environment and per-user host port leases; leases outlive the command's process group and are released when capture unwinds |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
