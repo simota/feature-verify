@@ -333,3 +333,38 @@ workloads, not estimates of application test, browser, or video-encoding time.
 Case lookup uses an index local to each evaluation, with additional memory
 proportional to the captured cases and matching requested selectors. No
 verification results or evidence-integrity checks are cached across evaluations.
+
+For the scenario and report paths, run `python3 scripts/benchmark_scenarios.py`.
+Its default workload captures three scenario runs with 1,000 JUnit cases and 50
+API checkpoints each, plus a before/after pair of schema snapshots with 100
+tables, 20 columns and 20 foreign keys per table. It measures complete evidence
+evaluation (including loading the record), rendering both HTML pages, and schema
+validation separately. The synthetic scenario intentionally omits reviewed videos
+and remains Partial; the benchmark checks that both head attempts and the base
+attempt retain valid evidence. Capture and digest comparisons are outside the
+timed sections.
+
+To compare revisions against exactly the same evidence, use this script from the
+new checkout for both commands and keep the same absolute `--fixture` directory:
+
+```sh
+python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/before.json
+python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/after.json
+```
+
+The first command creates the fixture; later commands reuse it without changing
+its record. Keep `--cases`, `--checkpoints`, `--tables` and `--samples` identical,
+run sequentially without other tests, and compare `record_digest`,
+`evaluation_digest`, `dashboard_digest`, `summary_digest`, `gate_digest` and
+`schema_digest` before interpreting the timings. A fixture with different settings
+or a changed record is rejected. Without `--fixture`, temporary evidence is removed
+after the run. These timings describe synthetic verification/report workloads,
+not application test execution or video encoding.
+
+Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
+when multiple JUnit cases match. During one render, the gate, navigation and ER
+diagrams share one schema read, and the use-case results are evaluated once for
+both verdict ceilings and display. Every later evaluation or render verifies the
+evidence again.

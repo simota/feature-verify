@@ -77,9 +77,10 @@ def violations_locked(out, allow, render):
                     yield f"{name} was not rendered from the current verification.json; re-run render.py"
 
 
-def record_violations(record, evaluation, broken, use_case_evaluation=None, out=None):
+def record_violations(record, evaluation, broken, use_case_evaluation=None, out=None, schema_snapshots=None):
     """The violations the record itself carries, apart from the output set and the dashboard stamp;
-    render.py shows them on the page it draws."""
+    render.py shows them on the page it draws. SCHEMA_SNAPSHOTS may reuse the snapshots from
+    this same evidence pass; they must not be carried across evaluations."""
     for problem in broken.values():
         yield problem
 
@@ -119,7 +120,7 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
     if out is not None:
         # Schema snapshots are read from their files: an ER diagram needs both states of each database.
         from erd import snapshots
-        found, problems = snapshots(out, record, broken)
+        found, problems = (snapshots(out, record, broken) if schema_snapshots is None else schema_snapshots)
         yield from problems
         databases = sorted({system["id"] for plan in record.get("use_cases", []) for system in plan["systems"]
                             if system["kind"] == "database"})
