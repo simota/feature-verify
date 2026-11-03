@@ -69,6 +69,11 @@ cites a reviewed observation of each; without the before one it is `weak`
   complete; palette reconstruction is explicitly unsupported.
   Pixel comparison has separate limits: 4,000,000 pixels, 48 MiB of estimated decode
   memory including row objects and temporary buffers, and a 16 MiB total RGBA cache.
+  The report's comparison section also reuses each ordered image pair's difference
+  result and encoded difference image within that render, under a separate 16 MiB
+  budget including retained keys and result metadata. Viewer IDs and captions stay
+  specific to each criterion. This cache is discarded after the section; later
+  renders recheck evidence hashes and recompute their differences.
   Larger valid captures still pass the streaming integrity checks and remain
   available for visual review; their pixel comparison is reported as unsupported,
   never as identical. Valid 16-bit, Adam7 or low-bit-depth PNGs outside the pixel

@@ -228,16 +228,16 @@ def main(argv=None):
                 record, current = recorded_video(args.out, args.video)
                 if current["sha256"] != video["sha256"]:
                     raise RecordError(f"{args.video} changed in the record during extraction")
-                with registering(args.out, record):
+                with registering(args.out, record) as allocator:
                     origin = {"derived_from": video["id"], "run": video.get("run"), "commit": video.get("commit"),
                               "video_duration_s": duration}
                     estimated = None if exact else True
-                    entries = [register_artifact(args.out, record, frame, "keyframe", at_s=at,
+                    entries = [register_artifact(args.out, record, frame, "keyframe", allocator=allocator, at_s=at,
                                                  at_s_estimated=estimated if at is not None else None, **origin)
                                for frame, at in frames]
                     if sheet:
-                        entries.append(register_artifact(args.out, record, sheet, "keyframe", sheet=True,
-                                                         frames=[e["id"] for e in entries], **origin))
+                        entries.append(register_artifact(args.out, record, sheet, "keyframe", allocator=allocator,
+                                                         sheet=True, frames=[e["id"] for e in entries], **origin))
                     save(args.out, record)
         for entry in entries:
             when = "sheet" if entry.get("sheet") else f"t={entry.get('at_s', '?')}s"
