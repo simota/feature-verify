@@ -380,6 +380,35 @@ one render and retain citation order and duplicate-case behavior. Base-test path
 lookups are shared only within one check; later checks resolve paths again and
 still compare each reported source against the pinned head.
 
+For base runs that copy many test files from head, run
+`python3 scripts/benchmark_base_copies.py`. It creates two real Git fixtures with
+1,000 distinct head blobs each: conventionally named test copies, and changed
+sources identified by a JUnit basename report. Both measure the matching-copy
+checks and separately confirm that an altered last file is rejected and accepted
+again after restoration. Fixture setup, copying, checkout/index snapshots and
+digest checks are outside the measured sections.
+
+```sh
+python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/copies-before.json
+python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/copies-after.json
+```
+
+Use the same new benchmark script for both revisions, keep `--files` and
+`--samples` identical, and run sequentially without other tests. Compare each
+fixture's `input_digest`, `accepted_digest` and `result_digest` before comparing
+its medians and individual samples. These synthetic timings cover the copy
+verification helpers, not complete capture or application test execution; the
+operating system's file cache is not cleared.
+
+Copy checks read raw blobs through one Git batch process per check, using pinned
+object IDs so filenames never enter the batch protocol. Each blob is consumed
+before requesting the next, keeping memory proportional to one file. The checks
+still compare actual bytes, allow only the pinned head's checkout conversion
+when raw bytes differ, and enforce regular-file and executable-bit requirements.
+Each later check opens a fresh reader and rereads the working copies.
+
 For PNG decoding and the report's difference view, run
 `python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
 cover changes across the whole image, small separate patches, visible alpha
