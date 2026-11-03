@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -1335,8 +1336,8 @@ class Dashboard(unittest.TestCase):
         self.assertIn('<h1 id="verdict">No problems found</h1>', page)
         self.assertIn("The one acceptance criterion is verified by evidence.", page)
         self.assertNotIn("VIOLATION", page)
-        # A verified row has nothing to explain: its reason cell is empty, not "no required levels".
-        self.assertIn('<td class="note"></td></tr>', page)
+        # A verified row has nothing to explain: no reason under it, not "no required levels".
+        self.assertNotIn('<span class="why">', page)
         self.assertNotIn("no required levels", page)
         self.merge({"criteria": [{"id": "AC-002", "statement": "coupon", "levels": ["unit", "e2e"], "verdict": "Partial",
                                   "checks": [{"run": "RUN-001", "test": "cart::test_other", "level": "unit"}]}]})
@@ -1354,6 +1355,49 @@ class Dashboard(unittest.TestCase):
         code, _ = fixtures.quiet(render.main, str(self.out), "--lang", "ja")
         self.assertEqual(code, 0)
         self.assertIn('<span class="vio">違反</span>', (self.out / "dashboard.html").read_text())
+
+    def test_matrix_viewer_and_status_messages_reach_keyboard_and_screen_readers(self):
+        self.full_run()
+        self.merge_criterion(verdict="Partial")
+        page, _ = self.page()
+        # The reason sits under its criterion, and only the levels some criterion requires get a column.
+        matrix = page[page.index('id="criteria"'):page.index('data-empty="criteria"')]
+        self.assertIn('<span class="why">Reason: declared Partial (evidence: Verified)</span>', matrix)
+        self.assertNotIn("<th>Reason</th>", matrix)
+        self.assertNotIn("<th>perf</th>", matrix)
+        # The image viewer is a named modal dialog; the script moves focus into it and keeps Tab there.
+        self.assertIn('<div class="lb" id="lb-ART-006" role="dialog" aria-modal="true" aria-label="ART-006">', page)
+        self.assertIn('else if(e.key==="Tab")', render.SCRIPT)
+        # Filtering and copying report their outcome in status regions; no one-key shortcut is bound.
+        self.assertIn('<p class="empty js-only" role="status" data-empty="criteria" data-label="Nothing matches"></p>', page)
+        self.assertIn('<p class="sr-only" role="status" data-live></p>', page)
+        self.assertIn('data-fail="Copy failed"', page)
+        self.assertNotIn('e.key==="/"', render.SCRIPT)
+        # Sorting goes through a real button, and the transparent swipe slider shows its focus.
+        self.assertIn('btn.className="sort"', render.SCRIPT)
+        self.assertIn(".stage:has(input[type=range]:focus-visible){outline:", render.CSS)
+
+    def test_light_theme_status_text_meets_text_contrast(self):
+        def rgb(value):
+            value = value.lstrip("#")
+            value = value if len(value) == 6 else "".join(c * 2 for c in value)
+            return [int(value[i:i + 2], 16) for i in (0, 2, 4)]
+
+        def luminance(colour):
+            linear = [c / 255 / 12.92 if c / 255 <= 0.03928 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in colour]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        def mix(colour, base, share):
+            return [c * share + b * (1 - share) for c, b in zip(colour, base)]
+
+        root = dict(re.findall(r"--([a-z-]+):(#[0-9a-f]{3,6})\b", render.CSS.split("}")[0]))
+        surface = rgb(root["surface"])
+        for name, cell in (("ok", 0.09), ("weak", 0.11), ("failed", 0.11), ("na", 0)):
+            ink, tone = rgb(root[name + "-ink"]), rgb(root[name])
+            # The chip's tint mixes its own ink into the cell's tint of the tone: the worst case on the page.
+            background = mix(ink, mix(tone, surface, cell), 0.11)
+            light, dark = sorted((luminance(ink), luminance(background)), reverse=True)
+            self.assertGreaterEqual((light + 0.05) / (dark + 0.05), 4.5, name)
 
     def test_both_languages_have_the_same_labels_and_counts_agree_in_english(self):
         self.assertEqual(set(render.TEXT["ja"]), set(render.TEXT["en"]))

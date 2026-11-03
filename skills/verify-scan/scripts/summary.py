@@ -147,6 +147,10 @@ ul.lv li{display:contents}.lvn{color:var(--muted)}.st{font-weight:600}
 .note{color:var(--muted)}
 footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-top:40px;padding-top:12px}
 footer b{color:var(--fg)}footer code{font-size:11px;word-break:break-all}
+@media screen and (max-width:600px){body{background:#fff}main{margin:0;padding:20px 16px;box-shadow:none}
+.doc-head{flex-wrap:wrap;align-items:flex-start}.doc-head .meta{text-align:left;white-space:normal}.concl{padding:16px;gap:12px}
+table,tbody,tr,td{display:block}thead{display:none}tr{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
+td{border:0;padding:2px 0}}
 @media print{body{background:#fff}main{margin:0;padding:0;box-shadow:none;max-width:none}
 .pend,tr,.concl{break-inside:avoid}h2{break-after:avoid}thead{display:table-header-group}}
 """

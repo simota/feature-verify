@@ -117,11 +117,11 @@ TEXT = {
            "attention": "要対応", "gate": "ゲート", "gate_ok": "違反なし", "gate_n": "違反 {n} 件", "violation": "違反",
            "gate_note": "描画時点の contract_check の判定（出力ファイル構成とスタンプの確認を除く）",
            "kpi_verified": "検証済みの基準", "kpi_evidence": "完全な証拠", "kpi_runs": "有効な実行",
-           "all": "すべて", "issues": "問題のみ", "search": "ID・文言・理由で絞り込み（/ キー）",
+           "all": "すべて", "issues": "問題のみ", "search": "ID・文言・理由で絞り込み",
            "ev_search": "ID・場所で絞り込み", "kind_all": "すべての種類", "uncited_only": "未引用のみ",
            "broken_only": "破損のみ", "no_match": "条件に一致する項目はありません", "expand": "すべて開く",
            "collapse": "すべて閉じる", "theme_auto": "テーマ: 自動", "theme_light": "テーマ: ライト",
-           "theme_dark": "テーマ: ダーク", "print": "印刷", "top": "先頭へ", "copy": "コピー", "copied": "コピーしました",
+           "theme_dark": "テーマ: ダーク", "print": "印刷", "top": "先頭へ", "copy": "コピー", "copied": "コピーしました", "copy_failed": "コピーできませんでした",
            "lb_hint": "← → で前後の画像 · Esc で閉じる", "actions": "判断・制約・次の手順", "verdicts_label": "判定で絞り込み",
            "state": "時点", "before": "変更前", "after": "変更後", "before_result": "変更前（base）",
            "after_result": "変更後（head）", "compare": "変更前後の比較", "no_capture": "引用なし", "perf": "性能",
@@ -182,11 +182,11 @@ TEXT = {
            "gate_ok": "no violations", "gate_n": ("{n} violation", "{n} violations"), "violation": "VIOLATION",
            "gate_note": "contract_check at render time (the output set and the stamp are not checked here)",
            "kpi_verified": "Criteria verified", "kpi_evidence": "Evidence intact", "kpi_runs": "Runs that count",
-           "all": "All", "issues": "Issues only", "search": "Filter by ID, text or reason (/)",
+           "all": "All", "issues": "Issues only", "search": "Filter by ID, text or reason",
            "ev_search": "Filter by ID or location", "kind_all": "All kinds", "uncited_only": "Uncited only",
            "broken_only": "Broken only", "no_match": "Nothing matches", "expand": "Expand all",
            "collapse": "Collapse all", "theme_auto": "Theme: auto", "theme_light": "Theme: light",
-           "theme_dark": "Theme: dark", "print": "Print", "top": "Top", "copy": "Copy", "copied": "Copied",
+           "theme_dark": "Theme: dark", "print": "Print", "top": "Top", "copy": "Copy", "copied": "Copied", "copy_failed": "Copy failed",
            "lb_hint": "← → for the previous or next image · Esc to close",
            "actions": "Decisions, limitations and next steps", "verdicts_label": "Filter by verdict",
            "state": "State", "before": "Before", "after": "After", "before_result": "Before (base)",
@@ -278,11 +278,13 @@ ICON = {"good": "✓", "warn": "!", "bad": "✕"}
 DARK = ("color-scheme:dark;--bg:#0d1117;--surface:#151b23;--surface-2:#10151c;--surface-3:#212830;--fg:#f0f6fc;"
         "--muted:#9198a1;--line:#2f363f;--line-strong:#4b535d;--accent:#4493f8;--accent-soft:#16253a;--mark:#3a3216;"
         "--ok:#3fb950;--weak:#d29922;--failed:#f85149;--missing:#9198a1;--na:#ab7df8;--cite:#4493f8;"
+        "--ok-ink:var(--ok);--weak-ink:var(--weak);--failed-ink:var(--failed);--na-ink:var(--na);"
         "--shadow:0 0 0 1px rgba(0,0,0,.2)")
 CSS = """
 :root{color-scheme:light;--bg:#f5f7f9;--surface:#fff;--surface-2:#f6f8fa;--surface-3:#eaeef2;--fg:#1f2328;--muted:#59636e;
 --line:#d8dee4;--line-strong:#afb8c1;--accent:#0969da;--accent-soft:#ddf4ff;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;
---failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;--shadow:0 1px 2px rgba(31,35,40,.06),0 1px 1px rgba(31,35,40,.03);
+--failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;
+--ok-ink:#116329;--weak-ink:#7d5300;--failed-ink:#a40e26;--na-ink:#6639ba;--shadow:0 1px 2px rgba(31,35,40,.06),0 1px 1px rgba(31,35,40,.03);
 --radius:10px;--top:56px;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
 --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){""" + DARK + """}}
@@ -348,7 +350,7 @@ color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
 .tally{display:flex;gap:6px;flex-wrap:wrap;margin:0}.tally a{font-size:.78rem;font-weight:600;border-radius:999px;padding:1px 10px;
 background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid color-mix(in srgb,currentColor 25%,transparent)}
 .tally a:hover{text-decoration:none;border-color:currentColor}
-.tally a[aria-pressed=true]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
+.tally a[aria-current]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
 .hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .attention{padding:4px 0;overflow:hidden}.attention h2{margin:12px 16px 8px}.attention>.note{margin:0 16px 8px}
 .attention ol{list-style:none;margin:0;padding:0}.attention li{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:baseline;
@@ -372,7 +374,8 @@ background:var(--surface-3);border-radius:8px}.seg .btn{border:0;box-shadow:none
 .toolbar input[type=search],.toolbar select{font:inherit;font-size:.85rem;color:var(--fg);background:var(--surface);
 border:1px solid var(--line);border-radius:6px;padding:5px 10px;min-width:0}.toolbar input[type=search]{flex:1 1 240px}
 .toolbar label{font-size:.85rem;display:flex;gap:4px;align-items:center;cursor:pointer}
-.empty{padding:16px 0;color:var(--muted)}
+.empty{padding:16px 0;color:var(--muted)}.empty:empty{padding:0}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.85rem}.wrap>table{min-width:600px}.wrap td.note{min-width:240px}
 th,td{border-bottom:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}tbody tr:last-child>td{border-bottom:0}
@@ -382,16 +385,18 @@ td.lv{text-align:center}td.lv-ok{background:color-mix(in srgb,var(--ok) 9%,trans
 td.lv-weak{background:color-mix(in srgb,var(--weak) 11%,transparent)}
 td.lv-failed{background:color-mix(in srgb,var(--failed) 11%,transparent)}
 td.lv-missing{background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--missing) 12%,transparent) 5px 6px)}
-td.lv-none{color:var(--line-strong)}
-.js table.sortable th{cursor:pointer;user-select:none}.js table.sortable th:after{content:" ↕";opacity:.3}
+td.lv-none{color:var(--muted)}
+th .sort{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+th .sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.js table.sortable th:after{content:" ↕";opacity:.3}
 th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
 td:first-child>a{font-family:var(--mono);font-size:.84rem}
 td .sub{display:block;color:var(--muted);font-size:.8rem;min-width:150px;max-width:300px;white-space:normal}
+td .why{display:block;margin-top:6px;padding-left:8px;border-left:3px solid var(--line-strong);font-size:.8rem;min-width:200px;max-width:460px}
 .chip{display:inline-block;font:600 .7rem/1.7 var(--mono);border-radius:999px;padding:0 8px;white-space:nowrap;
 background:color-mix(in srgb,currentColor 11%,transparent);border:1px solid color-mix(in srgb,currentColor 28%,transparent)}
-.ok,.Verified{color:var(--ok)}.weak,.Partial,.Unverified{color:var(--weak)}.failed,.Failed{color:var(--failed)}
-.missing{color:var(--missing)}.NotApplicable{color:var(--na)}
-.passed{color:var(--ok)}.skipped,.flaky{color:var(--weak)}.error{color:var(--failed)}
+.ok,.Verified{color:var(--ok-ink)}.weak,.Partial,.Unverified{color:var(--weak-ink)}.failed,.Failed{color:var(--failed-ink)}
+.missing{color:var(--missing)}.NotApplicable{color:var(--na-ink)}
+.passed{color:var(--ok-ink)}.skipped,.flaky{color:var(--weak-ink)}.error{color:var(--failed-ink)}
 .crit{padding:16px 20px 18px;margin:0 0 16px;box-shadow:inset 4px 0 var(--tone,var(--line)),var(--shadow)}
 .v-Verified{--tone:var(--ok)}.v-Partial,.v-Unverified{--tone:var(--weak)}.v-Failed{--tone:var(--failed)}
 .v-NotApplicable{--tone:var(--na)}
@@ -455,6 +460,8 @@ var(--surface-3) 0 75%,transparent 0);background-size:16px 16px}
 background:var(--surface);border:2px solid var(--accent);color:var(--accent);font-size:13px;display:grid;place-items:center}
 .stage-head{display:flex;justify-content:space-between;max-width:100%;margin:0 auto 6px}
 .stage input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;z-index:2}
+.stage:has(input[type=range]:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.stage:has(input[type=range]:focus-visible) .handle:after{background:var(--accent);color:var(--surface)}
 .slider{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px auto 0;font-size:.78rem;color:var(--muted)}
 .slider input{width:min(320px,60%);accent-color:var(--accent)}
 .v-diff img{display:block;border:1px solid var(--line);border-radius:6px}
@@ -531,7 +538,7 @@ summary{cursor:pointer;font-weight:600;font-size:.85rem}details[open]>summary{ma
 .runs details[open]{background:var(--surface-2);padding:8px 12px;border-radius:6px}
 .runs summary{font-weight:500;font-size:.8rem;color:var(--muted)}
 .copy{font:inherit;font-size:.7rem;border:1px solid var(--line);background:var(--surface);color:var(--muted);
-border-radius:4px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:var(--ok);border-color:var(--ok)}
+border-radius:4px;padding:0 6px;cursor:pointer;margin-left:4px}.copy.done{color:var(--ok-ink);border-color:var(--ok)}.copy.fail{color:var(--failed-ink);border-color:var(--failed)}
 .to-top{position:fixed;right:20px;bottom:20px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s}
 .to-top.show{opacity:1;pointer-events:auto}
 .lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
@@ -557,6 +564,8 @@ SCRIPT = """
 (function(){
 var d=document,root=d.documentElement;root.classList.add("js");
 function all(s,el){return Array.prototype.slice.call((el||d).querySelectorAll(s));}
+function empty(k,none){var em=d.querySelector("[data-empty="+k+"]");if(em)em.textContent=none?"":em.getAttribute("data-label");}
+var live=d.querySelector("[data-live]");function say(text){if(live){live.textContent="";setTimeout(function(){live.textContent=text;},50);}}
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}return null;}
 var themes=["auto","light","dark"],themeBtn=d.querySelector("[data-act=theme]"),theme=store("verify-scan-theme")||"auto";
 if(themes.indexOf(theme)<0)theme="auto";
@@ -569,24 +578,28 @@ rows.forEach(function(r){var v=r.getAttribute("data-verdict"),ok=(vf==="all"||(v
 &&(!text||r.getAttribute("data-text").indexOf(text)>=0),card=d.getElementById(r.getAttribute("data-cid"));
 r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);
 var nl=byId&&byId[r.getAttribute("data-cid")];if(nl)nl.classList.toggle("is-filtered",!ok);if(ok)shown++;});
-var em=d.querySelector("[data-empty=criteria]");if(em)em.hidden=shown>0||!rows.length;
-all("[data-vf]").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-vf")===vf));});}
+empty("criteria",shown>0||!rows.length);
+all("[data-vf]").forEach(function(b){var on=b.getAttribute("data-vf")===vf;if(b.tagName==="A"){if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}else b.setAttribute("aria-pressed",String(on));});}
 if(q)q.addEventListener("input",filterCriteria);
 var ef={};all("[data-ef]").forEach(function(x){ef[x.getAttribute("data-ef")]=x;x.addEventListener("input",filterEvidence);x.addEventListener("change",filterEvidence);});
 function filterEvidence(){var k=ef.kind?ef.kind.value:"",text=ef.q?ef.q.value.trim().toLowerCase():"",shown=0,rs=all("tr[data-kind]");
 rs.forEach(function(r){var ok=(!k||r.getAttribute("data-kind")===k)&&(!ef.uncited||!ef.uncited.checked||r.getAttribute("data-uncited")==="1")
 &&(!ef.broken||!ef.broken.checked||r.getAttribute("data-broken")==="1")&&(!text||r.textContent.toLowerCase().indexOf(text)>=0);
 r.classList.toggle("is-filtered",!ok);if(ok)shown++;});
-var em=d.querySelector("[data-empty=evidence]");if(em)em.hidden=shown>0||!rs.length;}
+empty("evidence",shown>0||!rs.length);}
 function key(c){var s=c?c.getAttribute("data-sort"):null;if(s!==null&&s!==""&&!isNaN(s))return Number(s);return c?c.textContent.trim().toLowerCase():"";}
-all("table.sortable").forEach(function(tb){var ths=all("thead th",tb);ths.forEach(function(th,i){th.tabIndex=0;
+all("table.sortable").forEach(function(tb){var ths=all("thead th",tb);ths.forEach(function(th,i){
+var btn=d.createElement("button");btn.type="button";btn.className="sort";while(th.firstChild)btn.appendChild(th.firstChild);th.appendChild(btn);
 function go(){var dir=th.getAttribute("aria-sort")==="ascending"?-1:1,body=tb.tBodies[0],rs=all("tr",body);
 ths.forEach(function(x){x.removeAttribute("aria-sort");});th.setAttribute("aria-sort",dir>0?"ascending":"descending");
 rs.sort(function(a,b){var x=key(a.cells[i]),y=key(b.cells[i]);return (x<y?-1:x>y?1:0)*dir;});rs.forEach(function(r){body.appendChild(r);});}
-th.addEventListener("click",go);th.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}});});});
+btn.addEventListener("click",go);});});
 d.addEventListener("input",function(e){var t=e.target,m=t.getAttribute&&t.getAttribute("data-mix"),v=t.closest&&t.closest(".view");
 if(!m||!v)return;if(m==="swipe")v.style.setProperty("--pos",t.value+"%");else v.style.setProperty("--op",String(t.value/100));});
-var lbs=all(".lb");function show(id){location.replace("#"+id);}
+var lbs=all(".lb"),opener=null;
+function show(id){location.replace("#"+id);var box=d.getElementById(id);
+if(box&&box.classList.contains("lb")){(box.querySelector("a[href='#close']")||box).focus();}
+else if(opener){opener.focus();opener=null;}}
 var pendingReviewSeek=null;
 function seekReview(link,e){
 if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -606,19 +619,21 @@ pendingReviewSeek=clear;player.addEventListener("loadedmetadata",ready);player.a
 e.preventDefault();player.load();}
 d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
 var chapter=t.closest("a[data-review-player]");if(chapter){seekReview(chapter,e);return;}
-var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();show(lb.getAttribute("href").slice(1));return;}
+var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();opener=lb;show(lb.getAttribute("href").slice(1));return;}
 if(t.closest("a[href='#close']")||(t.classList&&t.classList.contains("lb"))){e.preventDefault();show("close");return;}
 var f=t.closest("[data-vf]");if(f){var want=f.getAttribute("data-vf");vf=(f.tagName==="A"&&vf===want)?"all":want;if(q&&f.tagName==="A")q.value="";filterCriteria();}
-var c=t.closest("[data-copy]");if(c&&navigator.clipboard){navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){
-var old=c.textContent;c.textContent=c.getAttribute("data-done");c.classList.add("done");setTimeout(function(){c.textContent=old;c.classList.remove("done");},1500);});}
+var c=t.closest("[data-copy]");if(c){var flash=function(key,cls){var old=c.getAttribute("data-label")||c.textContent;c.setAttribute("data-label",old);
+c.textContent=c.getAttribute(key);c.classList.add(cls);say(c.textContent);setTimeout(function(){c.textContent=old;c.classList.remove(cls);},1500);};
+if(!navigator.clipboard)flash("data-fail","fail");else navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){flash("data-done","done");},function(){flash("data-fail","fail");});}
 var b=t.closest("[data-act]");if(!b)return;var a=b.getAttribute("data-act");
 if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("verify-scan-theme",theme==="auto"?null:theme);applyTheme();}
 else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a==="expand";});
 else if(a==="print")window.print();else if(a==="top")window.scrollTo(0,0);});
 d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb:target");
 if(cur){if(e.key==="Escape"){e.preventDefault();show("close");}else if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();
-var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}return;}
-var tag=(d.activeElement&&d.activeElement.tagName)||"";if(e.key==="/"&&q&&!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();q.focus();}});
+var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}
+else if(e.key==="Tab"){var f=all("a[href]",cur),k=f.indexOf(d.activeElement);if(f.length){e.preventDefault();
+f[e.shiftKey?(k<=0?f.length-1:k-1):(k<0||k===f.length-1?0:k+1)].focus();}}}});
 var topBtn=d.querySelector("[data-act=top]");if(topBtn)window.addEventListener("scroll",function(){topBtn.classList.toggle("show",window.scrollY>600);},{passive:true});
 var links=all("nav a"),byId={};links.forEach(function(l){byId[l.getAttribute("href").slice(1)]=l;});
 function spy(){var line=window.innerHeight*.3,best={};links.forEach(function(l){var el=d.getElementById(l.getAttribute("href").slice(1));
@@ -656,7 +671,8 @@ def link(art, label):
 
 
 def copy_button(value, t):
-    return (f'<button type="button" class="copy js-only" data-copy="{esc(value)}" data-done="{esc(t["copied"])}">'
+    return (f'<button type="button" class="copy js-only" data-copy="{esc(value)}" data-done="{esc(t["copied"])}" '
+            f'data-fail="{esc(t["copy_failed"])}">'
             f'{esc(t["copy"])}</button>')
 
 
@@ -707,7 +723,7 @@ def media(art, t=None, video=None, compact=False):
 
 
 def lightbox(art, t, position):
-    return (f'<div class="lb" id="lb-{esc(art["id"])}"><img src="{href(art)}" alt="{esc(art["id"])}">'
+    return (f'<div class="lb" id="lb-{esc(art["id"])}" role="dialog" aria-modal="true" aria-label="{esc(art["id"])}"><img src="{href(art)}" alt="{esc(art["id"])}">'
             f'<p>{esc(art["id"])} {esc(when(art, t))} <span class="note">{position}</span></p>'
             f'<p><a href="{href(art)}">{esc(t["open"])}</a> · <a href="#close">{esc(t["close"])}</a></p>'
             f'<p class="lb-hint js-only">{esc(t["lb_hint"])}</p></div>')
@@ -1061,7 +1077,7 @@ def pixel_diff(out, pair_id, before, after, t, fit):
     found["view"] = (f'<div class="mix"><span class="shot" style="{fit}"><a href="#{esc(lb)}"><img class="checker" '
                      f'loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}"></a>{found["marks"]}</span>'
                      f'<p class="legend"><i aria-hidden="true"></i>{esc(t["diff_legend"])}</p></div>')
-    found["viewer"] = (f'<div class="lb" id="{esc(lb)}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
+    found["viewer"] = (f'<div class="lb" id="{esc(lb)}" role="dialog" aria-modal="true" aria-label="{esc(t["diff"])}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
                        f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
     return found
 
@@ -1569,7 +1585,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
                      f'<td><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
                      f'<td>{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
-    parts.append(f'</tbody></table></div><p class="empty js-only" data-empty="evidence" hidden>{esc(t["no_match"])}</p>')
+    parts.append(f'</tbody></table></div><p class="empty js-only" role="status" data-empty="evidence" data-label="{esc(t["no_match"])}"></p>')
     return "".join(parts)
 
 
@@ -1827,19 +1843,22 @@ def action_lists(record, t):
 
 
 def criteria_matrix(record, evaluation, tally, t):
+    # Only levels some criterion requires get a column, and the reason sits under the criterion,
+    # so a verdict and why it holds stay in one view at desktop widths.
+    used = [lvl for lvl in LEVELS if any(lvl in r["levels"] for r in evaluation.values())]
     parts = [f'<h2 id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
              f'<div class="toolbar js-only"><div class="seg" role="group" aria-label="{esc(t["verdicts_label"])}">'
              f'<button type="button" class="btn" data-vf="all" aria-pressed="true">{esc(t["all"])}</button>'
              f'<button type="button" class="btn" data-vf="issues" aria-pressed="false">{esc(t["issues"])}</button></div>'
              f'<input type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-label="{esc(t["search"])}"></div>',
              f'<div class="wrap"><table class="sortable"><thead><tr><th>ID</th><th>{esc(t["effective"])}</th>'
-             + "".join(f"<th>{esc(lvl)}</th>" for lvl in LEVELS) + f'<th>{esc(t["reason"])}</th></tr></thead><tbody>']
+             + "".join(f"<th>{esc(lvl)}</th>" for lvl in used) + '</tr></thead><tbody>']
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         cells = "".join(
             f'<td class="lv lv-{esc(result["levels"][lvl][0])}" title="{esc(result["levels"][lvl][1])}">'
             f'{chip(result["levels"][lvl][0])}</td>'
-            if lvl in result["levels"] else '<td class="lv lv-none">–</td>' for lvl in LEVELS)
+            if lvl in result["levels"] else '<td class="lv lv-none">–</td>' for lvl in used)
         reason = verdict_reason(c, result)
         declared = c.get("verdict")
         differs = ("" if declared == result["computed"] else
@@ -1847,10 +1866,10 @@ def criteria_matrix(record, evaluation, tally, t):
                    f'{esc(t["computed"])} {esc(result["computed"])}</span>')
         text = " ".join((c["id"], c.get("statement", ""), reason)).lower()
         parts.append(f'<tr data-cid="{esc(c["id"])}" data-verdict="{esc(result["effective"])}" data-text="{esc(text)}">'
-                     f'<td><a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="sub">{esc(c.get("statement", ""))}</span></td>'
-                     f'<td data-sort="{SEVERITY[result["effective"]]}">{chip(result["effective"])}{differs}</td>{cells}'
-                     f'<td class="note">{esc(reason)}</td></tr>')
-    parts.append(f'</tbody></table></div><p class="empty js-only" data-empty="criteria" hidden>{esc(t["no_match"])}</p>')
+                     f'<td><a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="sub">{esc(c.get("statement", ""))}</span>'
+                     + (f'<span class="why">{esc(t["reason"])}: {esc(reason)}</span>' if reason else "")
+                     + f'</td><td data-sort="{SEVERITY[result["effective"]]}">{chip(result["effective"])}{differs}</td>{cells}</tr>')
+    parts.append(f'</tbody></table></div><p class="empty js-only" role="status" data-empty="criteria" data-label="{esc(t["no_match"])}"></p>')
     return "".join(parts)
 
 
@@ -1927,7 +1946,8 @@ def render_locked(out, lang):
     parts.append(evidence_index(record, arts, broken, cited_arts, t))
     parts.append(runs_section(record, arts, broken, uncounted, cited_tests, t))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'
-                 f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>')
+                 f'<button type="button" class="btn to-top js-only" data-act="top">↑ {esc(t["top"])}</button>'
+                 '<p class="sr-only" role="status" data-live></p>')
     images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
     parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))
     parts.append(f"<script>{SCRIPT}</script></body></html>\n")

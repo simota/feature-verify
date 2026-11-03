@@ -45,6 +45,9 @@ class Summary(unittest.TestCase):
         self.assertIn("The cart shows the total", page)
         self.assertIn('<span class="lvn">Unit tests</span><span class="st s-ok">confirmed</span>', page)
         self.assertNotIn('class="pending"', page)
+        # On a phone the results table becomes one card per criterion inside the page width.
+        self.assertIn("@media screen and (max-width:600px)", page)
+        self.assertIn("table,tbody,tr,td{display:block}thead{display:none}", page)
         for internal in (str(self.fixture.repo), str(self.out), "RUN-00", "ART-00", "cart::test_total",
                          "cart.test_total", "suite.py", "model-x", "evidence/"):
             self.assertNotIn(internal, page)
