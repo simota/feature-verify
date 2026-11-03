@@ -48,7 +48,7 @@ class Summary(unittest.TestCase):
         self.assertIn('<span class="lvn">Unit tests</span><span class="st s-ok">confirmed</span>', page)
         self.assertNotIn('class="pending"', page)
         # On a phone the results table becomes one card per criterion inside the page width.
-        self.assertIn("@media screen and (max-width:600px)", page)
+        self.assertIn("@media screen and (max-width:720px)", page)
         self.assertIn("table,tbody,tr,td{display:block}", page)
         self.assertIn("thead{position:absolute;width:1px;height:1px", page)
         self.assertNotIn("thead{display:none}", page)

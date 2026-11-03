@@ -69,6 +69,7 @@ class SummaryDocument(unittest.TestCase):
             self.ids = []
             self.links = []
             self.headers = []
+            self.regions = []
             self.captions = 0
             self.feed(page)
 
@@ -80,6 +81,8 @@ class SummaryDocument(unittest.TestCase):
                 self.links.append(attrs.get("href", ""))
             if tag == "th":
                 self.headers.append(attrs)
+            if attrs.get("role") == "region":
+                self.regions.append(attrs)
             if tag == "caption":
                 self.captions += 1
 
@@ -112,6 +115,24 @@ class SummaryDocument(unittest.TestCase):
                 self.assertEqual(dom.captions, 1)
                 self.assertNotIn("<script", page)
                 self.assertIn("script-src 'none'", page)
+
+    def test_wide_result_tables_are_named_and_reachable_without_a_pointer(self):
+        criteria = [{"id": "AC-001", "statement": "The total responds within the budget",
+                     "checks": [{"level": "perf"}]}]
+        evaluation = {"AC-001": result("Verified", {"perf": ("ok", "")}, perf=[[{
+            "metric": "wall_s", "direction": "lower", "max_regression": 0.25,
+            "base_median": 1, "head_median": 1.2, "change": 0.2, "limit": 2, "status": "ok",
+        }]])}
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                dom = self.Semantics(self.page(criteria, evaluation, lang))
+                self.assertEqual(dom.captions, 2)
+                self.assertEqual([region.get("aria-labelledby") for region in dom.regions],
+                                 ["criteria", "performance"])
+                for region in dom.regions:
+                    self.assertEqual(region.get("tabindex"), "0",
+                                     "keyboard readers must be able to scroll a wide table")
+                    self.assertIn(region["aria-labelledby"], dom.ids)
 
     def test_all_out_of_scope_is_not_presented_as_verified(self):
         criteria = [{"id": "AC-001", "statement": "Outside this release"}]
