@@ -331,8 +331,36 @@ commands sequentially without other tests running, and check that both
 workloads, not estimates of application test, browser, or video-encoding time.
 
 Case lookup uses an index local to each evaluation, with additional memory
-proportional to the captured cases and matching requested selectors. No
+proportional to the matching requested selectors and cases with a selected
+name and class. Every case is scanned for selector matches; only these identity
+candidates need path normalization. Candidates include uncited repeats and base
+runs even when their raw paths or project spellings differ. No
 verification results or evidence-integrity checks are cached across evaluations.
+
+For sparse and dense JUnit citations, run `python3 scripts/benchmark_case_index.py`.
+It captures three runs with 3,000 cases each, then measures 50 citations and a
+control citing every case. Checks are distributed over at most 50 criteria.
+Use one absolute `--fixture` directory for both
+revisions so the captured files, commits, timestamps and input record are identical:
+
+```sh
+python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
+  --cases 3000 --checks 50 --samples 7 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/cases-before.json
+python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
+  --cases 3000 --checks 50 --samples 7 \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/cases-after.json
+```
+
+Run the same new benchmark script sequentially for both revisions without other
+tests running. Compare `record_digest` and each scenario's `input_digest`,
+`check_digest` and `evaluation_digest` before interpreting the medians and samples.
+`index_and_checks` measures index construction and check evaluation after evidence
+validation; `evaluation` also includes record validation, all artifact hashes and
+JUnit reparsing on every sample. Both exclude record loading, fixture capture and
+rendering. `case_identity_calls` is counted separately, outside the timers. The
+fixture is generated only once and can be reused with different citation counts;
+changing `--cases` requires a new fixture directory.
 
 For budgeted performance checks, run `python3 scripts/benchmark_perf.py`.
 The main synthetic workload evaluates 50 checks of one probe, with 20 head
