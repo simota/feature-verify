@@ -47,6 +47,14 @@ a column silently:
 - `kind` is `table` (the default) or `view`.
 - `foreign_keys` and `indexes` are lists when present; use `[]` for none.
   A null, string or object is invalid and is reported by the gate.
+- Keep every foreign-key constraint, including parallel constraints with the
+  same columns and referenced columns. Include its `name`, `on_delete` and
+  `on_update` when the catalog provides them. Comparison preserves repeated
+  constraints and ignores list reordering; after matching unchanged entries,
+  it pairs changes by constraint name, or by columns and reference for unnamed
+  keys. Names and referential actions appear in the change list and diagram
+  tooltips; parallel diagram links are separated within their column rows so
+  an unchanged relationship does not cover a changed one's line and tooltip.
 - Dump from the database's own catalog (`information_schema`, `sqlite_master`,
   `pg_catalog`), not from the model classes, so the diagram shows what the code
   actually creates. Sort nothing by hand; the order of tables and columns is kept.

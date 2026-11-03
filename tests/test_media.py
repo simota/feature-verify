@@ -1,5 +1,6 @@
 """Image metadata, keyframe extraction and the media parts of the dashboard."""
 import base64
+import copy
 import hashlib
 from html.parser import HTMLParser
 import io
@@ -1672,6 +1673,69 @@ class ReviewChapterDashboard(unittest.TestCase):
         self.assertEqual(len(parsed.players), 3)
         self.assertEqual(len(parsed.links), 6)
         self.assertTrue(all(attempt != 0 for attempt, _ in parsed.links))
+
+    def test_invalid_movie_provenance_warns_and_never_supplies_checkpoint_jumps(self):
+        for change in ("empty-sources", "missing-source", "unknown-source", "foreign-source",
+                       "presentation-source", "missing-commit", "foreign-commit", "missing-chapter"):
+            for lang in ("ja", "en"):
+                with self.subTest(change=change, lang=lang):
+                    record = copy.deepcopy(self.record)
+                    run, foreign = record["runs"][:2]
+                    movie = next(a for a in record["artifacts"] if a["kind"] == "review_video" and a["run"] == run["id"])
+                    if change == "empty-sources":
+                        movie["sources"] = []
+                    elif change == "missing-source":
+                        movie["sources"].remove(run["scenario"]["manifest_artifact"])
+                    elif change == "unknown-source":
+                        movie["sources"].append("ART-999999")
+                    elif change == "foreign-source":
+                        movie["sources"].append(foreign["scenario"]["manifest_artifact"])
+                    elif change == "presentation-source":
+                        movie["sources"].append(movie["id"])
+                    elif change == "missing-commit":
+                        del movie["commit"]
+                    elif change == "foreign-commit":
+                        movie["commit"] = record["meta"]["base"]
+                    else:
+                        movie["chapters"].pop(1)
+                    vrecord.save(self.out, record)
+                    page = self.page(lang)
+                    parsed = self.Elements(page)
+                    self.assertEqual(len(parsed.players), 3)  # retain the invalid movie for diagnosis
+                    self.assertEqual(page.count(render.TEXT[lang]["uc_stale"]), 1)
+                    self.assertEqual(len(parsed.links), 6)
+                    self.assertTrue(all(attempt != 0 for attempt, _ in parsed.links))
+
+    def test_a_newer_invalid_movie_does_not_replace_a_current_movie(self):
+        movie = next(a for a in self.record["artifacts"] if a["kind"] == "review_video")
+        path = self.tmp / "invalid-review.mp4"
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42invalid review fixture")
+        vrecord.register_artifact(self.out, self.record, path, "review_video", run=movie["run"], commit=movie["commit"],
+                                  use_case=movie["use_case"], sources=[], input_sha256=movie["input_sha256"],
+                                  chapters=movie["chapters"], video_duration_s=movie["video_duration_s"])
+        vrecord.save(self.out, self.record)
+        page = self.page()
+        parsed = self.Elements(page)
+        first = [player for attempt, player in parsed.players.values() if attempt == 0]
+        self.assertEqual([p["id"] for p in first], [f'review-UC-001-{movie["run"]}-{movie["id"]}'])
+        self.assertEqual(len(parsed.links), 9)
+        self.assertNotIn(render.TEXT["en"]["uc_stale"], page)
+
+    def test_current_failure_movies_keep_checkpoint_navigation_without_completion_reviews(self):
+        import scenarios
+        import test_scenario_capture as capture_fixtures
+        suite = capture_fixtures.SCENARIO_SUITE.replace('"missing" if before else "pending"',
+                                                       '"missing" if before else "unexpected"')
+        with mock.patch.object(capture_fixtures, "SCENARIO_SUITE", suite):
+            self.setUp()
+        result = scenarios.evaluate_use_cases(self.out, self.record)["UC-001"]
+        self.assertEqual(result["status"], "Failed")
+        self.assertEqual(result["videos"], [])  # completion requires passing/reviewed evidence
+        page = self.page()
+        parsed = self.Elements(page)
+        self.assertEqual(len(parsed.players), 3)
+        self.assertEqual(len(parsed.links), 9)  # current failure and partial-before presentations remain navigable
+        self.assertNotIn(render.TEXT["en"]["uc_stale"], page)
 
 
 class ReviewChapterScript(unittest.TestCase):

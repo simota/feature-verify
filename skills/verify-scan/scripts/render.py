@@ -1454,8 +1454,8 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             digest = scenarios.use_case_input_digest(out, record, plan, run, evaluation, broken)
             movies = [artifact for artifact in record["artifacts"] if artifact["kind"] == "review_video"
                       and artifact.get("use_case") == plan["id"] and artifact.get("run") == run["id"]]
-            fresh = [movie for movie in movies if movie.get("input_sha256") == digest and movie["id"] not in broken
-                     and all(aid in arts and aid not in broken for aid in movie.get("sources", []))]
+            fresh = [movie for movie in movies
+                     if scenarios.review_video_problem(movie, plan, attempt, arts, broken, digest) is None]
             movie = fresh[-1] if fresh else movies[-1] if movies else None
             current = bool(movie and movie in fresh)
             player_id = f'review-{plan["id"]}-{run["id"]}-{movie["id"]}' if movie else None

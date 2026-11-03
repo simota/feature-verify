@@ -387,6 +387,15 @@ a different run or substitutes an After movie for a Before attempt. The
 dashboard remains self-contained, with its existing hash-authorized script
 and no external JavaScript dependency.
 
+Chapter links require the same movie provenance and freshness checks as the
+gate: the movie and its original sources belong to this run and commit, all
+checkpoint evidence is present, and chapters cover the planned checkpoints
+in order. A movie with invalid provenance stays visible with a regeneration
+warning but supplies no chapter links; a current valid movie is preferred
+over a newer invalid one. Current diagnostic movies of failed or partial
+attempts remain navigable, even though completion still requires the
+passing/baseline evidence and raw-frame reviews described below.
+
 Keyframe, raw-interval and chapter links preserve the recorded time as decimal
 seconds, without six-significant-digit rounding or exponent notation. Mutant
 attempts remain visible as counterexamples, explicitly separate from the

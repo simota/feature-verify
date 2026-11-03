@@ -965,20 +965,34 @@ def diff_paths(diff):
     """Every path a tracked_diff changes: both sides of a modification, rename or copy."""
     paths = set()
     for block in re.split(r"(?m)^(?=diff --git )", diff):
+        lines, header = block.splitlines(), []
+        for line in lines:
+            if line.startswith(("@@", "GIT binary patch", "Binary files ")):
+                break
+            header.append(line)
+        # Ordinary source can contain `Subproject commit` examples: its file mode must not be
+        # mistaken for a gitlink, even when moving that text alongside an edit to a test/runner.
+        modes = {line.split()[-1] for line in header
+                 if re.fullmatch(r"index [0-9a-f]+\.\.[0-9a-f]+ [0-7]{6}", line)
+                 or re.fullmatch(r"(?:old|new|new file|deleted file) mode [0-7]{6}", line)}
+        # Git omits the index/mode when only a submodule's work tree is dirty. Accept precisely
+        # that one-line hunk, never a regular-file mode or other source content around it.
+        dirty_link = (not modes and re.fullmatch(
+            r"@@ -1 \+1 @@\n-Subproject commit ([0-9a-f]{40}|[0-9a-f]{64})\n"
+            r"\+Subproject commit \1-dirty", "\n".join(lines[len(header):])) is not None)
+        gitlink = "160000" in modes or dirty_link
         # A submodule moved to another commit shows only its two commit IDs: what changed inside
         # is unknown, so it is never a mutation of the feature alone. (`-dirty` marks content
         # changes, which tracked_diff spells out file by file.) Each submodule has its own block.
-        commits = {sign: line.split()[-1].removesuffix("-dirty") for line in block.splitlines()
-                   for sign in "-+" if line.startswith(f"{sign}Subproject commit ")}
+        commits = ({sign: line.split()[-1].removesuffix("-dirty") for line in lines
+                    for sign in "-+" if line.startswith(f"{sign}Subproject commit ")} if gitlink else {})
         if commits.get("-") != commits.get("+"):
             paths.add(OPAQUE_SUBMODULE_CHANGE)
         if commits:
             # A submodule's commit line names no file of its own; its files are diffed on their own.
             continue
-        for line in block.splitlines():
+        for line in header:
             # Past the header, lines are content: a removed `-- b/x` line is not a file.
-            if line.startswith(("@@", "GIT binary patch", "Binary files ")):
-                break
             if line.startswith(("--- ", "+++ ")):
                 side = diff_side(line[4:])
                 if side:

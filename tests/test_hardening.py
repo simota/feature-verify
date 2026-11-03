@@ -1071,6 +1071,47 @@ class EvidenceGate(unittest.TestCase):
         (self.out / diff["path"]).write_text("--- a/src/other.py\n+++ b/src/other.py\n")   # no longer the captured diff
         self.assertEqual(self.result()["computed"], "Unverified", self.result())
 
+    @staticmethod
+    def subproject_text_diff(path, mode="100644", before="1111111", after="1111111"):
+        return (f"diff --git a/{path} b/{path}\nindex aaaaaaa..bbbbbbb {mode}\n"
+                f"--- a/{path}\n+++ b/{path}\n@@ -1,{3 + bool(before)} +1,{3 + bool(after)} @@\n"
+                + (f"-Subproject commit {before}\n" if before else "")
+                + " alpha\n beta\n gamma\n"
+                + (f"+Subproject commit {after}\n" if after else ""))
+
+    def test_subproject_text_in_regular_files_keeps_their_mutation_paths(self):
+        for mode in ("100644", "100755"):
+            for before, after in (("1111111", "1111111"), ("1111111", "2222222"),
+                                  ("1111111", "1111111-dirty"), (None, "1111111"), ("1111111", None)):
+                with self.subTest(mode=mode, before=before, after=after):
+                    diff = self.subproject_text_diff("tests/test_parser.py", mode, before, after)
+                    self.assertEqual(vrecord.diff_paths(diff), {"tests/test_parser.py"})
+
+    def test_only_an_exact_dirty_submodule_hunk_can_omit_its_mode(self):
+        header = "diff --git a/vendor b/vendor\n--- a/vendor\n+++ b/vendor\n"
+        for width in (40, 64):
+            sha = "a" * width
+            hunk = f"@@ -1 +1 @@\n-Subproject commit {sha}\n+Subproject commit {sha}-dirty\n"
+            with self.subTest(width=width):
+                self.assertEqual(vrecord.diff_paths(header + hunk), set())
+                self.assertEqual(vrecord.diff_paths(header + hunk + "+other source content\n"), {"vendor"})
+                for mode in ("index aaaaaaa..bbbbbbb 100644\n", "index aaaaaaa..bbbbbbb 100755\n",
+                             "old mode 100644\nnew mode 100755\n"):
+                    explicit = header.replace("--- a/vendor", mode + "--- a/vendor")
+                    self.assertEqual(vrecord.diff_paths(explicit + hunk), {"vendor"})
+
+    def test_a_saved_mutant_with_subproject_text_cannot_hide_test_or_runner_changes(self):
+        self.criterion(self.add_run(), proof=True)
+        for path, command in (("tests/test_cart.py", ["fixture"]), ("suite.py", ["python3", "suite.py"])):
+            with self.subTest(path=path):
+                mutant = self.add_run(label="mutant", failed=True, dirty=True, command=command,
+                                      diff=self.subproject_text_diff(path))
+                result = self.result()
+                self.assertEqual(result["computed"], "Unverified", result)
+                self.assertEqual(result["falsified"], [False])
+                self.assertIn(mutant["id"], result["checks"][0][1])
+                self.assertIn("changed test code", result["checks"][0][1])
+
     def test_a_unit_run_on_another_host_is_the_same_test(self):
         def xml(host, failed=False):
             return (f"<testsuite hostname='{host}'><testcase classname='cart' name='total'>"
@@ -1346,8 +1387,10 @@ class EvidenceGate(unittest.TestCase):
         spaced = "diff --git a/dir b/file b/dir b/file\n--- a/dir b/file\n+++ b/dir b/file\n"
         self.assertEqual(vrecord.diff_paths(spaced), {"dir b/file"})
         # Each submodule's commits are compared on their own: a later merely dirty one hides nothing.
-        two = ("diff --git a/vendor b/vendor\n-Subproject commit 1111111\n+Subproject commit 2222222\n"
-               "diff --git a/lib b/lib\n-Subproject commit 3333333\n+Subproject commit 3333333-dirty\n")
+        two = ("diff --git a/vendor b/vendor\nindex 1111111..2222222 160000\n@@ -1 +1 @@\n"
+               "-Subproject commit 1111111\n+Subproject commit 2222222\n"
+               "diff --git a/lib b/lib\nindex 3333333..3333333 160000\n@@ -1 +1 @@\n"
+               "-Subproject commit 3333333\n+Subproject commit 3333333-dirty\n")
         self.assertIn(vrecord.OPAQUE_SUBMODULE_CHANGE, vrecord.diff_paths(two))
         self.assertNotIn(vrecord.OPAQUE_SUBMODULE_CHANGE, vrecord.diff_paths(two.split("diff --git a/lib")[0].replace(
             "+Subproject commit 2222222", "+Subproject commit 1111111-dirty")))
@@ -2342,6 +2385,35 @@ class CaptureAndMerge(unittest.TestCase):
         self.assertIn("+fail", (self.out / diff["path"]).read_text())
         self.assertIn("+++ b/status.txt", (self.out / diff["path"]).read_text())
         self.assertIn("tracked change", run["dirty_reason"])
+
+    def test_subproject_text_cannot_hide_a_runner_mutation(self):
+        marker = "Subproject commit " + "a" * 40
+        before = f'"""\n{marker}\nalpha\nbeta\ngamma\n"""\n'
+        after = f'"""\nalpha\nbeta\ngamma\n{marker}\n"""\n'
+        (self.repo / "suite.py").write_text(before + fixtures.SUITE)
+        fixtures.git(self.repo, "commit", "-q", "-am", "runner contains a submodule example")
+        self.out = self.tmp / "runner-subproject-text"
+        code, text = fixtures.quiet(record.main, "init", str(self.out), "--feature", "cart total",
+                                    "--repo", str(self.repo), "--head", "HEAD", "--base", "HEAD~2")
+        self.assertEqual(code, 0, text)
+        tree = self.head_worktree()
+        changed = fixtures.SUITE.replace('os.environ.get("SUITE_STATUS") or Path("status.txt").read_text().strip()',
+                                         '"fail"')
+        (tree / "suite.py").write_text(after + changed)
+        diff = vrecord.tracked_diff(tree)
+        self.assertIn(f"-{marker}", diff)
+        self.assertIn(f"+{marker}", diff)
+        code, text = self.run_suite("unit", "mutant", cwd=tree)
+        self.assertEqual(code, 1, text)
+        self.assertIn("suite.py, which the command runs", text)
+        self.assertFalse((tree / "out/junit.xml").exists(), "a refused runner must not execute")
+        self.assertEqual(self.saved()["runs"], [])
+        # The same marker in an untouched runner does not block a real feature mutation.
+        (tree / "suite.py").write_text(before + fixtures.SUITE)
+        (tree / "status.txt").write_text("fail\n")
+        code, text = self.run_suite("unit", "mutant", cwd=tree)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.saved()["runs"][0]["junit"]["failures"], 1)
 
     def test_a_mutation_inside_a_submodule_is_kept_file_by_file(self):
         module = self.scratch / "module"
