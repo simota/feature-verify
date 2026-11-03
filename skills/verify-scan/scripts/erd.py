@@ -56,6 +56,7 @@ def validate(schema):
     if not isinstance(tables, list) or len(tables) > MAX_TABLES:
         raise RecordError(f"schema.tables: expected a list of at most {MAX_TABLES} tables")
     seen = set()
+    columns_by_table = {}
     for table in tables:
         if not isinstance(table, dict) or not {"name", "columns"} <= set(table) \
                 or not set(table) <= {"name", "kind", "columns", "foreign_keys", "indexes"}:
@@ -85,6 +86,7 @@ def validate(schema):
                     raise RecordError(f"{name}.{column['name']}.{flag}: expected true or false")
             if "default" in column and column["default"] is not None and not isinstance(column["default"], str):
                 raise RecordError(f"{name}.{column['name']}.default: expected a string or null")
+        columns_by_table[name] = names
         for field in ("foreign_keys", "indexes"):
             if not isinstance(table.get(field, []), list):
                 raise RecordError(f"{name}.{field}: expected a list")
@@ -115,8 +117,7 @@ def validate(schema):
             target = key["references"]["table"]
             if target not in seen:
                 raise RecordError(f"{table['name']}: references unknown table {target}")
-            columns = {c["name"] for t in tables if t["name"] == target for c in t["columns"]}
-            if not set(key["references"]["columns"]) <= columns:
+            if not set(key["references"]["columns"]) <= columns_by_table[target]:
                 raise RecordError(f"{table['name']}: references an unknown column of {target}")
     return schema
 

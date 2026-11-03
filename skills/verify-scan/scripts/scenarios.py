@@ -9,7 +9,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems,
+from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, _case_selectors, artifact_problems,
                      finite_number, find_case, parse_json, run_evidence_problems, run_problem,
                      safe_artifact_path)
 
@@ -321,7 +321,22 @@ def _manifest(out, plan, run, arts, broken):
     return captured
 
 
-def _attempt(out, record, plan, run, arts, broken, invalid):
+def _checkpoint_cases(runs, selectors):
+    """Select unique raw JUnit cases without rescanning a run for every checkpoint."""
+    selectors = frozenset(selectors)
+    result = {}
+    for run in runs:
+        selected = {}
+        for case in (run.get("junit") or {}).get("cases", []):
+            # One case can spell a selector several ways; distinct duplicate cases
+            # must still make the selector ambiguous, even if they all passed.
+            for selector in selectors.intersection(_case_selectors(case)):
+                selected[selector] = None if selector in selected else case
+        result[run["id"]] = selected
+    return result
+
+
+def _attempt(out, record, plan, run, arts, broken, invalid, cases=None):
     before = run.get("label") == "base"
     state = "before" if before else "after"
     result = {"plan": plan, "run": run, "run_id": run["id"], "state": state,
@@ -374,7 +389,7 @@ def _attempt(out, record, plan, run, arts, broken, invalid):
                      "evidence": observed.get("evidence", []), "correlation_id": observed["correlation_id"]})
         if observed["correlation_id"] != manifest["correlation_id"]:
             notes.append("checkpoint names another correlation_id")
-        case = find_case(run, checkpoint["test"])
+        case = cases[run["id"]].get(checkpoint["test"]) if cases is not None else find_case(run, checkpoint["test"])
         if case is None:
             notes.append("planned test does not identify one case in this run")
         elif case["status"] not in (("passed", "failed", "error") if before else ("passed",)):
@@ -537,7 +552,8 @@ def review_context(out, record, use_case_id, run_id, evaluation=None, broken=Non
     if not plan or not run or run.get("scenario", {}).get("use_case") != use_case_id:
         raise RecordError("review requires a recorded attempt of the selected use case")
     _, broken, invalid = _inputs(out, record, evaluation, broken, invalid)
-    return _attempt(out, record, plan, run, {a["id"]: a for a in record["artifacts"]}, broken, invalid)
+    cases = _checkpoint_cases((run,), (cp["test"] for cp in plan["checkpoints"]))
+    return _attempt(out, record, plan, run, {a["id"]: a for a in record["artifacts"]}, broken, invalid, cases)
 
 
 def review_video_problem(artifact, plan, attempt, arts, broken, input_sha256):
@@ -576,10 +592,17 @@ def review_video_problem(artifact, plan, attempt, arts, broken, input_sha256):
 def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, require_video=True):
     evaluation, broken, invalid = _inputs(out, record, evaluation, broken, invalid)
     arts = {a["id"]: a for a in record["artifacts"]}
+    plans = {plan["id"]: plan for plan in record.get("use_cases", [])}
+    runs = {run["id"]: run for run in record["runs"]
+            if run.get("scenario", {}).get("use_case") in plans}
+    # _inputs first restores legacy cases from the captured JUnit. Index only this
+    # evaluation's checkpoint selectors, keeping duplicate matches ambiguous.
+    selectors = {cp["test"] for plan in plans.values() for cp in plan["checkpoints"]}
+    cases = _checkpoint_cases(runs.values(), selectors)
     results = {}
     for plan in record.get("use_cases", []):
         uid = plan["id"]
-        attempts = [_attempt(out, record, plan, run, arts, broken, invalid) for run in record["runs"]
+        attempts = [_attempt(out, record, plan, run, arts, broken, invalid, cases) for run in runs.values()
                     if run.get("scenario", {}).get("use_case") == uid]
         head = [attempt for attempt in attempts if attempt["run"].get("label") == "head"]
         before = [attempt for attempt in attempts if attempt["run"].get("label") == "base"]

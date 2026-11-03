@@ -1592,10 +1592,10 @@ def dataflow_block(plan, chosen, t):
     return "".join(parts)
 
 
-def schema_section(out, record, broken, gate, t):
+def schema_section(out, record, broken, gate, t, snapshots=None):
     """ER diagrams of each captured database schema, before and after, with every structural change listed."""
     import erd
-    found, _ = erd.snapshots(out, record, broken)
+    found, _ = erd.snapshots(out, record, broken) if snapshots is None else snapshots
     if not found:
         return ""
     parts = [f'<h2 id="schema">{esc(t["schema"])} <span class="count">{len(found)}</span></h2>',
@@ -2281,12 +2281,21 @@ def render_locked(out, lang, markdown=False):
     record = load(out)
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
-    evaluation, broken, invalid = evaluate_all(out, record)
+    # Keep the scenario results for the page before applying their criterion ceilings.
+    # Re-evaluating them would reread every manifest and checkpoint attachment.
+    evaluation, broken, invalid = evaluate_all(out, record, include_use_cases=False)
     use_case_results = {}
-    if record.get("use_cases"):
-        from scenarios import evaluate_use_cases
+    if record.get("use_cases") or record["meta"].get("require_use_cases"):
+        from scenarios import apply_use_case_ceilings, evaluate_use_cases
         use_case_results = evaluate_use_cases(out, record, evaluation=evaluation, broken=broken, invalid=invalid)
-    gate = list(record_violations(record, evaluation, broken, use_case_evaluation=use_case_results, out=out))
+        apply_use_case_ceilings(record, evaluation, use_case_results)
+    # These parsed snapshots belong only to this render; the next invocation checks
+    # the files again, including their hashes, even if size and mtime are unchanged.
+    import erd
+    snapshots = erd.snapshots(out, record, broken)
+    schemas = snapshots[0]
+    gate = list(record_violations(record, evaluation, broken, use_case_evaluation=use_case_results, out=out,
+                                  schema_snapshots=snapshots))
     # No check counts a dirty head run, but evaluate_all's run problems do not name it: the page does.
     uncounted = {**{run["id"]: t["dirty_run"].format(id=run["id"]) for run in record["runs"]
                     if run["label"] == "head" and run.get("dirty")}, **invalid}
@@ -2297,8 +2306,6 @@ def render_locked(out, lang, markdown=False):
     tally = verdict_tally(evaluation)
     tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t)
     texts = read_texts(out, record, broken)
-    import erd
-    schemas = erd.snapshots(out, record, broken)[0]
     overview = comparison(record, evaluation, arts, broken, t, texts, out)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
@@ -2339,7 +2346,7 @@ def render_locked(out, lang, markdown=False):
              f'<div class="shell">{side}<main id="report-main" tabindex="-1">',
              top, lineage(record, evaluation, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
-             schema_section(out, record, broken, gate, t),
+             schema_section(out, record, broken, gate, t, snapshots=snapshots),
              criteria_matrix(record, evaluation, tally, t), overview]
     run_ids = {run["id"] for run in record["runs"]}
     if record["criteria"]:
