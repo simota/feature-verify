@@ -407,6 +407,26 @@ one render and retain citation order and duplicate-case behavior. Base-test path
 lookups are shared only within one check; later checks resolve paths again and
 still compare each reported source against the pinned head.
 
+For video-caption and narration lookup, run
+`python3 scripts/benchmark_video_tracks.py`. The default synthetic record contains
+200 videos with 20 keyframes each, repeated observations, contact sheets, uncited
+videos, and current, stale and broken narrations. It measures `video_tracks`
+alone; fixture construction and input/output digest checks are outside the timer.
+
+```sh
+python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts
+python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
+  --scripts /absolute/path/to/head/skills/verify-scan/scripts
+```
+
+Run the same new benchmark script sequentially for both revisions with identical
+parameters and no competing tests. Compare `input_digest` and
+`video_tracks_digest` before comparing medians. These timings exclude evidence
+validation, complete report generation and video encoding. Caption indexes live
+only for one call, so later renders still use updated observations, evidence
+integrity results and narration metadata.
+
 For base runs that copy many test files from head, run
 `python3 scripts/benchmark_base_copies.py`. It creates two real Git fixtures with
 1,000 distinct head blobs each: conventionally named test copies, and changed
