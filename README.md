@@ -411,6 +411,35 @@ These operations preserve the decoded evidence, pixel counts, region geometry
 and generated PNG/HTML content; PNG integrity checks and decode/cache limits
 remain in place.
 
+To include PNG scanline reconstruction, run
+`python3 scripts/benchmark_png_filters.py`. It uses an independent scalar encoder
+to create screen-like and noisy 1280×720 RGBA pairs with each of the five PNG
+filters and a mix of filters. In addition to the image benchmark's timings and
+digests, it measures `render.pixel_diff` with an empty decode cache, so decoding
+cost is included in that difference-view timing. Decoded pixels must match the
+original fixture bytes, and cold and warm HTML fragments must be identical.
+
+```sh
+python3 scripts/benchmark_png_filters.py \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/filters-before.json
+python3 scripts/benchmark_png_filters.py \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/filters-after.json
+```
+
+Use the same new benchmark script for both revisions. Keep `--width`, `--height`,
+`--samples`, `--patterns` and `--filters` identical, run sequentially without other
+tests, and compare all of the image benchmark's digest fields before interpreting
+timings. The `--patterns screen noise` and `--filters none sub up average paeth mixed`
+defaults include unchanged paths as controls. These measurements cover synthetic
+image pairs and difference views, not complete reports or application execution.
+
+Sub and Up filters reconstruct bytes in blocks of at most 4,096 bytes, using
+integer operations without carries between channels. Small rows retain scalar
+reconstruction. Paeth reuses the preceding row when its residuals are all zero,
+or reduces to Sub after a zero row; other Paeth rows retain the general predictor.
+The block size bounds temporary integers independently of image width, and the
+existing PNG validation, decode and cache budgets still apply.
+
 Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
 when multiple JUnit cases match. During one render, the gate, navigation and ER
 diagrams share one schema read, and the use-case results are evaluated once for
