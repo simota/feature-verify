@@ -60,7 +60,10 @@ record it was rendered from; contract_check.py compares it.
 
 After the page, summary.py writes summary.html, the client-facing summary, from the same evaluation.
 Then the summary for the chat is printed: verdict counts,
-then each criterion that is not Verified with its reason.
+then each criterion that is not Verified with its reason, and the absolute
+paths of the dashboard, client summary and registered DEMO video. Missing or
+unusable demos are explicit. With --markdown, the paths go to stderr instead
+of the reusable PR document on stdout.
 
 Exit codes: 0 rendered, 2 unreadable record.
 """
@@ -82,7 +85,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_matches, evaluate_all, load, locked,
     finite_number, note_cause, one_line, parse_json, percent,
 )
 
@@ -248,6 +251,10 @@ TEXT = {
 }
 
 TEXT["ja"].update({
+    "deliverables": "最終成果物（フルパス）", "dashboard_path": "ダッシュボード",
+    "summary_path": "サマリー", "demo_path": "DEMO動画",
+    "demo_missing": "未生成です。run_capture.py --demo-results で記録し、demo_video.py を実行してください。",
+    "demo_unavailable": "欠損・破損のため利用できません。証拠の問題を解消してから demo_video.py を実行してください。",
     "neutral": "受け入れ基準はすべて対象外です",
     "na_body": "受け入れ基準 {n} 件はすべて対象外です。検証済みの基準はありません。",
     "report_scope": "この結論は、記録したコミットと宣言した受け入れ基準の範囲に限ります。対象外の機能や運用環境まで保証するものではありません。",
@@ -291,6 +298,10 @@ TEXT["ja"].update({
     "schema_missing": "この状態のスキーマは取得されていません", "schema_focus": "図示 {n} 表",
 })
 TEXT["en"].update({
+    "deliverables": "Final deliverables (absolute paths)", "dashboard_path": "Dashboard",
+    "summary_path": "Summary", "demo_path": "DEMO video",
+    "demo_missing": "Not generated. Record with run_capture.py --demo-results, then run demo_video.py.",
+    "demo_unavailable": "Unavailable: missing or damaged. Resolve the evidence problems, then run demo_video.py.",
     "neutral": "All acceptance criteria are out of scope",
     "na_body": ("The one acceptance criterion is out of scope. No criterion was verified.",
                 "All {n} acceptance criteria are out of scope. No criterion was verified."),
@@ -1990,6 +2001,46 @@ def summary_lines(record, evaluation, t=None, broken=None, gate=None):
     return lines
 
 
+def deliverable_lines(out, record, t, broken=None, invalid=None):
+    """Always name all three deliverables, without presenting stale demos as current.
+
+    Artifact paths come from the validated record; the demo's status is shared
+    with the gate. Keep spaces in paths intact and escape terminal controls.
+    """
+    from scenarios import demo_status
+
+    out = Path(out).resolve()
+    if broken is None or invalid is None:
+        _, found_broken, found_invalid = evaluate_all(out, record)
+        broken = found_broken if broken is None else broken
+        invalid = found_invalid if invalid is None else invalid
+
+    def path_text(path):
+        # one_line() collapses whitespace and would change real filenames.
+        escaped = str(path).translate({code: ascii(chr(code))[1:-1] for code in PRINTED_CONTROLS})
+        return escaped.encode("utf-8", "backslashreplace").decode("utf-8")
+
+    lines = [f'{t["deliverables"]}:',
+             f'{t["dashboard_path"]}: {path_text(out / "dashboard.html")}',
+             f'{t["summary_path"]}: {path_text(out / "summary.html")}']
+    run, problems, fresh, latest = demo_status(out, record, broken=broken, invalid=invalid)
+    movie = fresh or latest
+    if movie is None:
+        detail = t["demo_none"] if run is not None and not problems else t["demo_missing"]
+    else:
+        detail = path_text(out / movie["path"])
+        if movie["id"] in broken:
+            detail += f' ({t["demo_unavailable"]} {one_line(broken[movie["id"]])})'
+        elif not fresh:
+            detail += f' ({t["demo_stale"]})'
+        if not fresh and (run is None or problems):
+            detail += f' {t["demo_blocked"]}'
+    if problems:
+        detail += " " + one_line("; ".join(problems))
+    lines.append(f'{t["demo_path"]}: {detail}')
+    return lines
+
+
 def conclusion(tally, broken, gate):
     """The page's answer to "is there a problem?": bad when a criterion failed or evidence changed,
     warn when something is unverified or the gate objects, neutral when every criterion is out of
@@ -2313,11 +2364,13 @@ def render_locked(out, lang, markdown=False):
         render_summary(out, record, evaluation, broken, gate, digest, lang)
     if markdown:
         print(pr_markdown(record, evaluation, gate, digest, t, broken))
-        return
-    for line in summary_lines(record, evaluation, t, broken, gate):
-        print(line)
-    for uid, result in use_case_results.items():
-        print(one_line(f'{uid} {result["status"]}: ' + '; '.join(result.get("problems", []))))
+    else:
+        for line in summary_lines(record, evaluation, t, broken, gate):
+            print(line)
+        for uid, result in use_case_results.items():
+            print(one_line(f'{uid} {result["status"]}: ' + '; '.join(result.get("problems", []))))
+    for line in deliverable_lines(out, record, t, broken, invalid):
+        print(line, file=sys.stderr if markdown else sys.stdout)
 
 
 def main(argv=None):
