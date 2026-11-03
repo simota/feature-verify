@@ -363,6 +363,23 @@ or a changed record is rejected. Without `--fixture`, temporary evidence is remo
 after the run. These timings describe synthetic verification/report workloads,
 not application test execution or video encoding.
 
+For isolated report citation and base-test source checks, run
+`python3 scripts/benchmark_report_indexes.py`. The default synthetic inputs contain
+3,000 JUnit cases, 150 citations with two selector spellings each, and 3,000
+artifacts with direct and derived citations. A separate real Git fixture measures
+both rejection of a changed test source from base and acceptance of its exact
+head copy, with many cases sharing the same file. Setup and digest checks are
+outside the timed sections.
+
+Run the same script for both revisions with `--scripts` pointing to each checkout,
+keep `--cases`, `--citations`, `--artifacts` and `--samples` identical, and compare
+all `*_digest` values before comparing timings. These helper timings exclude
+complete capture, evidence validation and full-page rendering; use the scenario
+benchmark above to measure the complete report. Citation indexes are local to
+one render and retain citation order and duplicate-case behavior. Base-test path
+lookups are shared only within one check; later checks resolve paths again and
+still compare each reported source against the pinned head.
+
 For PNG decoding and the report's difference view, run
 `python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
 cover changes across the whole image, small separate patches, visible alpha
