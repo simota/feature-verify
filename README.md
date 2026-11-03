@@ -440,12 +440,14 @@ file is checked again outside the timer. These are registration helper timings,
 not complete capture or report times.
 
 Capture, manual media and keyframe batches share an ID allocator only within their
-locked registration transaction. It scans existing artifact IDs and orphan filenames
-once, then skips occupied IDs in order. Directory metadata changes and failed
-registrations invalidate the inventory, including interrupted nested captures.
-Exclusive creation, symlink rejection,
-file hashes and rollback still apply to every registration. Each new transaction
-reads the directory again; no allocation state is written into the record.
+locked registration transaction. It finds the maximum recorded artifact ID once,
+then advances after successful registrations. Changes from nested or direct
+registrations, rollback, or a failed copy refresh that record index. Every candidate
+ID is still checked against the evidence directories, so interrupted captures and
+other new orphan files remain protected independently of directory timestamp
+precision. Exclusive creation, symlink rejection, file hashes and rollback still
+apply to every registration. No allocation state is written into the record or
+reused by a later transaction.
 
 For complete reports that repeat image comparisons, run
 `python3 scripts/benchmark_report_images.py`. It captures synthetic e2e results and

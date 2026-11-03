@@ -1,9 +1,12 @@
 """Batched artifact IDs preserve orphan protection, isolation and failed-write recovery."""
 import json
+import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 from unittest import mock
+import weakref
 
 import test_pipeline as fixtures
 import vrecord
@@ -18,6 +21,21 @@ class ArtifactRegistration(unittest.TestCase):
         self.source = self.root / "capture.log"
         self.source.write_bytes(b"captured evidence\n")
         self.record = {"artifacts": []}
+        # Fast writes can share a directory timestamp. Make that filesystem
+        # behavior deterministic so orphan protection cannot depend on timing.
+        real_stat = Path.stat
+
+        def same_tick(path, *args, **kwargs):
+            result = real_stat(path, *args, **kwargs)
+            if stat.S_ISDIR(result.st_mode):
+                fields = list(result)
+                fields[7:10] = [1, 1, 1]
+                return os.stat_result(fields)
+            return result
+
+        timestamps = mock.patch.object(Path, "stat", same_tick)
+        timestamps.start()
+        self.addCleanup(timestamps.stop)
 
     def add(self, allocator=None, kind="log", out=None, record=None):
         return vrecord.register_artifact(self.out if out is None else out,
@@ -194,6 +212,37 @@ class ArtifactRegistration(unittest.TestCase):
         orphan = self.out / "evidence/video/ART-002-capture.log"
         self.assertEqual(orphan.read_bytes(), b"interrupted")
 
+    def test_nested_and_direct_interruptions_in_an_existing_kind_reserve_their_ids(self):
+        def interrupt_copy(source, target):
+            target.write(b"interrupted")
+            raise KeyboardInterrupt
+
+        with vrecord.registering(self.out, self.record) as outer:
+            self.add(outer)
+            self.add(outer, kind="other")  # Both destination kinds already exist.
+            with self.assertRaises(KeyboardInterrupt):
+                with vrecord.registering(self.out, self.record) as inner:
+                    with mock.patch.object(vrecord.shutil, "copyfileobj", side_effect=interrupt_copy):
+                        self.add(inner)
+            third = self.add(outer, kind="other")
+            with mock.patch.object(vrecord.shutil, "copyfileobj", side_effect=interrupt_copy):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.add()
+            fourth = self.add(outer, kind="other")
+        self.assertEqual([third["id"], fourth["id"]], ["ART-004", "ART-006"])
+        for ident in ("ART-003", "ART-005"):
+            orphan = self.out / "evidence/log" / (ident + "-capture.log.txt")
+            self.assertEqual(orphan.read_bytes(), b"interrupted")
+
+    def test_a_new_orphan_in_an_existing_kind_is_seen_without_record_changes(self):
+        with vrecord.registering(self.out, self.record) as allocator:
+            self.add(allocator)
+            self.add(allocator, kind="other")
+            orphan = self.orphan("ART-003-interrupted.log", "log")
+            entry = self.add(allocator, kind="other")
+        self.assertEqual(entry["id"], "ART-004")
+        self.assertEqual(orphan.read_bytes(), b"keep the interrupted capture")
+
     def test_rollback_removes_only_unsaved_artifacts_and_a_fresh_batch_can_retry(self):
         first = self.add()
         with self.assertRaisesRegex(RuntimeError, "save failed"):
@@ -238,6 +287,20 @@ class ArtifactRegistration(unittest.TestCase):
         with self.assertRaisesRegex(vrecord.RecordError, "finished"):
             self.add(allocator)
         self.assertEqual(len(self.record["artifacts"]), 1)
+
+    def test_finished_batches_retain_no_allocator_references(self):
+        with vrecord.registering(self.out, self.record) as allocator:
+            self.add(allocator)
+            reference = weakref.ref(allocator)
+        del allocator
+        self.assertIsNone(reference())
+        with self.assertRaises(RuntimeError):
+            with vrecord.registering(self.out, self.record) as allocator:
+                self.add(allocator)
+                reference = weakref.ref(allocator)
+                raise RuntimeError("interrupted batch")
+        del allocator
+        self.assertIsNone(reference())
 
 
 if __name__ == "__main__":
