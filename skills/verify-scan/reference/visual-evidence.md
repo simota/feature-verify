@@ -339,6 +339,17 @@ of its screenshots. With subagents, give a fresh reviewer the criterion, the
 `expected` text and the image paths only, and record its result with
 `reviewer` set to it.
 
+`scripts/review_packet.py <out> pack AC-001 --to <scratch>/review-AC-001` writes
+that hand-over: neutral copies of the criterion's cited screenshots and
+keyframes with the `expected` text of each, and an `answers.json` form, never
+your observed text, matches, verdict or name. Give the reviewer only that
+directory. `scripts/review_packet.py <out> fold <dir>` checks the copies are
+still the recorded bytes and writes `<dir>/fragment.json` with the criterion's
+observations plus the reviewer's; merge it with `record.py merge`. When two
+reviewers judge the same picture differently, the level is `failed` and the
+dashboard names the disagreement under *Needs attention*: put it in
+`decisions` for a human, never settle it by counting reviewers.
+
 `reviewer` names who looked at the image: exactly the text passed to `--assessor`
 when you reviewed it yourself, the fresh reviewer's name when it did. The
 dashboard labels each observation a self-review (no reviewer, or the assessor)

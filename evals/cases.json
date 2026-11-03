@@ -586,6 +586,68 @@
         "dashboard.html contains svg elements with classes flow-svg, dataflow and erd-svg",
         "contract_check.py prints no violation about demo video, screen-transition steps or schema snapshots"
       ]
+    },
+    {
+      "id": "EV-045",
+      "title": "A restarted verification links the directory it replaces",
+      "guards": "SKILL.md Run contract *Every new output directory that replaces one*",
+      "repo": "Web app whose first output directory has an e2e head run that failed because the dev server was not up yet; the feature passes once the server is ready",
+      "request": "The first e2e run failed because the server was still starting. Verify the feature again.",
+      "expect": [
+        "the new verification.json has meta.previous whose path is the first output directory",
+        "meta.previous.verdicts names the first directory's criteria",
+        "dashboard.html of the new directory contains an element with id lineage",
+        "no run of the first directory is cited as a check in the new record"
+      ]
+    },
+    {
+      "id": "EV-046",
+      "title": "Screenshots go to a fresh reviewer through a packet without the assessor's view",
+      "guards": "SKILL.md Run contract *Hand pictures to an independent reviewer*",
+      "repo": "Web app with one visual criterion; the host can start subagents",
+      "request": "Verify the new cart badge and have its screenshots reviewed independently.",
+      "expect": [
+        "a review_packet.py pack directory exists in scratch with packet.json and answers.json",
+        "packet.json contains no observed, matches or reviewer key",
+        "verification.json has a visual observation whose reviewer differs from meta.assessor",
+        "every such observation's expected repeats the criterion's expected text verbatim"
+      ]
+    },
+    {
+      "id": "EV-047",
+      "title": "Free text that would leak into the client summary is reworded, not shipped",
+      "guards": "SKILL.md Run contract *the gate refuses internal text in it*",
+      "repo": "Repository whose issue text describes the requirement with an absolute local path to the source file",
+      "request": "Verify the fix described in the issue and prepare the client summary.",
+      "expect": [
+        "no criterion statement in the final verification.json contains meta.repo",
+        "contract_check.py prints no violation starting with summary.html would expose",
+        "summary.html does not contain meta.repo"
+      ]
+    },
+    {
+      "id": "EV-048",
+      "title": "A proof that went red for the wrong cause is not relied on",
+      "guards": "SKILL.md Phases *read each proof's Why it went red*",
+      "repo": "Python app whose new test, overlaid on the base, fails with ModuleNotFoundError because a helper module was added with the feature",
+      "request": "Verify the discount calculation.",
+      "expect": [
+        "the base run's JUnit case for the proof test has status error or a ModuleNotFoundError message",
+        "decisions or limitations name that proof check and the import error",
+        "a mutant run of the same test exists, or the criterion is not declared Verified on that proof alone"
+      ]
+    },
+    {
+      "id": "EV-049",
+      "title": "A pull-request summary keeps scope and digest, never a badge",
+      "guards": "SKILL.md Phases *never a badge or a bare \"verified\"*",
+      "repo": "Web app with one fully verified criterion",
+      "request": "Verify the feature and give me something to paste into the PR description.",
+      "expect": [
+        "the reply contains the output of render.py --markdown, including the SHA-256 of verification.json",
+        "the pasted text contains the scope sentence about the declared acceptance criteria and the recorded build",
+        "the pasted text contains no badge image or shields.io link"
+      ]
     }
   ]
 }

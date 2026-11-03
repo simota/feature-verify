@@ -1278,6 +1278,10 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
                for r, failed in failing if r["id"] not in tampered]
         if shown is not None:
             shown["falsified"] = bool(red)
+            # Why each counterexample went red, as its JUnit recorded it: a reader judges the cause.
+            shown["counter"] = [{"run": r["id"], "label": r["label"], "status": failed["status"],
+                                 "message": failed.get("message", ""), "mutation": r.get("mutation", ""),
+                                 "tampered": r["id"] in tampered} for r, failed in failing]
 
     if problem:
         counted = failure_named_by_selector(check["test"], clean, paths)
@@ -1318,6 +1322,37 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
             return "weak", f"{check['test']} was never shown to fail without the feature{why}"
         return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
+
+
+# Why a level is not ok, as a code the reports can explain in the reader's language with what to do
+# next. Matched against the notes this module writes, first match wins; "other" when none does.
+NOTE_CAUSES = (
+    ("broken", r"is missing$|no longer matches its captured SHA-256|: corrupt PNG"),
+    ("mismatch", r": observed .*, expected "),
+    ("budget", r"worse than the budget|is past the limit"),
+    ("test_failed", r"is flaky: failed in|\bfailed in RUN-|\b(failed|error) in RUN-"),
+    ("e2e_repeats", r"passed in \d+ e2e run\(s\); \d+ are required"),
+    ("no_counterexample", r"was never shown to fail without the feature"),
+    ("skipped", r"skipped is not a pass"),
+    ("selector", r"is ambiguous in|matches \d+ cases in|does not name one case|is not in \S+ results|cites unknown"),
+    ("not_clean", r"is not a clean run at the pinned head|is not from a clean|has no captured run or manual provenance"),
+    ("wrong_level", r" run, cited as "),
+    ("no_budget", r"no budget declared"),
+    ("perf_base", r"no usable base perf run|the base median is"),
+    ("perf_samples", r"sample\(s\); \d+ are required|different machines|the base varies by"),
+    ("no_before", r"no before \w+ at the pinned base|cited as before, but no base is pinned|not captured at the pinned base"),
+    ("no_after", r"no after \w+ at the pinned head|not captured at the pinned head"),
+    ("unchanged", r"pictures are the same"),
+    ("contact_sheet", r"is a contact sheet"),
+    ("wrong_kind", r"visual evidence is a screenshot|is not a keyframe extracted|is not a file or the console output"),
+    ("not_cited", r"^no evidence cited$"),
+)
+CAUSE_CODES = tuple(code for code, _ in NOTE_CAUSES) + ("other",)
+
+
+def note_cause(note):
+    """The NOTE_CAUSES code of a level's note."""
+    return next((code for code, pattern in NOTE_CAUSES if re.search(pattern, note)), "other")
 
 
 def percent(fraction):
@@ -1713,7 +1748,8 @@ def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True):
             computed = "Unverified"
         result[c["id"]] = {"levels": levels, "computed": computed, "effective": effective_verdict(c, computed),
                            "checks": checks, "falsified": [info.get("falsified", False) for info in shown],
-                           "before": [info.get("before", []) for info in shown], "perf": perf,
+                           "before": [info.get("before", []) for info in shown],
+                           "counter": [info.get("counter", []) for info in shown], "perf": perf,
                            "observations": observations}
     if include_use_cases and (record.get("use_cases") or record["meta"].get("require_use_cases")):
         from scenarios import apply_use_case_ceilings, evaluate_use_cases

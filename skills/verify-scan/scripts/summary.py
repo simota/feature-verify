@@ -14,6 +14,10 @@ did not run the verification:
   declared verdict is more cautious than the evidence
 - every criterion with its statement, effective verdict and the state of each required level, then
   what each state means
+- the before and after of each criterion's screen and video level: the observation the dashboard's
+  comparison shows for each side (a mismatch first), its picture embedded as a data: URI (none when the
+  evidence changed or the file is larger than EMBED_LIMIT), what was expected and what was observed
+- for a perf criterion, each metric's base and head medians, change, budget and state
 
 Why a criterion falls short is built from the level states alone, never from the evaluator's notes
 or the record's limitations: those name test cases, runs and commands. The page leaves out what is
@@ -22,14 +26,18 @@ text of gate violations. It has no script, loads nothing, and carries the same
 <meta name="verify-scan-source"> stamp as the dashboard; contract_check.py compares it.
 """
 from pathlib import Path
+import base64
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render import ICON, SEVERITY, conclusion, counted, esc, verdict_tally  # noqa: E402
-from vrecord import LEVELS, RECORD, atomic_write, one_line  # noqa: E402
+from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
+                    percent, representative, verdict_tally)
+from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
 
 SUMMARY = "summary.html"
 STATUSES = ("ok", "weak", "failed", "missing")
+EMBED_LIMIT = 2 * 1024 * 1024       # bytes of one picture embedded; the standard library cannot shrink it
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 TEXT = {
     "ja": {"title": "検証サマリー", "conclusion": "結論", "good": "検証済み",
@@ -59,6 +67,15 @@ TEXT = {
            "no_evidence": "証拠が不足しています",
            "not_required": "今回の検証範囲外として合意済み", "unplanned": "必要な検証の種類が未指定",
            "none": "受け入れ基準はありません。",
+           "compare": "変更前後の比較",
+           "compare_note": "記録された観察をそのまま並べた提示です。判定は上の表のとおりで、この比較が判定を変えることはありません。",
+           "before": "変更前", "after": "変更後", "expected": "期待", "observed": "観察",
+           "matches": "一致", "mismatch": "不一致", "not_captured": "未収集",
+           "broken": "証拠が収集時から変更されたため表示できません",
+           "too_large": "画像が大きいため、ダッシュボードで確認してください",
+           "not_embeddable": "この形式の画像は埋め込めないため、ダッシュボードで確認してください",
+           "more_failing": "ほかに不一致の観察が {n} 件あります",
+           "perf": "性能", "metric": "指標", "median": "中央値", "change": "変化", "budget": "許容幅", "limit": "上限", "state": "状態",
            "integrity": "照合情報",
            "integrity_body": "この文書は検証記録 {record}（SHA-256 {sha}）から生成されました。"
                              "詳細な証拠は同じ出力に含まれる dashboard.html と検証記録で確認できます。"},
@@ -95,6 +112,15 @@ TEXT = {
            "no_evidence": "the evidence is incomplete",
            "not_required": "agreed to be out of scope for this verification",
            "unplanned": "Required evidence kinds have not been specified", "none": "There are no acceptance criteria.",
+           "compare": "Before and after",
+           "compare_note": "The recorded observations, shown as they were written. The verdicts are those in the table above; this comparison never changes them.",
+           "before": "Before", "after": "After", "expected": "Expected", "observed": "Observed",
+           "matches": "matches", "mismatch": "does not match", "not_captured": "not captured",
+           "broken": "Not shown: the evidence changed since it was captured",
+           "too_large": "The picture is too large to embed; see the dashboard",
+           "not_embeddable": "This picture format cannot be embedded; see the dashboard",
+           "more_failing": ("{n} more observation does not match", "{n} more observations do not match"),
+           "perf": "Performance", "metric": "Metric", "median": "median", "change": "Change", "budget": "Allowed", "limit": "limit", "state": "State",
            "integrity": "Integrity",
            "integrity_body": "This document was generated from the verification record {record} (SHA-256 {sha}). "
                              "The detailed evidence is in dashboard.html and the record in the same output."},
@@ -145,12 +171,21 @@ ul.lv li{display:contents}.lvn{color:var(--muted)}.st{font-weight:600}
 .s-ok{color:var(--ok)}.s-weak{color:var(--weak)}.s-failed{color:var(--bad)}.s-missing{color:var(--muted)}
 .legend{font-size:12px;color:var(--muted);margin:10px 0 0;display:flex;flex-wrap:wrap;gap:4px 18px}.legend b{font-weight:600}
 .note{color:var(--muted)}
+.pairs{display:grid;gap:18px}.pair{border:1px solid var(--line);border-radius:8px;padding:12px 16px;break-inside:avoid}
+.pair .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pair .stmt{font-weight:600}
+.pair .sides{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
+figure{margin:0}figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:4px}
+.side{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
+figcaption{font-size:12px;margin-top:6px}figcaption b{color:var(--muted);font-weight:600}
+.m-ok{color:var(--ok);font-weight:600}.m-bad{color:var(--bad);font-weight:600}
+.gap{margin:0;padding:24px 12px;border:1px dashed var(--line);border-radius:4px;text-align:center;font-size:12px;color:var(--muted)}
+td.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
 footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-top:40px;padding-top:12px}
 footer b{color:var(--fg)}footer code{font-size:11px;word-break:break-all}
 @media screen and (max-width:600px){body{background:#fff}main{margin:0;padding:20px 16px;box-shadow:none}
 .doc-head{flex-wrap:wrap;align-items:flex-start}.doc-head .meta{text-align:left;white-space:normal}.concl{padding:16px;gap:12px}
 table,tbody,tr,td{display:block}thead{display:none}tr{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px}
-td{border:0;padding:2px 0}}
+td{border:0;padding:2px 0}.pair .sides{grid-template-columns:1fr}}
 @media print{body{background:#fff}main{margin:0;padding:0;box-shadow:none;max-width:none}
 .pend,tr,.concl{break-inside:avoid}h2{break-after:avoid}thead{display:table-header-group}}
 """
@@ -230,6 +265,85 @@ def criteria_table(record, evaluation, t):
             + f'</tbody></table><p class="legend">{legend}</p>')
 
 
+def embedded(out, art, broken, t):
+    """The picture as a data: URI, or why it is not shown. Its alt text is the side's name, never the
+    artifact's ID or path."""
+    if art["id"] in broken:
+        return f'<p class="gap">{esc(t["broken"])}</p>'
+    mime = MIME.get(Path(art["path"]).suffix.lower())
+    if not mime:
+        return f'<p class="gap">{esc(t["not_embeddable"])}</p>'
+    if art.get("bytes", 0) > EMBED_LIMIT:
+        return f'<p class="gap">{esc(t["too_large"])}</p>'
+    data = safe_artifact_path(out, art["path"]).read_bytes()
+    return f'<img src="data:{mime};base64,{base64.b64encode(data).decode()}" alt="">'
+
+
+def comparisons(out, record, evaluation, broken, t):
+    """One pair per criterion and picture level: each side the observation the dashboard shows for it."""
+    arts = {a["id"]: a for a in record["artifacts"]}
+
+    def displayable(o):
+        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
+                    and arts[o["artifact"]]["kind"] in IMAGE_KINDS)
+    pairs = []
+    for c in record["criteria"]:
+        result = evaluation[c["id"]]
+        for level, items in by_level(c, result):
+            if level not in MEDIA_LEVELS:
+                continue
+            sides = []
+            for state in ("before", "after"):
+                shown = [obs for obs, _ in items if obs.get("state", "after") == state]
+                obs = representative(shown, displayable)
+                if obs is None:
+                    sides.append(f'<figure><span class="side">{esc(t[state])}</span>'
+                                 f'<p class="gap">{esc(t["not_captured"])}</p></figure>')
+                    continue
+                art = arts.get(obs["artifact"])
+                picture = (embedded(out, art, broken, t) if art and art["kind"] in IMAGE_KINDS
+                           else f'<p class="gap">{esc(t["broken"] if obs["artifact"] in broken else t["not_embeddable"])}</p>')
+                mark = (f'<span class="m-ok">✓ {esc(t["matches"])}</span>' if obs["matches"]
+                        else f'<span class="m-bad">✕ {esc(t["mismatch"])}</span>')
+                failing = sum(not o["matches"] for o in shown if o is not obs)
+                more = f'<br><span class="m-bad">{esc(counted(t, "more_failing", failing))}</span>' if failing else ""
+                sides.append(f'<figure><span class="side">{esc(t[state])}</span>{picture}<figcaption>'
+                             f'<b>{esc(t["expected"])}</b> {esc(obs["expected"])}<br>'
+                             f'<b>{esc(t["observed"])}</b> {esc(obs["observed"])} {mark}{more}</figcaption></figure>')
+            pairs.append(f'<div class="pair"><div class="head"><span class="cid">{esc(c["id"])}</span>'
+                         f'<span class="stmt">{esc(c.get("statement", ""))}</span>'
+                         f'<span class="note">{esc(t["level_names"][level])}</span>{verdict(result["effective"], t)}</div>'
+                         f'<div class="sides">{"".join(sides)}</div></div>')
+    if not pairs:
+        return ""
+    return (f'<h2>{esc(t["compare"])}</h2><p class="note">{esc(t["compare_note"])}</p>'
+            f'<div class="pairs">{"".join(pairs)}</div>')
+
+
+def perf_section(record, evaluation, t):
+    """Each perf metric's base and head medians beside its budget, in the level's own words."""
+    rows = []
+    for c in record["criteria"]:
+        result = evaluation[c["id"]]
+        for check, details in zip(c.get("checks", []), result["perf"]):
+            if check["level"] != PERF_LEVEL:
+                continue
+            for d in details:
+                allowed = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
+                           + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
+                rows.append(f'<tr><td class="cid">{esc(c["id"])}</td><td><code>{esc(d["metric"])}</code></td>'
+                            f'<td class="num">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
+                            f'<td class="num">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'
+                            f'<td class="num">{esc(change_percent(d.get("change")))}</td><td class="num">{esc(allowed)}</td>'
+                            f'<td><span class="st s-{esc(d["status"])}">{esc(t["status_names"][d["status"]])}</span></td></tr>')
+    if not rows:
+        return ""
+    return (f'<h2>{esc(t["perf"])}</h2><table><thead><tr><th>ID</th><th>{esc(t["metric"])}</th>'
+            f'<th>{esc(t["before"])} {esc(t["median"])}</th><th>{esc(t["after"])} {esc(t["median"])}</th>'
+            f'<th>{esc(t["change"])}</th><th>{esc(t["budget"])}</th><th>{esc(t["state"])}</th>'
+            f'</tr></thead><tbody>{"".join(rows)}</tbody></table>')
+
+
 def render_summary(out, record, evaluation, broken, gate, digest, lang):
     """Write OUT/summary.html from an evaluation already computed under the record's lock."""
     t = TEXT[lang]
@@ -243,7 +357,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
     page = "".join([
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; '
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
         f'<meta name="verify-scan-source" content="sha256:{digest}">',
         f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body><main>',
@@ -255,6 +369,8 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         overview(record, tally, t),
         pending(record, evaluation, t),
         criteria_table(record, evaluation, t),
+        comparisons(out, record, evaluation, broken, t),
+        perf_section(record, evaluation, t),
         f'<footer><b>{esc(t["integrity"])}</b><br>{esc(t["integrity_body"].format(record=RECORD, sha=digest))}</footer>',
         "</main></body></html>\n"])
     atomic_write(out / SUMMARY, page)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create verification.json and merge criteria fragments into it.
 
-    python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT]
+    python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT] [--previous OLD_OUT]
     python3 record.py merge OUT FRAGMENT [FRAGMENT ...]
 
 `init` creates OUT (which must be absent or empty, and outside REPO's work
@@ -27,7 +27,7 @@ shell heredoc or a generated script). It may hold:
   recorded, and a cited check or observation whose evidence shows a failure
   cannot be removed or edited. Existing citations also stay while captured
   evidence is damaged or JUnit file identities cannot be established
-- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`, `created`
+- `meta`: merged key by key, except the pinned keys `head`, `base`, `repo`, `created`, `previous`
 - `limitations`, `decisions`, `next_steps`: appended without duplicates
 
 `runs` and `artifacts` are written only by run_capture.py, artifact_capture.py
@@ -52,8 +52,32 @@ from validation import (  # noqa: E402
     LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta, validate_record,
 )
 
-PINNED_META = {"head", "base", "repo", "created", "require_use_cases"}
+PINNED_META = {"head", "base", "repo", "created", "require_use_cases", "previous"}
 MAX_NEW = 5
+
+
+def previous_snapshot(previous, target, repo):
+    """The earlier output directory this one replaces, pinned: its record's SHA-256, head and creation
+    time and the effective verdict of each of its criteria as evaluated now. Shown on the dashboard as
+    where this verification came from; it is never evidence for this one."""
+    import hashlib
+    from vrecord import evaluate
+    source = previous.resolve()
+    if source == target or target in source.parents or source in target.parents:
+        raise RecordError(f"--previous {previous} must be another output directory, not this one or around it")
+    if not (source / "verification.json").is_file() or (source / "verification.json").is_symlink():
+        raise RecordError(f"--previous {previous} has no verification.json; name an earlier verify-scan output directory")
+    with locked(source, write=False):
+        raw = (source / "verification.json").read_bytes()
+        earlier = load(source)
+        if Path(earlier["meta"]["repo"]).resolve() != repo:
+            raise RecordError(f"--previous {previous} verified another repository ({earlier['meta']['repo']})")
+        evaluation, _ = evaluate(source, earlier)
+    snapshot = {"path": str(source), "sha256": hashlib.sha256(raw).hexdigest(), "head": earlier["meta"]["head"],
+                "verdicts": {cid: result["effective"] for cid, result in evaluation.items()}}
+    if earlier["meta"].get("created"):
+        snapshot["created"] = earlier["meta"]["created"]
+    return snapshot
 
 
 def init(args):
@@ -83,6 +107,8 @@ def init(args):
                               "(pass the commit before the feature, such as the merge base with the target branch)")
     if getattr(args, "require_use_cases", False):
         meta["require_use_cases"] = True
+    if getattr(args, "previous", None):
+        meta["previous"] = previous_snapshot(Path(args.previous), target, repo)
     record = {"schema_version": 1, "meta": meta, "criteria": [], "runs": [], "artifacts": [],
               "limitations": [], "decisions": [], "next_steps": []}
     # Refused before anything is created: a lock or evidence/ left behind would make OUT not empty.
@@ -282,6 +308,7 @@ def main(argv=None):
     p.add_argument("--base")
     p.add_argument("--lang", choices=("ja", "en"))
     p.add_argument("--assessor")
+    p.add_argument("--previous", help="the earlier output directory this one replaces (shown, never evidence)")
     p.add_argument("--require-use-cases", action="store_true",
                    help="require complete use-case coverage and saved before/after review videos")
     p.set_defaults(func=init)

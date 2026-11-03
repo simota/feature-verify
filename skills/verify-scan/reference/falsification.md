@@ -154,6 +154,15 @@ Mark the check `"proof": true`. `contract_check.py` then requires a failing
 case of that test in a base run at `meta.base` or in a mutant run; without it
 the level is `weak` and the criterion cannot be `Verified`.
 
+A red run proves something only when it failed for the reason the feature
+gives: an import error, a timeout or a missing fixture also turns a test red.
+Under each proof check the dashboard folds out **Why it went red**: every
+counterexample run with its status and the failure message its JUnit recorded,
+an `error` (not an assertion failure) flagged, and a mutant's `mutation.diff`.
+Read it before relying on the proof; when the message shows the wrong cause,
+name the check in `decisions` and falsify it again. The display never changes
+a level.
+
 Not every check needs proof: one proven test per criterion is enough. A level
 whose checks carry no `proof` can still be `ok`, but `contract_check.py`
 refuses a `Verified` criterion with no `proof` check that is not named in

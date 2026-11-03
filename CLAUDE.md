@@ -30,14 +30,15 @@ One record, `<out>/verification.json`, is the single source of the report. Scrip
 
 - `vrecord.py` — the shared model: storage, locking, atomic writes, hashing, git pins, artifact registration, and the **verdict evaluation** (`evaluate_all`) that both the gate and the renderer use. Level/state/verdict vocabularies (`LEVELS`, `STATES`, `VERDICTS`, `IMAGE_KINDS`) live here.
 - `validation.py` — shape validation of the record and of merge fragments (allowed keys per criterion/check/observation).
-- `record.py` — `init` (pins `head`/`base`) and `merge` (criteria fragments; enforces immutability of `statement`/`source`/`expected`, levels only grow, failure evidence can't be dropped).
+- `record.py` — `init` (pins `head`/`base`, and with `--previous` the replaced output directory's record digest and verdicts, shown only) and `merge` (criteria fragments; enforces immutability of `statement`/`source`/`expected`, levels only grow, failure evidence can't be dropped).
 - `run_capture.py` (+ `junit.py`) — runs a test command, records the run, log, JUnit and fresh media; decides dirty/unusable runs. Only path that writes `runs`.
 - `artifact_capture.py`, `keyframes.py` — register manual captures and video keyframes/contact sheets as artifacts.
 - `narrate.py` — a narrated copy of a video (`narration` artifact, never evidence): captions built from the observations of its keyframes (`cues`, also used by `render.py` for every player's caption track), spoken by `say`/`espeak-ng` and muxed by ffmpeg.
 - `demo_video.py` — the client-ready happy-path demo: the demo run's (`run_capture.py --demo-results`) one continuous recording of every use case, re-encoded whole at 1080p with subtitles burned in and saved as a WebVTT `captions` artifact (`demo_video` artifact; presentation, never evidence, never a use-case attempt); the gate always requires a fresh one, so it fails until a clean passing demo run is presented.
 - `flow.py` — before/after screen-transition diagrams (inline SVG) and data-flow diagrams from the `steps` of scenario manifests; called by `render.py`. The gate requires steps in each use case's base and passing head attempt (`scenarios.flow_problems`).
 - `erd.py` — before/after ER diagrams from `verify-scan-schema/1` snapshots that output probe runs dumped; `record_violations(..., out=)` names unpaired or invalid snapshots and every planned `database` system without one.
-- `contract_check.py` — the gate (`record_violations`): integrity, freshness, falsification, stability, verdict ceilings, required before/after media. `render.py` calls it to show violations on the dashboard.
+- `review_packet.py` — independent review hand-over: `pack` copies a criterion's cited pictures with their expected text only, `fold` turns the reviewer's answers into a fragment for `record.py merge` (never writes the record).
+- `contract_check.py` — the gate (`record_violations`, including `summary_leaks` for the client page's free text): integrity, freshness, falsification, stability, verdict ceilings, required before/after media. `render.py` calls it to show violations on the dashboard.
 - `render.py` — `dashboard.html` from the record plus the chat summary on stdout. The page is self-contained: inline CSS, ja/en label dict `TEXT` (keep both languages' keys in sync), and one inline `SCRIPT` allowed by its SHA-256 in the CSP. Record text is only ever HTML-escaped into the page, never passed to the script. The page carries a `verify-scan-source` meta digest of the record that `contract_check.py` compares.
 
 Key domain rules that cut across files (details in `SKILL.md` "Run contract"): levels are `unit`/`e2e` (checks of test cases in runs), `perf` (checks of a probe run's timed samples against a `budget`, head vs base), and `visual`/`video`/`output` (observations of captured files); `output`/`perf` runs execute a probe without JUnit (`reference/perf.md`); every visual/video level needs a reviewed `before` (at `meta.base`) and `after` (at `meta.head`) observation; a declared verdict may be more cautious than the computed one, never stronger.
@@ -52,6 +53,8 @@ Key domain rules that cut across files (details in `SKILL.md` "Run contract"): l
 
 ## Editing conventions
 
+- Japanese UI copy in `TEXT` (render.py, summary.py) uses です・ます; English copy is plain and declarative.
+- `make demo` (demo.py in the repository-root scripts directory) builds a gated output from the `tests/test_pipeline.py` fixture into a temporary directory.
 - Commit messages: imperative sentence subject, no conventional-commit prefix, bullet body; changes land via PRs merged with merge commits.
 - A behaviour change usually touches the script, the matching `reference/*.md` / `SKILL.md` text, `README.md`'s script table when relevant, and tests together.
 - Paths inside the skill's own docs are relative to the skill directory (`scripts/…`, `reference/…`); fenced commands there must not use repo-root paths or write under `/tmp/`.
