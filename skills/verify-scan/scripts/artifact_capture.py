@@ -176,8 +176,8 @@ def main(argv=None):
                 if age > args.max_age:
                     raise RecordError(f"{path}: modified {age:.0f}s ago, more than --max-age {args.max_age:g}; "
                                       "capture it again")
-            with registering(args.out, record):
-                entries = [register_artifact(args.out, record, path, args.kind, commit=commit,
+            with registering(args.out, record) as allocator:
+                entries = [register_artifact(args.out, record, path, args.kind, allocator=allocator, commit=commit,
                                              manual=True, note=args.note) for path in paths]
                 save(args.out, record)
             for entry in entries:

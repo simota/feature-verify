@@ -1221,7 +1221,45 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None, asse
             + f'<dt>{esc(t["reason"])}</dt><dd class="note">{esc(note)}</dd></dl></div>')
 
 
-def pixel_diff(out, pair_id, before, after, t, fit):
+IMAGE_DIFF_CACHE_BYTES = 16 * 1024 * 1024
+
+
+def _image_diff_size(value):
+    """Conservatively count retained data, including repeated references and container overhead."""
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        size += sum(_image_diff_size(k) + _image_diff_size(v) for k, v in value.items())
+    elif isinstance(value, (tuple, list)):
+        size += sum(_image_diff_size(item) for item in value)
+    return size
+
+
+class _ImageDiffCache:
+    """Bounded presentation data for one comparison section, never shared between renders."""
+    def __init__(self, limit=None):
+        self.limit = IMAGE_DIFF_CACHE_BYTES if limit is None else limit
+        self.entries = {}
+        self.bytes = 0
+
+    def get(self, key):
+        entry = self.entries.get(key)
+        return entry[0] if entry is not None else None
+
+    def put(self, key, value):
+        # The accounting tuple covers the stored key, value and size, with a
+        # little extra tuple overhead. The table's allocation is counted below.
+        size = _image_diff_size((key, value, 0))
+        if size + sys.getsizeof({key: None}) > self.limit:
+            return
+        self.entries[key] = (value, size)
+        self.bytes += size
+        while self.entries and self.bytes + sys.getsizeof(self.entries) > self.limit:
+            self.bytes -= self.entries.pop(next(iter(self.entries)))[1]
+        if not self.entries:
+            self.entries.clear()  # Release the emptied table's allocation too.
+
+
+def pixel_diff(out, pair_id, before, after, t, fit, cache=None):
     """Where the after picture differs from the before one, derived from the two hashed files at render
     time and never recorded: a note with the changed share and box, the numbered regions as marks to
     lay over each picture and as a list, and the Difference view, a composite (imagediff.py) sized by
@@ -1229,7 +1267,16 @@ def pixel_diff(out, pair_id, before, after, t, fit):
     import imagediff
     from vrecord import safe_artifact_path
     old, new = safe_artifact_path(out, before["path"]), safe_artifact_path(out, after["path"])
-    result = imagediff.compare(old, new)
+    key = (str(old), str(new))
+    prepared = cache.get(key) if cache is not None else None
+    if prepared is None:
+        result = imagediff.compare(old, new)
+        image = imagediff.composite(old, new, result) if result["status"] == "changed" else None
+        src = "data:image/png;base64," + base64.b64encode(image).decode() if image is not None else None
+        prepared = (result, src)
+        if cache is not None:
+            cache.put(key, prepared)
+    result, src = prepared
     status = result["status"]
     found = {"note": "", "marks": "", "regions": "", "view": "", "viewer": ""}
     if status == "identical":
@@ -1249,11 +1296,9 @@ def pixel_diff(out, pair_id, before, after, t, fit):
         for i, (rx, ry, rw, rh, n) in enumerate(result["regions"], 1))
         + (f'<li class="note">{esc(counted(t, "unmarked", result["unmarked"]))}</li>' if result["unmarked"] else "")
         + "</ol>")
-    image = imagediff.composite(old, new, result)
-    if image is None:
+    if src is None:
         found["view"] = f'<div class="mix"><p class="cmp-none">{esc(t["diff_large"])}</p></div>'
         return found
-    src = "data:image/png;base64," + base64.b64encode(image).decode()
     lb = f"lb-diff-{pair_id}"
     caption = f'{esc(before["id"])} → {esc(after["id"])} · {esc(summary)}'
     found["view"] = (f'<div class="mix"><span class="shot" style="{fit}"><a href="#{esc(lb)}"><img class="checker" '
@@ -1339,6 +1384,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
     once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
     with the regions that changed boxed and numbered."""
     pairs = []
+    differences = _ImageDiffCache()
 
     def displayable(o):
         return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
@@ -1369,7 +1415,8 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
             # A pair of pictures is compared first, so each picture in it can carry the changed regions.
             wide = bool(out) and len(pictures) == 2
             stage = fit(pictures["before"], pictures["after"]) if wide else ""
-            diff = pixel_diff(out, f'{c["id"]}-{level}', pictures["before"], pictures["after"], t, stage) if wide else None
+            diff = pixel_diff(out, f'{c["id"]}-{level}', pictures["before"], pictures["after"], t, stage,
+                              differences) if wide else None
             cells = []
             for state in STATES:
                 shown, obs, art = chosen[state]

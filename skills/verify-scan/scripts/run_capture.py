@@ -818,14 +818,14 @@ def capture_scenario(path, plan, token, cwd, directories, before, wall, ended, s
         return raw, None, attachments, str(exc)
 
 
-def register_scenario(out, record, run, plan, token, raw, manifest, collected, problem, scratch, origin):
+def register_scenario(out, record, run, plan, token, raw, manifest, collected, problem, scratch, origin, allocator=None):
     """Only the recorder translates manifest paths into run-owned artifact IDs."""
     from scenarios import plan_digest, validate_manifest
     details = {"use_case": plan["id"], "run_token": token, "plan_sha256": plan_digest(plan)}
     run["scenario"] = details
     if raw is not None:
         details["source_artifact"] = register_artifact(
-            out, record, raw, "other", run=run["id"], commit=run["commit"], origin=str(origin))["id"]
+            out, record, raw, "other", allocator=allocator, run=run["id"], commit=run["commit"], origin=str(origin))["id"]
     if manifest is not None and not problem:
         try:
             by_origin = {art.get("origin"): art for art in collected}
@@ -849,7 +849,7 @@ def register_scenario(out, record, run, plan, token, raw, manifest, collected, p
             kept = scratch / "scenario" / "manifest.json"
             kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True),
                             encoding="utf-8", errors="backslashreplace")
-            artifact = register_artifact(out, record, kept, "other", run=run["id"],
+            artifact = register_artifact(out, record, kept, "other", allocator=allocator, run=run["id"],
                                          commit=run["commit"], origin="scenario-manifest.json")
             details.update(manifest=normalized, manifest_artifact=artifact["id"])
         except (RecordError, KeyError, OSError, ValueError) as exc:
@@ -887,14 +887,14 @@ def capture_demo(path, plans, token, cwd, directories, before, wall, ended, scra
         return raw, None, attachments, str(exc)
 
 
-def register_demo(out, record, run, raw, manifest, collected, problem, scratch, origin, token):
+def register_demo(out, record, run, raw, manifest, collected, problem, scratch, origin, token, allocator=None):
     """Bind the demo manifest's recording to this run's artifact, like register_scenario."""
     from scenarios import plans_digest, validate_demo_manifest
     details = {"run_token": token, "plans_sha256": plans_digest(record.get("use_cases", []))}
     run["demo"] = details
     if raw is not None:
         details["source_artifact"] = register_artifact(
-            out, record, raw, "other", run=run["id"], commit=run["commit"], origin=str(origin))["id"]
+            out, record, raw, "other", allocator=allocator, run=run["id"], commit=run["commit"], origin=str(origin))["id"]
     if manifest is not None and not problem:
         try:
             by_origin = {art.get("origin"): art for art in collected}
@@ -907,7 +907,7 @@ def register_demo(out, record, run, raw, manifest, collected, problem, scratch, 
             kept = scratch / "demo" / "manifest.json"
             kept.write_text(json.dumps(normalized, ensure_ascii=False, sort_keys=True),
                             encoding="utf-8", errors="backslashreplace")
-            artifact = register_artifact(out, record, kept, "other", run=run["id"],
+            artifact = register_artifact(out, record, kept, "other", allocator=allocator, run=run["id"],
                                          commit=run["commit"], origin="demo-manifest.json")
             details.update(manifest=normalized, manifest_artifact=artifact["id"])
         except (RecordError, KeyError, OSError, ValueError) as exc:
@@ -1202,7 +1202,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                 capture_problems.append(demo_problem)
         with locked(out):
             record = load(out)
-            with registering(out, record):
+            with registering(out, record) as allocator:
                 run_id = next_id("RUN", record["runs"])
                 run = {"id": run_id, "level": args.level, "label": args.label, "command": args.command,
                        "cwd": str(cwd), "cwd_in_repo": cwd_in_repo, "commit": commit, "dirty": dirty,
@@ -1215,39 +1215,42 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                 if overlay:
                     run["overlay"] = [str(path) for path in overlay]
                     run["overlay_sha256"] = overlay_hashes
-                    run["overlay_artifact"] = register_artifact(out, record, frozen_overlay[0], "other", run=run_id,
-                                                                commit=commit, origin=str(overlay[0]))["id"]
+                    run["overlay_artifact"] = register_artifact(out, record, frozen_overlay[0], "other",
+                                                                allocator=allocator, run=run_id, commit=commit,
+                                                                origin=str(overlay[0]))["id"]
                 if mutation:
-                    run["mutation"] = register_artifact(out, record, scratch / "mutation.diff", "other",
+                    run["mutation"] = register_artifact(out, record, scratch / "mutation.diff", "other", allocator=allocator,
                                                         run=run_id, commit=commit, origin="mutation.diff")["id"]
                 if checkout_problem:
                     run["checkout_problem"] = checkout_problem
-                run["log"] = register_artifact(out, record, log_path, "log", run=run_id, commit=commit)["id"]
+                run["log"] = register_artifact(out, record, log_path, "log", allocator=allocator,
+                                               run=run_id, commit=commit)["id"]
                 if results is not None:
                     run["junit"] = results
                 if junit_problem:
                     run["junit_problem"] = junit_problem
                 if captured_junit is not None:
-                    run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit",
+                    run["junit_artifact"] = register_artifact(out, record, captured_junit, "junit", allocator=allocator,
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
                 if junit_paths:
                     kept = scratch / "junit-paths.json"
                     kept.write_text(json.dumps({"root": str(own), "junit_sha256": sha256_file(captured_junit),
                                                 "paths": junit_paths}), encoding="utf-8")
-                    run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", run=run_id,
-                                                                    commit=commit, origin="junit-paths.json")["id"]
+                    run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,
+                                                                    run=run_id, commit=commit,
+                                                                    origin="junit-paths.json")["id"]
                 if args.level == PERF_LEVEL:
                     run.update(samples=samples, host=host(), warmup=args.warmup)
                     kept = scratch / "perf-samples.json"
                     kept.write_text(json.dumps({"samples": samples, "host": run["host"]}), encoding="utf-8")
-                    run["samples_artifact"] = register_artifact(out, record, kept, "other", run=run_id, commit=commit,
-                                                                origin="perf-samples.json")["id"]
+                    run["samples_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,
+                                                                run=run_id, commit=commit, origin="perf-samples.json")["id"]
                 collected = []
                 for path, frozen in media:
                     kind = ("output" if path in before_outputs else scenario_kinds[path]
                             if path in scenario_kinds else MEDIA_SUFFIXES[path.suffix.lower()])
                     try:
-                        collected.append(register_artifact(out, record, frozen, kind,
+                        collected.append(register_artifact(out, record, frozen, kind, allocator=allocator,
                                                            run=run_id, commit=commit, origin=str(path)))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
@@ -1255,12 +1258,12 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                 if scenario_source:
                     scenario_problem = register_scenario(
                         out, record, run, args.scenario_plan, scenario_token, scenario_raw,
-                        scenario_manifest, collected, scenario_problem, scratch, scenario_source)
+                        scenario_manifest, collected, scenario_problem, scratch, scenario_source, allocator=allocator)
                     if scenario_problem and scenario_problem not in capture_problems:
                         capture_problems.append(scenario_problem)
                 if demo_source:
                     demo_problem = register_demo(out, record, run, demo_raw, demo_manifest, collected,
-                                                 demo_problem, scratch, demo_source, scenario_token)
+                                                 demo_problem, scratch, demo_source, scenario_token, allocator=allocator)
                     if demo_problem and demo_problem not in capture_problems:
                         capture_problems.append(demo_problem)
                 if capture_problems:

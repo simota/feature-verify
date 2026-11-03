@@ -418,6 +418,64 @@ or a changed record is rejected. Without `--fixture`, temporary evidence is remo
 after the run. These timings describe synthetic verification/report workloads,
 not application test execution or video encoding.
 
+For batches of captured evidence files, run
+`python3 scripts/benchmark_artifact_registration.py`. The default workload registers
+2,000 small log files while preserving three orphan files left by an interrupted
+writer. `--existing` adds previously registered artifacts outside the timer. The
+timings include ID allocation, exclusive file creation, copying and SHA-256 hashing;
+they exclude fixture setup, record locking/saving, cleanup and integrity assertions.
+
+```sh
+python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/registration-before.json
+python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/registration-after.json
+```
+
+Use the same new script and workload options for both revisions, run sequentially
+without other tests, and compare `input_digest` and `artifacts_digest` before the
+medians and individual samples. The result digest covers artifact IDs, paths, kinds,
+sizes and hashes; timestamps and absolute source paths are omitted. Every copied
+file is checked again outside the timer. These are registration helper timings,
+not complete capture or report times.
+
+Capture, manual media and keyframe batches share an ID allocator only within their
+locked registration transaction. It scans existing artifact IDs and orphan filenames
+once, then skips occupied IDs in order. Directory metadata changes and failed
+registrations invalidate the inventory, including interrupted nested captures.
+Exclusive creation, symlink rejection,
+file hashes and rollback still apply to every registration. Each new transaction
+reads the directory again; no allocation state is written into the record.
+
+For complete reports that repeat image comparisons, run
+`python3 scripts/benchmark_report_images.py`. It captures synthetic e2e results and
+1280×720 before/after screenshots, then measures both HTML pages for 12 criteria
+sharing one image pair. Add `--unique-pairs` for a control with a separate pair per
+criterion. The fixture omits reviewed video evidence, so its missing-evidence
+gate messages and the criteria's verification results are included in the
+equivalence checks.
+
+```sh
+python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/report-images-before.json
+python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/report-images-after.json
+```
+
+Run the same new script sequentially with identical workload options and the same
+absolute fixture directory. Compare the record, evaluation, gate, dashboard and
+summary digests before interpreting timings. Capture and digest comparisons are
+outside the timer; evidence validation and both HTML writes remain inside it.
+The operating system's file cache is not cleared. These are synthetic report
+measurements, excluding application execution and video encoding.
+
+Within one report's comparison section, repeated ordered image pairs reuse their
+pixel differences and encoded difference image. This cache has a separate 16 MiB
+budget, including its retained keys and result metadata; oversized entries are
+not retained. Criterion-specific viewer IDs, captions and markup are regenerated.
+The cache is discarded after the section is rendered, so the next report still
+checks every file and cannot reuse an earlier report's evidence validation.
+
 For isolated report citation and base-test source checks, run
 `python3 scripts/benchmark_report_indexes.py`. The default synthetic inputs contain
 3,000 JUnit cases, 150 citations with two selector spellings each, and 3,000
