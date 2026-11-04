@@ -220,6 +220,15 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
 ID_PATTERN = re.compile(r"\b(?:RUN|ART)-\d{3,}\b")
 
 
+# summary_leaks searches every field for every known string. With at least LEAK_KNOWN known strings and
+# LEAK_FIELDS fields, it first reads which LEAK_MARKS a field lacks; it stops after LEAK_FUTILE fields in
+# a row that this narrows to nothing less than every known string. Below that, the search costs less.
+LEAK_KNOWN = 64
+LEAK_FIELDS = 256
+LEAK_FUTILE = 4
+LEAK_MARKS = ("::", "/", "\\", ".")
+
+
 def summary_leaks(record):
     """Free text that summary.html shows to a client (the feature, each statement, each picture
     observation's expected and observed text) must not carry what the summary leaves out: a local path
@@ -239,9 +248,25 @@ def summary_leaks(record):
         for obs in c.get("observations", []):
             if obs["level"] in MEDIA_LEVELS:
                 fields += [(c["id"], "expected", obs.get("expected", "")), (c["id"], "observed", obs.get("observed", ""))]
+    # A field that lacks a mark cannot contain a known string holding it: with many fields and known
+    # strings, each field is searched only for those without its missing marks, in KNOWN's order.
+    narrowing = len(known) >= LEAK_KNOWN and len(fields) >= LEAK_FIELDS
+    by_absent, futile = {(False,) * len(LEAK_MARKS): known}, 0
     reported = set()
     for owner, field, text in fields:
-        found = [what for value, what in known if value in text]
+        candidates = known
+        if narrowing:
+            absent = ("::" not in text, "/" not in text, "\\" not in text, "." not in text)
+            candidates = by_absent.get(absent)
+            if candidates is None:
+                candidates = known
+                for mark, missing in zip(LEAK_MARKS, absent):
+                    if missing:
+                        candidates = [entry for entry in candidates if mark not in entry[0]]
+                by_absent[absent] = candidates
+            futile = futile + 1 if len(candidates) == len(known) else 0
+            narrowing = futile < LEAK_FUTILE
+        found = [what for value, what in candidates if value in text]
         if ID_PATTERN.search(text):
             found.append("a run or artifact ID")
         for what in dict.fromkeys(found):

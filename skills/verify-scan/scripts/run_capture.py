@@ -123,7 +123,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit,
+    GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit, git_env,
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
@@ -629,7 +629,7 @@ def git_blob_reader(repo):
     Keep stderr off a pipe too: a corrupt object can produce diagnostics while
     stdout is being read. Early refusals and exceptions must reap the process.
     """
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = git_env()
     with tempfile.TemporaryFile() as errors:
         try:
             process = subprocess.Popen(["git", *GIT_ISOLATION, "-C", str(repo), "cat-file", "--batch"],

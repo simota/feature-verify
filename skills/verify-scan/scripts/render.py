@@ -1950,6 +1950,8 @@ def run_details(run, arts, broken, cited_tests, t):
         parts.append("<ul>" + "".join(f'<li class="note">{esc(p)}</li>' for p in problems) + "</ul>")
     if cases:
         parts.append('<div class="wrap"><table><tbody>')
+        # One chip per validated case status (at most five), not two escapes per case.
+        chips = {}
         for case in cases:
             # Generate the evaluator's bounded set of spellings once per case, then restore
             # citation order. One case can share spellings, and one selector can cite many cases.
@@ -1959,11 +1961,15 @@ def run_details(run, arts, broken, cited_tests, t):
             name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]
             if case.get("project"):
                 name = f'{case["project"]}::{name}'
-            links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids))
+            links = " ".join(f'<a href="#{esc(cid)}">{esc(cid)}</a>' for cid in dict.fromkeys(ids)) if ids else ""
             # The failure message lets a reader judge a counterexample's reason (falsification.md).
             message = (f'<br><span class="note">{esc(case["message"])}</span>'
                        if case.get("message") and case["status"] != "passed" else "")
-            parts.append(f'<tr class="{"cited" if ids else ""}"><td>{chip(case["status"])}</td>'
+            status = case["status"]
+            status_chip = chips.get(status)
+            if status_chip is None:
+                status_chip = chips[status] = chip(status)
+            parts.append(f'<tr class="{"cited" if ids else ""}"><td>{status_chip}</td>'
                          f'<td><code>{esc(name)}</code>{message}</td><td>{links}</td></tr>')
         parts.append("</tbody></table></div>")
     media_ids = [a for a in run.get("artifacts", []) if a in arts and a not in broken

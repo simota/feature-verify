@@ -18,6 +18,7 @@ CHECK_KEYS = {"run", "test", "level", "proof"}
 OBSERVATION_KEYS = {"artifact", "level", "state", "expected", "observed", "matches", "reviewer"}
 EXPECTATION_KEYS = {expectation_key(level, state) for level in OBSERVED_LEVELS for state in STATES}
 LIST_SECTIONS = ("limitations", "decisions", "next_steps")
+OPTIONAL_CASE_TEXT = ("file", "project", "suite", "message")
 
 
 def require(condition, message):
@@ -25,16 +26,21 @@ def require(condition, message):
         raise RecordError(message)
 
 
+# The checks below run once per record field on every load, evaluation and save: the message
+# is formatted only when the check fails.
 def text(value, where, empty=False):
-    require(isinstance(value, str) and (empty or bool(value.strip())), f"{where}: expected a string")
+    if not isinstance(value, str) or not (empty or value.strip()):
+        raise RecordError(f"{where}: expected a string")
 
 
 def object_value(value, where):
-    require(isinstance(value, dict), f"{where}: expected an object")
+    if not isinstance(value, dict):
+        raise RecordError(f"{where}: expected an object")
 
 
 def list_value(value, where):
-    require(isinstance(value, list), f"{where}: expected a list")
+    if not isinstance(value, list):
+        raise RecordError(f"{where}: expected a list")
 
 
 def identifier(value, prefix, where):
@@ -192,15 +198,25 @@ def validate_junit(junit):
     if "flaky" in junit:
         require(type(junit["flaky"]) is int and junit["flaky"] > 0, "junit.flaky: expected a positive integer")
     counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0, "flaky": 0}
+    # One pass per case of every run, three times per command: the checks of object_value and text,
+    # inline and in the same order, with the same messages.
     for case in cases:
-        object_value(case, "junit case")
-        text(case.get("name"), "junit case.name")
-        text(case.get("classname", ""), "junit case.classname", empty=True)
-        for key in ("file", "project", "suite", "message"):
+        if not isinstance(case, dict):
+            raise RecordError("junit case: expected an object")
+        name = case.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise RecordError("junit case.name: expected a string")
+        if not isinstance(case.get("classname", ""), str):
+            raise RecordError("junit case.classname: expected a string")
+        for key in OPTIONAL_CASE_TEXT:
             if key in case:
-                text(case[key], f"junit case.{key}")
-        require(isinstance(case.get("status"), str) and case["status"] in counts, "junit case: invalid status")
-        counts[case["status"]] += 1
+                value = case[key]
+                if not isinstance(value, str) or not value.strip():
+                    raise RecordError(f"junit case.{key}: expected a string")
+        status = case.get("status")
+        if not isinstance(status, str) or status not in counts:
+            raise RecordError("junit case: invalid status")
+        counts[status] += 1
     require(junit["tests"] == len(cases) and junit["passed"] == counts["passed"]
             and junit["failures"] == counts["failed"] and junit["errors"] == counts["error"]
             and junit["skipped"] == counts["skipped"] and junit.get("flaky", 0) == counts["flaky"],

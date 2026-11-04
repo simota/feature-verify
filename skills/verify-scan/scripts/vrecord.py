@@ -239,9 +239,18 @@ GIT_ISOLATION = ("--no-replace-objects", "-c", "core.fsmonitor=", "-c", f"core.a
                  "-c", "core.trustctime=true", "-c", "core.checkStat=default", "-c", "core.untrackedCache=false")
 
 
+def git_env():
+    """The environment git runs in: this one without GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_* and the like,
+    which would point git at another repository or index. None, inheriting it unchanged, when no such
+    variable is set (assignments to os.environ reach the inherited environment): copying and re-encoding
+    every variable for each of a capture's git calls costs more than the check."""
+    if any(key.startswith("GIT_") for key in os.environ):
+        return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return None
+
+
 def git(repo, *args, stdin=None, ok_codes=(0,)):
-    # GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_* and the like would point git at another repository or index.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = git_env()
     try:
         # surrogateescape: paths and diffs need not be UTF-8, and must not crash a capture.
         result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True,
@@ -255,7 +264,7 @@ def git(repo, *args, stdin=None, ok_codes=(0,)):
 
 def git_bytes(repo, *args):
     """git's exact output, for content compared byte for byte (git() decodes and trims it)."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = git_env()
     try:
         result = subprocess.run(["git", *GIT_ISOLATION, "-C", str(repo), *args], capture_output=True, env=env)
     except OSError as exc:
@@ -850,11 +859,12 @@ def external_case_files(cases, root):
     result = set()
     for case in cases:
         file = case.get("file", "")
-        path = PurePosixPath(file)
-        if not file or not path.is_absolute():
+        # PurePosixPath(file).is_absolute() exactly when it starts with "/": most files are
+        # relative, so no path object is built for them.
+        if not file.startswith("/"):
             continue
         try:
-            path.relative_to(root)
+            PurePosixPath(file).relative_to(root)
         except ValueError:
             result.add(file)
     return result

@@ -102,6 +102,35 @@ class Summary(unittest.TestCase):
         record["criteria"][0]["statement"] = "The cart shows the total in src.cart order"     # plain words pass
         self.assertEqual(list(contract_check.summary_leaks(record)), [])
 
+    def test_a_large_record_reports_the_same_leaks_as_a_field_by_field_search(self):
+        # From LEAK_KNOWN known strings and LEAK_FIELDS fields, each field is searched only for the known
+        # strings without the marks it lacks: whatever the thresholds, the same leaks in the same order.
+        count = max(contract_check.LEAK_KNOWN, contract_check.LEAK_FIELDS // 3) + 6
+        statements = ["The cart total includes tax.", "Shown under C:\\work\\shop in the header",
+                      "Checks tests/test_cart.py::test_total_7 too", "Sorted by name/price", "Uses pkg.Cart.total_3",
+                      "Copied from /home/dev/shop/out", "Reviewed by Sam Reviewer", "Seen in RUN-004", "a::b/c\\d.e"]
+        record = {"meta": {"repo": "/home/dev/shop", "feature": "Cart totals", "assessor": "Sam Reviewer"},
+                  "runs": [{"cwd": "/home/dev/shop"}, {"cwd": "C:\\work\\shop"}],
+                  "artifacts": [{"source": "/home/dev/shop/out"}],
+                  "criteria": [{"id": f"AC-{i + 1:03d}", "statement": statements[i % len(statements)],
+                                "checks": [{"test": f"tests/test_cart.py::test_total_{i}"}, {"test": f"pkg.Cart.total_{i}"}],
+                                "observations": [{"level": "visual", "expected": "The total reads 12.00",
+                                                  "observed": statements[(i + 3) % len(statements)]}]}
+                               for i in range(count)]}
+        found = list(contract_check.summary_leaks(record))
+        patch = unittest.mock.patch.object
+        with patch(contract_check, "LEAK_KNOWN", 10 ** 9):
+            self.assertEqual(found, list(contract_check.summary_leaks(record)))
+        with patch(contract_check, "LEAK_KNOWN", 0), patch(contract_check, "LEAK_FIELDS", 0), \
+                patch(contract_check, "LEAK_FUTILE", 10 ** 9):
+            self.assertEqual(found, list(contract_check.summary_leaks(record)))
+        for owner, field, what in (("AC-002", "statement", "a local path"), ("AC-003", "statement", "a test name"),
+                                   ("AC-005", "statement", "a test name"), ("AC-006", "statement", "a local path"),
+                                   ("AC-007", "statement", "the assessor"), ("AC-008", "statement", "a run or artifact ID"),
+                                   ("AC-009", "observed", "a test name"), ("AC-004", "observed", "the assessor")):
+            self.assertTrue(any(f"expose {what} in {owner} {field};" in v for v in found), (owner, field, what))
+        self.assertFalse([v for v in found if " AC-001 statement;" in v or " AC-004 statement;" in v], found)
+
     def test_open_gate_violations_are_counted_not_quoted(self):
         self.init_en()
         self.fixture.full_run()
