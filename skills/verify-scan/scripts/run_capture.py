@@ -777,6 +777,43 @@ def scenario_file_states(directories):
     return states
 
 
+def merge_attachments(media, attachments, scenario_kinds):
+    """Use the manifest's frozen copies, preserving remove-then-append order.
+
+    Each source replaces collected paths whose absolute spelling equals it,
+    without following symlinks. Replacements follow attachment order, with the
+    last matching copy winning. A relative source is not made absolute for that
+    comparison, though a later absolute source may replace it.
+    """
+    if not attachments:
+        return media
+    if len(attachments) == 1:
+        source, frozen = attachments[0]
+        scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
+        if not media:
+            return [attachments[0]]
+        source_key = str(source)
+        media = [(path, kept) for path, kept in media if os.path.abspath(path) != source_key]
+        media.append((source, frozen))
+        return media
+    # Walk backwards to keep only attachments no later source would replace.
+    # The source set then filters ordinary collection once, instead of once per
+    # attachment. Keep their tuples too; no frozen file or provenance is changed.
+    # POSIX abspath already normalizes the left-hand spelling. String keys avoid
+    # rebuilding Paths while preserving relative sources and leading // roots.
+    later, retained = set(), []
+    for item in reversed(attachments):
+        source = item[0]
+        if os.path.abspath(source) not in later:
+            retained.append(item)
+        later.add(str(source))
+    media = [item for item in media if os.path.abspath(item[0]) not in later]
+    media.extend(reversed(retained))
+    for source, _ in attachments:
+        scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
+    return media
+
+
 def capture_scenario(path, plan, token, cwd, directories, before, wall, ended, scratch):
     """Freeze test-written results and every referenced file before locking the record.
 
@@ -1182,11 +1219,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
             scenario_raw, scenario_manifest, attachments, scenario_problem = capture_scenario(
                 scenario_source, args.scenario_plan, scenario_token, cwd, scenario_directories,
                 before_scenario, wall, ended, scratch)
-            for source, frozen in attachments:
-                scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
-                # The manifest and its attachments use the same frozen collection.
-                media = [(path, kept) for path, kept in media if Path(os.path.abspath(path)) != source]
-                media.append((source, frozen))
+            media = merge_attachments(media, attachments, scenario_kinds)
             if scenario_problem:
                 capture_problems.append(scenario_problem)
         demo_raw, demo_manifest, demo_problem = None, None, None
@@ -1194,10 +1227,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
             demo_raw, demo_manifest, attachments, demo_problem = capture_demo(
                 demo_source, args.demo_plans, scenario_token, cwd, scenario_directories,
                 before_scenario, wall, ended, scratch)
-            for source, frozen in attachments:
-                scenario_kinds[source] = MEDIA_SUFFIXES.get(source.suffix.lower(), "other")
-                media = [(path, kept) for path, kept in media if Path(os.path.abspath(path)) != source]
-                media.append((source, frozen))
+            media = merge_attachments(media, attachments, scenario_kinds)
             if demo_problem:
                 capture_problems.append(demo_problem)
         with locked(out):

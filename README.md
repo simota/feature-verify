@@ -427,6 +427,47 @@ or a changed record is rejected. Without `--fixture`, temporary evidence is remo
 after the run. These timings describe synthetic verification/report workloads,
 not application test execution or video encoding.
 
+To include test execution and evidence capture, run
+`python3 scripts/benchmark_capture.py` with a shared absolute fixture directory:
+
+```sh
+python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/before.json
+python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/after.json
+```
+
+Use the same new benchmark script for both revisions. The timed operation includes
+the synthetic test subprocess, Git checks, fresh-file capture, attachment
+registration, hashing, locking and record persistence. Record initialization and
+verification are outside the timer. The benchmark checks saved scenario evidence
+against its plan and manifest, and compares a digest of stable result fields;
+generated run tokens are verified through their evidence bindings. Keep `--cases`,
+`--checkpoints` and `--samples` identical. CPU totals include the parent and its
+completed children. Allocation measurements run separately from ordinary timing.
+The reported RSS covers the entire worker lifetime, including setup and validation;
+use `--memory-samples 0` in fresh workers over an existing fixture for untraced RSS.
+
+For demo subtitle generation, run `python3 scripts/benchmark_demo_cues.py`.
+It covers small, normal and large checkpoint timelines, including simultaneous
+checkpoints, and compares cues, ASS and WebVTT digests. Its timings cover cue
+generation, excluding fixture preparation, output checks and video encoding.
+Use the same script and settings with each revision's `--scripts`, run revisions
+sequentially without other tests, and compare input and output digests first.
+Allocation measurements are separate from wall and CPU samples.
+
+For data-flow diagrams, run `python3 scripts/benchmark_flow.py`. The default
+workloads include zero and one transition, and 5, 50 and 199 transitions with
+short and long labels. It verifies the complete SVG and that all nodes and
+transitions remain present. `--batch` can reduce timer noise for small diagrams;
+with a batch greater than one, the reported percentiles describe a batch, not
+one render. Compare the same parameters and output digests with each revision's
+`--scripts`; these measurements exclude full report generation and browser work.
+
+The [2026-11-04 optimization report](docs/performance-20261104.md) records the
+comparison conditions, accepted changes, rejected candidates and verification
+limits. Synthetic timings are not application response-time guarantees.
+
 For batches of captured evidence files, run
 `python3 scripts/benchmark_artifact_registration.py`. The default workload registers
 2,000 small log files while preserving three orphan files left by an interrupted

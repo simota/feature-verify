@@ -63,14 +63,34 @@ def cues(record, manifest, duration, lang="ja"):
         plan = plans[case["use_case"]]
         found.append({"track": "title", "start_s": case["start_s"], "end_s": min(case["end_s"], duration),
                       "lines": [f'{index}/{len(cases)} {plan["id"]}: {plan["title"]}']})
+    # Valid manifests have finite, nondecreasing starts, including simultaneous
+    # checkpoints. Reuse the lookahead position rather than copying every suffix.
+    # Keep malformed direct inputs on the original scan to preserve error order.
+    finite_starts = all(type(cp) is dict and finite_number(cp.get("start_s")) for _, cp in timeline)
+    next_position, previous_start = 0, None
     for position, (case, checkpoint) in enumerate(timeline):
         plan = plans[case["use_case"]]
         planned = next(cp for cp in plan["checkpoints"] if cp["id"] == checkpoint["id"])
         system = next(s for s in plan["systems"] if s["id"] == planned["system"])
         start = checkpoint["start_s"]
         end = max(checkpoint["end_s"], start + MIN_CAPTION_S)
-        later = [cp["start_s"] for _, cp in timeline[position + 1:] if cp["start_s"] > start]
-        end = min(end, *(later[:1] or [end]), duration)
+        if finite_starts:
+            if previous_start is None or start < previous_start:
+                next_position = position + 1
+            else:
+                next_position = max(next_position, position + 1)
+            limit = end
+            while next_position < len(timeline):
+                candidate = timeline[next_position][1]["start_s"]
+                if candidate > start:
+                    limit = candidate
+                    break
+                next_position += 1
+            previous_start = start
+        else:
+            later = [cp["start_s"] for _, cp in timeline[position + 1:] if cp["start_s"] > start]
+            limit = later[0] if later else end
+        end = min(end, limit, duration)
         end = max(end, min(checkpoint["end_s"], duration))
         lines = wrapped(f'{planned["id"]} {planned["description"]}', CAPTION_WIDTH)
         if system["kind"] not in scenarios.UI_KINDS:
@@ -80,6 +100,8 @@ def cues(record, manifest, duration, lang="ja"):
         step = (end - start) / len(pages)
         found.extend({"track": "caption", "start_s": start + i * step, "end_s": start + (i + 1) * step, "lines": page}
                      for i, page in enumerate(pages))
+    # Caption lookups are complete; do not retain this index beside the final cue list.
+    del timeline
     if duration - last >= 1:
         found.append({"track": "title", "start_s": last, "end_s": duration, "lines": [labels["end"]]})
     return [cue for cue in found if cue["end_s"] > cue["start_s"]]

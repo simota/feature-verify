@@ -190,8 +190,17 @@ def dataflow_svg(diagram, systems, labels, prefix):
     """Systems in a row; a hand-over to a later system arcs above it, one back to an earlier system below."""
     names = {system["id"]: system for system in systems}
     count = len(diagram["nodes"])
-    forward = [e for e in diagram["edges"] if _col(diagram, e["to"]) > _col(diagram, e["from"])]
-    backward = [e for e in diagram["edges"] if e not in forward]
+    edges = diagram["edges"]
+    # Zero or one edge cannot need a comparison between distinct edge objects.
+    if type(edges) in (list, tuple) and (len(edges) < 2 or all(type(edge) is dict for edge in edges)):
+        forward, backward = [], []
+        for edge in edges:
+            group = forward if _col(diagram, edge["to"]) > _col(diagram, edge["from"]) else backward
+            group.append(edge)
+    else:
+        # Preserve custom equality and the consumption of one-shot iterables.
+        forward = [e for e in edges if _col(diagram, e["to"]) > _col(diagram, e["from"])]
+        backward = [e for e in edges if e not in forward]
     top = 30 + ARC * len(forward)
     width = 40 + count * FLOW_W + (count - 1) * FLOW_GAP
     height = top + FLOW_H + 30 + ARC * len(backward)
