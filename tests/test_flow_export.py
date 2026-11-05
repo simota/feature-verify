@@ -396,6 +396,28 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
         self.assertEqual((self.record, self.results, self.arts), unchanged,
                          "switchable presentation must not rewrite the recorded evidence")
 
+    def test_each_recorded_transition_diagram_has_its_own_save_control(self):
+        self.device_attempts()
+        self.attempts[:] = [attempt for attempt in self.attempts if attempt["run_id"] != "RUN-021"]
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                doc = self.assert_portable(self.page(lang))
+                buttons = [node for node in doc.tagged("button") if "data-flow-save" in node["attrs"]]
+                self.assertEqual({node["attrs"]["data-flow-save"] for node in buttons},
+                                 {f"screen-transition-{self.plan['id']}-{name}.svg"
+                                  for name in ("desktop-before", "desktop-after", "mobile-after")},
+                                 "a state without a recorded attempt has nothing to save")
+                for button in buttons:
+                    self.assertEqual("".join(button["text"]), render.TEXT[lang]["flow_save"])
+                    self.assertIn("js-only", button["parent"]["attrs"]["class"].split())
+                    figure = button["parent"]["parent"]
+                    self.assertEqual(figure["tag"], "figure")
+                    drawings = [node for node in doc.descendants(figure) if node["tag"] == "svg"]
+                    self.assertEqual(len(drawings), 1)
+                    self.assertEqual(figure["attrs"]["id"].replace("flow-figure-", "screen-transition-") + ".svg",
+                                     button["attrs"]["data-flow-save"])
+                self.assertFalse(any(node["attrs"].get("data-flow-save", "").count("dataflow") for node in doc.nodes))
+
     def test_mobile_missing_before_is_not_filled_from_desktop_or_legacy(self):
         legacy = copy.deepcopy(self.attempts[0])
         self.device_attempts()
@@ -473,6 +495,16 @@ class FlowExportIntegration(unittest.TestCase):
                 self.assertEqual(len(printing), 1)
                 self.assertEqual(printing[0]["attrs"].get("target"), "_blank")
                 self.assertIn("noopener", printing[0]["attrs"].get("rel", "").split())
+                saving = [node for node in dashboard.tagged("a")
+                          if "".join(node["text"]) == render.TEXT[lang]["flow_save_open"]]
+                self.assertEqual(len(saving), 2)
+                report = Document(page)
+                for node in saving:
+                    self.assertEqual(node["attrs"].get("target"), "_blank")
+                    path, fragment = node["attrs"]["href"].split("#")
+                    self.assertEqual(path, "screen-transitions.html")
+                    figure = next(item for item in report.tagged("figure") if item["attrs"].get("id") == fragment)
+                    self.assertTrue(any("data-flow-save" in item["attrs"] for item in report.descendants(figure)))
                 self.assertIn("data:image/png;base64,", page)
                 self.assertIn("sha256:" + hashlib.sha256(original).hexdigest(), page)
                 self.assertEqual((self.out / vrecord.RECORD).read_bytes(), original)
@@ -581,6 +613,68 @@ fire("afterprint");fire("afterprint");assert.deepStrictEqual(states(),original);
 details[0].open=true;details[1].open=false;const changed=states();
 fire("beforeprint");assert.deepStrictEqual(states(),[true,true,true]);
 fire("afterprint");assert.deepStrictEqual(states(),changed);
+''')
+
+
+SAVE_DOM = r'''
+const assert=require("assert"),vm=require("vm"),script=JSON.parse(require("fs").readFileSync(0,"utf8"));
+class El{constructor(name){this.name=name;this.attrs={};this.kids=[];this.textContent="";}
+  setAttribute(k,v){this.attrs[k]=String(v);}getAttribute(k){return k in this.attrs?this.attrs[k]:null;}
+  get nextSibling(){const s=this.up.kids;return s[s.indexOf(this)+1]||null;}
+  insertBefore(el,ref){this.kids.splice(this.kids.indexOf(ref),0,el);el.up=this;}
+  querySelector(name){return this.kids.find(k=>k.name===name)||null;}
+  cloneNode(){const c=new El(this.name);c.attrs={...this.attrs};c.textContent=this.textContent;
+    c.kids=this.kids.map(k=>{const n=k.cloneNode();n.up=c;return n;});return c;}}
+function drawing(w,h,title){const s=new El("svg");s.setAttribute("viewBox",`0 0 ${w} ${h}`);s.setAttribute("width",w);s.setAttribute("height",h);
+  for(const[n,text]of[["title",title],["defs",""],["rect",""]]){const k=new El(n);k.textContent=text;k.up=s;s.kids.push(k);}return s;}
+function save(source,name){
+  const handlers=[],downloads=[],revoked=[];let blob=null;
+  const button={getAttribute:k=>k==="data-flow-save"?name:null,addEventListener:(_,fn)=>handlers.push(fn),
+    closest:()=>({querySelector:()=>source})};
+  const document={documentElement:{classList:{add(){}}},querySelector:()=>null,addEventListener(){},getElementById:()=>null,
+    querySelectorAll:s=>s==="[data-flow-save]"?[button]:[],createElementNS:(_,n)=>new El(n),
+    body:{appendChild:l=>{l.remove=()=>{};}},createElement:()=>({click(){downloads.push({href:this.href,download:this.download});}})};
+  const window={addEventListener(){}},location={hash:""};
+  vm.runInNewContext(script,{document,window,location,setTimeout:fn=>revoked.push(fn),
+    URL:{createObjectURL:b=>{blob=b;return "blob:x";},revokeObjectURL(){}},
+    Blob:function(parts,opts){this.parts=parts;this.type=opts.type;},
+    XMLSerializer:function(){this.serializeToString=node=>node;}});
+  assert.strictEqual(handlers.length,1);handlers[0]();
+  return {copy:blob.parts[0],type:blob.type,downloads};}
+'''
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed; the save control's markup is tested without it")
+class FlowDiagramSave(unittest.TestCase):
+    def run_script(self, assertions):
+        result = subprocess.run([shutil.which("node"), "-e", SAVE_DOM + assertions],
+                                input=json.dumps(render.FLOW_REPORT_SCRIPT), text=True,
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_saved_diagram_shows_the_whole_drawing_with_its_own_styles_and_heading(self):
+        self.run_script(r'''
+const source=drawing(1000,500,"Flow · UC-001 · after");const before=JSON.stringify(source.attrs);
+const {copy,type,downloads}=save(source,"screen-transition-UC-001-after.svg");
+assert.strictEqual(JSON.stringify(source.attrs),before,"the page's own diagram must not change");
+assert.strictEqual(source.kids.length,3);
+assert.strictEqual(type,"image/svg+xml;charset=utf-8");
+assert.deepStrictEqual(downloads,[{href:"blob:x",download:"screen-transition-UC-001-after.svg"}]);
+assert.strictEqual(copy.attrs.viewBox,"0 -36 1000 536","the original area plus the heading band stays inside the view");
+assert.strictEqual(copy.attrs.width,"1000");assert.strictEqual(copy.attrs.height,"536");
+assert.deepStrictEqual(copy.kids.map(k=>k.name),["title","defs","style","rect","text","rect"]);
+const style=copy.kids[2].textContent;
+for(const rule of[".flow-node rect",".flow-edge path","--surface:#fff","--sans:","width:100vw;height:100vh"])assert(style.includes(rule),rule);
+assert(!style.includes(".flow-scroll"),"page layout rules do not belong in a saved diagram");
+assert.strictEqual(copy.kids[4].textContent,"Flow · UC-001 · after");
+''')
+
+    def test_a_long_heading_widens_the_saved_diagram_instead_of_being_cut(self):
+        self.run_script(r'''
+const title="画".repeat(60);const {copy}=save(drawing(460,500,title),"a.svg");
+assert.strictEqual(copy.attrs.width,String(60*14+28));
+assert.strictEqual(copy.attrs.viewBox,`0 -36 ${60*14+28} 536`);
+assert.strictEqual(copy.kids[3].attrs.width,String(60*14+28));
 ''')
 
 

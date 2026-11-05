@@ -264,6 +264,10 @@ in a new tab and starts the browser's print dialog. Choose the browser's PDF des
 save a PDF. The export embeds its screenshots and styles for offline sharing,
 and retains before/after diagrams, changes, full step tables, data flows and
 missing-evidence notes, with the feature, commits and source-record SHA-256.
+Each recorded screen-transition diagram also has its own "Save this diagram as
+SVG" button in that report (the dashboard links to it from every diagram): the
+single file holds the whole drawing with its screenshots, styles and a heading
+naming the use case, device and state, and fits the browser window when opened.
 To record PC and mobile patterns, have the test harness write the optional
 top-level `device` field in its scenario manifest as `desktop` or `mobile`,
 using separate captures at base and head for each requested device. The dashboard

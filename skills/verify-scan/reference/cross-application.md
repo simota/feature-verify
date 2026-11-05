@@ -242,6 +242,10 @@ Embedding is limited to 8 MiB per source image and 32 MiB of image data URIs per
 report, counting repeated appearances. Over-limit images show a placeholder and
 a size-limit note; inspect them in the original dashboard. Screen names, actions
 and the full step tables are retained.
+To save one screen-transition diagram, use the link with it in the dashboard or
+its button in the report. The SVG holds the whole drawing with its screenshots,
+styles and a heading naming the use case, device and state, and fits the browser
+window when opened. It is presentation, never evidence.
 Use the adjacent print/PDF link to open the report in a new tab and start the
 browser's print dialog; select its PDF destination to save a PDF. The report also
 has a print button. Printing shows every recorded device and expands all steps,

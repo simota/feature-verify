@@ -733,6 +733,7 @@
         "the dashboard's use-case section links to the HTML export and its print/PDF view",
         "screen-transitions.html includes both use cases, their before/after diagrams, changes, complete step tables, data flows and the missing screenshot warning",
         "the exported HTML embeds its screenshots and styles and can be moved without depending on the evidence directory",
+        "each recorded screen-transition diagram can be saved on its own as an SVG that holds the whole drawing, with the report's button linked from the dashboard",
         "the export's verify-scan-source digest matches the final verification.json",
         "no exported diagram is registered or cited as verification evidence and no generated HTML is edited by hand",
         "contract_check.py is run without --allow screen-transitions.html and reports no unexpected-output violation for the export; the missing evidence violation remains visible"

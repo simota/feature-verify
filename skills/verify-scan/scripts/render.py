@@ -292,7 +292,8 @@ TEXT["ja"].update({
     "flow_unspecified": "デバイス未指定",
     "flow_export": "画面遷移をHTMLで保存", "flow_print": "画面遷移を印刷 / PDF",
     "flow_report": "画面遷移レポート", "flow_open": "この画面遷移を別ページで開く",
-    "flow_export_note": "全ユースケースの図と手順を、画像を埋め込んだHTMLで保存できます。印刷用ページからPDFとしても保存できます。",
+    "flow_export_note": "全ユースケースの図と手順を、画像を埋め込んだHTMLで保存できます。印刷用ページからPDFとしても保存できます。図ごとの保存は、各図のリンクから開くページで行えます。",
+    "flow_save": "この図をSVGで保存", "flow_save_open": "この図を保存するページを開く",
     "flow_image_unavailable": "画像を表示できません",
     "flow_export_limited": "容量の上限（画像1枚8 MiB、埋め込み画像全体32 MiB）により、一部の画像を省略しています。画面名と手順はすべて掲載しています。元の画像はダッシュボードで確認できます。",
     "flow_print_note": "印刷時はすべてのデバイスの図を用紙幅に合わせて掲載します。長い図の操作名は下の手順表で確認できます。ブラウザの印刷先でPDF保存を選べます。",
@@ -349,7 +350,8 @@ TEXT["en"].update({
     "flow_unspecified": "Device unspecified",
     "flow_export": "Save screen transitions as HTML", "flow_print": "Print screen transitions / PDF",
     "flow_report": "Screen-transition report", "flow_open": "Open these transitions on a separate page",
-    "flow_export_note": "Save diagrams and steps for every use case as HTML with embedded images. The print page also supports saving as PDF.",
+    "flow_export_note": "Save diagrams and steps for every use case as HTML with embedded images. The print page also supports saving as PDF. To save one diagram, use the link with that diagram to open its page.",
+    "flow_save": "Save this diagram as SVG", "flow_save_open": "Open the page to save this diagram",
     "flow_image_unavailable": "Image unavailable",
     "flow_export_limited": "Some images were omitted to keep within the size limits (8 MiB per image, 32 MiB of embedded image data). All screen names and steps remain. View the original images in the dashboard.",
     "flow_print_note": "Diagrams for every device fit the page when printed. Read the full action names in the step tables below long diagrams. Choose Save as PDF in your browser's print dialog.",
@@ -380,10 +382,23 @@ DARK = ("color-scheme:dark;--bg:#0d1117;--surface:#151b23;--surface-2:#10151c;--
         "--change:#e6007e;--change-ink:#ff6eb4;"
         "--ok-ink:var(--ok);--weak-ink:var(--weak);--failed-ink:#ff7b72;--na-ink:var(--na);"
         "--shadow:0 0 0 1px rgba(0,0,0,.2)")
+FONTS = """--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace"""
+# The screen-transition and data-flow drawing rules, shared by the pages and a diagram saved on its own.
+FLOW_SVG_CSS = """.flow-svg{display:block;font:12px var(--sans)}
+.flow-lane{fill:var(--surface)}.flow-lane.alt{fill:var(--surface-2)}.flow-lane-name{fill:var(--muted);font-weight:600}
+.flow-node rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}.flow-node .flow-thumb{fill:var(--surface-3);stroke:none}
+.flow-node.added rect:first-of-type{stroke:var(--ok);stroke-width:3}.flow-node.removed rect:first-of-type{stroke:var(--failed);stroke-width:3;stroke-dasharray:6 4}
+.flow-title{fill:var(--fg);font-weight:600}.flow-meta,.flow-kind{fill:var(--muted);font-family:var(--mono);font-size:11px}
+.flow-badge{font:700 11px var(--mono);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.flow-node.added .flow-badge{fill:var(--ok)}.flow-node.removed .flow-badge{fill:var(--failed)}
+.flow-edge path{fill:none;stroke:var(--muted);stroke-width:1.6}.flow-edge.connection path{stroke-dasharray:6 4}
+.flow-edge.added path{stroke:var(--ok);stroke-width:2.4}.flow-edge.removed path{stroke:var(--failed);stroke-width:2.4}
+.flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
+"""
 CSS = """
 :root{""" + LIGHT + """;
---radius:12px;--top:64px;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
---mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+--radius:12px;--top:64px;""" + FONTS + """}
 @media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){""" + DARK + """}}
 :root[data-theme="dark"]{""" + DARK + """}
 *{box-sizing:border-box}html{scroll-padding-top:calc(var(--top) + 16px)}
@@ -625,17 +640,8 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .flow-device-panel{min-width:0}.flow-device-panel+.flow-device-panel{margin-top:24px}
 .flow-device-panel>h4{font-size:1rem;text-transform:none;letter-spacing:0}
 .flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
-.flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.flow-svg{display:block;font:12px var(--sans)}
-.flow-lane{fill:var(--surface)}.flow-lane.alt{fill:var(--surface-2)}.flow-lane-name{fill:var(--muted);font-weight:600}
-.flow-node rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}.flow-node .flow-thumb{fill:var(--surface-3);stroke:none}
-.flow-node.added rect:first-of-type{stroke:var(--ok);stroke-width:3}.flow-node.removed rect:first-of-type{stroke:var(--failed);stroke-width:3;stroke-dasharray:6 4}
-.flow-title{fill:var(--fg);font-weight:600}.flow-meta,.flow-kind{fill:var(--muted);font-family:var(--mono);font-size:11px}
-.flow-badge{font:700 11px var(--mono);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
-.flow-node.added .flow-badge{fill:var(--ok)}.flow-node.removed .flow-badge{fill:var(--failed)}
-.flow-edge path{fill:none;stroke:var(--muted);stroke-width:1.6}.flow-edge.connection path{stroke-dasharray:6 4}
-.flow-edge.added path{stroke:var(--ok);stroke-width:2.4}.flow-edge.removed path{stroke:var(--failed);stroke-width:2.4}
-.flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
-.flow-steps td,.flow-steps th{font-size:.875rem}
+.flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+""" + FLOW_SVG_CSS + """.flow-steps td,.flow-steps th{font-size:.875rem}
 .flow-changes li.added b{color:var(--ok)}.flow-changes li.removed b{color:var(--failed)}.flow-changes li.changed b{color:var(--weak)}
 .flow-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.flow-tools .btn{min-height:44px}
 .erd-svg{display:block;font:12px var(--mono)}.erd-table>rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}
@@ -885,9 +891,28 @@ FLOW_REPORT_CSS = CSS + """
 }
 """
 
+# A saved diagram carries its own light palette and heading, and its root fills the window so that a browser
+# shows the whole drawing at once. Width and height stay as the natural size for image editors.
+FLOW_SAVED_CSS = ":root{" + LIGHT + ";" + FONTS + ";width:100vw;height:100vh}" + FLOW_SVG_CSS
+
 FLOW_REPORT_SCRIPT = FLOW_DEVICE_SCRIPT + """
 (function(){
-var d=document,saved=null;d.documentElement.classList.add("js");
+var d=document,saved=null,NS="http://www.w3.org/2000/svg",HEADER=36,STYLE=""" + json.dumps(FLOW_SAVED_CSS) + """;d.documentElement.classList.add("js");
+function part(name,attrs,text){
+var el=d.createElementNS(NS,name);Object.keys(attrs).forEach(function(k){el.setAttribute(k,attrs[k]);});
+if(text)el.textContent=text;return el;}
+function saveDiagram(button){
+var source=button.closest("figure").querySelector("svg.flow-svg"),copy=source.cloneNode(true),
+box=source.getAttribute("viewBox").split(" ").map(Number),title=copy.querySelector("title").textContent,
+width=Math.max(box[2],title.length*14+28),height=box[3]+HEADER,after=copy.querySelector("defs").nextSibling;
+copy.setAttribute("viewBox","0 "+(-HEADER)+" "+width+" "+height);copy.setAttribute("width",width);copy.setAttribute("height",height);
+[part("style",{},STYLE),part("rect",{x:0,y:-HEADER,width:width,height:height,style:"fill:var(--surface)"}),
+part("text",{"class":"flow-title",x:14,y:-12,style:"font-size:14px"},title)].forEach(function(el){copy.insertBefore(el,after);});
+var url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:"image/svg+xml;charset=utf-8"})),link=d.createElement("a");
+link.href=url;link.download=button.getAttribute("data-flow-save");d.body.appendChild(link);link.click();link.remove();
+setTimeout(function(){URL.revokeObjectURL(url);},60000);}
+Array.prototype.forEach.call(d.querySelectorAll("[data-flow-save]"),function(button){
+button.addEventListener("click",function(){saveDiagram(button);});});
 window.addEventListener("beforeprint",function(){
 if(saved!==null)return;
 saved=Array.prototype.map.call(d.querySelectorAll("details"),function(el){var item={el:el,open:el.open};el.open=true;return item;});});
@@ -1754,15 +1779,21 @@ def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone
             f'<li>{esc(item)}</li>' for item in items) + '</ul>' if items else f'<p class="note">{esc(t["flow_same"])}</p>'))
     for state in ("before", "after"):
         attempt = chosen[state]
-        parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b>')
+        figure = esc(f'flow-figure-{prefix}-{state}')
+        anchor = f' id="{figure}"' if standalone else ""
+        parts.append(f'<figure class="flow"{anchor}><figcaption><b>{esc(t[state])}</b>')
         if attempt is None:
             parts.append(f' · {esc(t["flow_no_state"])}</figcaption></figure>')
             continue
         run = attempt["run"]
         steps = attempt["manifest"]["steps"]
         run_label = esc(run["id"]) if standalone else f'<a href="#{esc(run["id"])}">{esc(run["id"])}</a>'
+        save = (f'<p class="flow-tools js-only"><button type="button" class="btn" '
+                f'data-flow-save="{esc(f"screen-transition-{prefix}-{state}.svg")}">{esc(t["flow_save"])}</button></p>'
+                if standalone else
+                f'<p class="flow-tools"><a href="{FLOW_PAGE}#{figure}" target="_blank" rel="noopener">{esc(t["flow_save_open"])}</a></p>')
         parts.append(f' · {run_label} · {chip(attempt["status"])} · '
-                     f'{esc(counted(t, "flow_count", len(steps)))}</figcaption>'
+                     f'{esc(counted(t, "flow_count", len(steps)))}</figcaption>{save}'
                      f'<div class="flow-scroll" tabindex="0">'
                      + flow.svg(graphs[state], plan["systems"], screenshot,
                                 {**labels, "title": " · ".join(filter(None, [t["flow"], plan["id"], device_label,
