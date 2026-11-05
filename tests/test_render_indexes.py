@@ -80,7 +80,7 @@ class RunCitations(unittest.TestCase):
     def test_large_suites_generate_selectors_at_most_once_per_case(self):
         cases = [{"name": f"test_{i}", "classname": "suite", "status": "passed"} for i in range(200)]
         cited = {("RUN-001", f"suite::test_{i}"): [f"AC-{i + 1:03d}"] for i in range(120)}
-        with mock.patch.object(render, "_case_selectors", wraps=render._case_selectors) as selectors:
+        with mock.patch.object(render, "case_selectors", wraps=render.case_selectors) as selectors:
             rows = Rows(self.draw(cases, cited)).rows
         self.assertLessEqual(selectors.call_count, len(cases))
         self.assertEqual(len(rows), len(cases))

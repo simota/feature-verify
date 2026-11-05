@@ -9,7 +9,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, _case_selectors, artifact_problems,
+from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems, case_selectors,
                      finite_number, find_case, parse_json, run_evidence_problems, run_problem,
                      safe_artifact_path)
 
@@ -330,7 +330,7 @@ def _checkpoint_cases(runs, selectors):
         for case in (run.get("junit") or {}).get("cases", []):
             # One case can spell a selector several ways; distinct duplicate cases
             # must still make the selector ambiguous, even if they all passed.
-            for selector in selectors.intersection(_case_selectors(case)):
+            for selector in selectors.intersection(case_selectors(case)):
                 selected[selector] = None if selector in selected else case
         result[run["id"]] = selected
     return result
