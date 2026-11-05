@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(MAKE, "make is not installed")
 class InstallPaths(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="verify-scan-install-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="verify-scan-install-")).resolve()  # macOS: /var is a symlink
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.repo = self.tmp / "John's skill checkout"
         self.repo.mkdir()

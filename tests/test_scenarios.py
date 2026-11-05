@@ -1,5 +1,6 @@
 """Scenario completeness, correlated data, immutable plans and review-movie gates."""
 import copy
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -158,8 +159,12 @@ class Scenarios(unittest.TestCase):
         # Both are preserved by record.py, so digesting and normalizing must preserve them too.
         unusual = chr(0xdcff)
         moved = self.tmp / ("app-" + unusual)
-        self.repo.rename(moved)
-        self.repo = moved
+        try:
+            self.repo.rename(moved)
+            self.repo = moved
+        except OSError as error:  # APFS refuses such a path; the plan text and results still apply
+            if error.errno != errno.EILSEQ:
+                raise
         suite = self.repo / "scenario_suite.py"
         suite.write_text(suite.read_text().replace('correlation = "order-"',
                          'actual["escaped"] = chr(0xdcff)\ncorrelation = "order-"'))
@@ -181,7 +186,7 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(len(record["runs"]), 1)
         run = record["runs"][0]
         self.assertEqual(record["use_cases"][0]["title"], plan["title"])
-        self.assertEqual(run["cwd"], str(self.repo))
+        self.assertEqual(run["cwd"], str(self.repo.resolve()))
         self.assertEqual(run["scenario"]["manifest"]["checkpoints"][0]["actual"]["escaped"], unusual)
         result = self.evaluated(False)
         self.assertEqual(result["attempts"][0]["status"], "ok", result["problems"])

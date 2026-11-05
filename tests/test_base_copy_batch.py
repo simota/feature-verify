@@ -1,5 +1,6 @@
 """Base test copies keep byte identity when raw Git blobs are read in one batch."""
 import contextlib
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -33,7 +34,7 @@ def git_readers():
 
 class BaseCopyBatch(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp()).resolve()  # macOS: /var is a symlink, and capture compares real paths
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.repo = self.tmp / "app"
         self.repo.mkdir()
@@ -77,10 +78,16 @@ class BaseCopyBatch(unittest.TestCase):
             "tests/test_unterminated.py": b"assert True",
             "tests/test_space and\ttab.py": b"same content\n",
             "tests/test_line\nbreak.py": b"same content\n",
-            "tests/" + os.fsdecode(b"test_\xff.py"): b"non UTF-8 name\n",
             # More than a pipe buffer, with bytes that resemble batch delimiters.
             "tests/test_large.py": bytes(range(256)) * 2048 + b"\nblob 0\n",
         }
+        non_utf8 = os.fsdecode(b"test_\xff.py")
+        try:
+            (self.tmp / non_utf8).touch()
+            payloads["tests/" + non_utf8] = b"non UTF-8 name\n"
+        except OSError as error:  # APFS refuses names that are not valid UTF-8
+            if error.errno != errno.EILSEQ:
+                raise
         self.prepare(payloads)
         found = []
         with git_readers() as readers:

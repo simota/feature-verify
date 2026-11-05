@@ -187,7 +187,7 @@ class CaptureBoundaries(unittest.TestCase):
                 else:
                     aid = run["junit_artifact"] if level == "unit" else run["artifacts"][0]
                     artifact = next(art for art in saved["artifacts"] if art["id"] == aid)
-                    self.assertEqual(artifact["origin"], str(self.repo / source))
+                    self.assertEqual(artifact["origin"], str(self.repo.resolve() / source))
 
 
 class ScenarioSourceBoundaries(unittest.TestCase):
