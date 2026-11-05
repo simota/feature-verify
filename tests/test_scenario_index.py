@@ -49,8 +49,8 @@ class IndexedScenarios(unittest.TestCase):
                                      for i in range(count - 1)) + "</testsuite>")
         for review in (False, True):
             with self.subTest(review=review):
-                with mock.patch.object(vrecord, "_case_selectors", wraps=vrecord._case_selectors) as selected:
-                    with mock.patch.object(scenarios, "_case_selectors", selected):
+                with mock.patch.object(vrecord, "case_selectors", wraps=vrecord.case_selectors) as selected:
+                    with mock.patch.object(scenarios, "case_selectors", selected):
                         result = self.attempt(record, review)
                 self.assertEqual(result["status"], "ok", result["problems"])
                 self.assertTrue(all(cp["status"] == "ok" for cp in result["checkpoints"]))

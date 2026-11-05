@@ -645,7 +645,7 @@ def register_artifact(out, record, src, kind, *, allocator=None, **fields):
 
 # ---------------------------------------------------------------- evaluation
 
-def _case_selectors(case):
+def case_selectors(case):
     """The selector spellings accepted for one JUnit case, before any path normalization."""
     name, cls = case.get("name", ""), case.get("classname", "")
     selectors = (name, f"{cls}::{name}", f"{cls}.{name}", f"{case.get('file', '')}::{name}")
@@ -658,7 +658,7 @@ def _case_selectors(case):
 
 
 def case_matches(test, case):
-    return test in _case_selectors(case)
+    return test in case_selectors(case)
 
 
 def find_case(run, test):
@@ -982,7 +982,7 @@ class _CaseIndex:
             for case in (run.get("junit") or {}).get("cases", []):
                 # A case may spell the same selector in several ways; count it once, while
                 # retaining distinct cases with the same spelling as separate candidates.
-                matches = self.selectors.intersection(_case_selectors(case))
+                matches = self.selectors.intersection(case_selectors(case))
                 if matches:
                     wanted.add((case.get("classname", ""), case["name"]))
                 for selector in matches:
