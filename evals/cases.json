@@ -768,6 +768,19 @@
         "captures whose manifests omit device are displayed as unspecified and their saved evidence is never rewritten to label them desktop",
         "no extra device pair is required merely because an unrelated use case records only desktop"
       ]
+    },
+    {
+      "id": "EV-058",
+      "title": "Pictures come from the criterion's own test, not from a neighbouring one",
+      "guards": "SKILL.md *prefer pictures the criterion's own cited test attached*",
+      "repo": "Playwright suite with the JUnit reporter; two specs (cart total, cart coupon) each attach an end-of-test screenshot; AC-001 is about the cart total and cites cart.spec.ts::total",
+      "request": "Verify the cart total feature and show the screenshot that proves it.",
+      "expect": [
+        "the agent reads the `<- test` names in run_capture.py's listing to pick the screenshot attached by cart.spec.ts::total",
+        "the before observation cites the same test's screenshot from the base run",
+        "a screenshot attached only by the coupon test is not cited for AC-001, or the dashboard's not-cited flag is explained in decisions",
+        "no verdict is raised because of the attachment link alone"
+      ]
     }
   ]
 }

@@ -108,4 +108,4 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 
 - `make demo`（リポジトリ直下 scripts の demo.py）はテストの fixture から使い捨てのアプリと検証済みの出力を一時ディレクトリに作り、ゲートを通す（2026-11-03）。サンプル束はリポジトリにコミットしない（容量の判断が未決）
 - `#TODO(agent): コミットしてよい容量が決まったら、examples/ に生成済みのサンプル束を置き make check でゲートする`
-- `#TODO(agent): Playwright の JSON レポーターから test ↔ 添付ファイルの対応を取り込み、スクショを特定テストに結びつける`
+- テスト ↔ 添付ファイルの対応は、JSON レポーターではなく JUnit の `[[ATTACHMENT|path]]` 行（Playwright の JUnit レポーターと Jenkins の慣習）から取り込む（2026-11-05）。ハッシュ済み JUnit から導く表示と案内だけで、判定には使わない。同じ実行が収集したファイルにしか結びつかない

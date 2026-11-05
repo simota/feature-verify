@@ -113,7 +113,10 @@ export default defineConfig(base, {
 ```
 
 `screenshot: 'on'` captures the page at the end of each test, after its
-assertions. Playwright records video at a reduced size unless `size` is set;
+assertions. With the JUnit reporter, each case also names the files it
+attached (`[[ATTACHMENT|…]]` in its `system-out`), so the capture listing and
+the dashboard say which test took each picture (`reference/visual-evidence.md`
+*Which test took a picture*); keep that reporter's attachment output on. Playwright records video at a reduced size unless `size` is set;
 the setting above keeps keyframes at the viewport's size.
 
 An end-of-test screenshot after editing cannot show the original defaults.

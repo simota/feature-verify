@@ -1,4 +1,5 @@
 """Parse captured JUnit bytes identically during capture and evidence evaluation."""
+import re
 import xml.etree.ElementTree as ET
 
 from vrecord import RecordError
@@ -6,6 +7,11 @@ from vrecord import RecordError
 
 FAILURE_TAGS = ("failure", "error", "rerunFailure", "rerunError", "flakyFailure", "flakyError")
 NO_TAGS = frozenset()
+OUTPUT_TAGS = frozenset(("system-out", "system-err"))
+# Playwright's JUnit reporter and Jenkins' JUnit Attachments plugin name each file a test attached
+# on its own line of the case's output: `[[ATTACHMENT|test-results/cart-total/test-finished-1.png]]`.
+ATTACHMENT = re.compile(r"\[\[ATTACHMENT\|([^\]\r\n]+)\]\]")
+MAX_ATTACHMENTS = 64
 
 
 def local_name(tag):
@@ -48,6 +54,10 @@ def parse_junit(path):
             if message:
                 entry["message"] = message
         # A blank attribute names nothing; kept, it would fail validation after the run.
+        if tags & OUTPUT_TAGS:
+            named = attachments(case)
+            if named:
+                entry["attachments"] = named
         file = get("file")
         if file and file.strip():
             entry["file"] = file
@@ -73,6 +83,21 @@ def parse_junit(path):
     if counts["flaky"]:
         results["flaky"] = counts["flaky"]
     return results
+
+
+def attachments(case):
+    """The distinct paths a case's own output names as attachments, in order. Only names: whether
+    one is a file this run collected is decided against the run's artifacts (vrecord.produced_by)."""
+    named = []
+    for child in case:
+        if local_name(child.tag) in OUTPUT_TAGS and child.text:
+            for match in ATTACHMENT.finditer(child.text):
+                path = match.group(1).strip()
+                if path and path not in named:
+                    named.append(path)
+                    if len(named) == MAX_ATTACHMENTS:
+                        return named
+    return named
 
 
 def testcases(root):

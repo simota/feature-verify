@@ -20,6 +20,30 @@ review movie must show all planned checkpoints, including DB/output values
 that are not browser pixels, and any failure or missing step. Keep role and
 application transitions visible; unrelated footage cannot fill a gap.
 
+## Which test took a picture
+
+A run's capture listing names, for each collected file, the test case that
+attached it, when the JUnit says so:
+`ART-006 screenshot …/test-results/cart-total/test-finished-1.png <- test cart.spec.ts::total (passed)`.
+Playwright's JUnit reporter writes a `[[ATTACHMENT|path]]` line into the case's
+`system-out` for every screenshot, video and trace it attached; any harness
+that prints the same line (the Jenkins JUnit Attachments convention) is read
+the same way. A relative path resolves against the JUnit file's directory,
+then the run's `--cwd`, and must name a file that same run collected; anything
+else links nothing.
+
+Cite, for a criterion, pictures its own cited test attached: the same test's
+picture from a base run is its before picture. The dashboard shows the
+attaching test and its status under each picture and in the evidence index,
+and flags an observation whose picture was attached only by tests the
+criterion does not cite (`Attached by a test this criterion does not cite`), and
+a before/after pair whose pictures different tests attached (`The before and
+after pictures were attached by different tests`).
+The link is read from the hashed JUnit and is never evidence by itself: no
+level or verdict changes with it, and the client summary never names a test.
+A picture with no attaching test (a manual capture, a runner that does not
+write the line) is cited as before.
+
 ## Before and after
 
 Every picture comes as a pair: the app after the change (at `meta.head`) and
