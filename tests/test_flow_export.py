@@ -63,6 +63,16 @@ class Document(HTMLParser):
     def with_class(self, name):
         return [node for node in self.nodes if name in node["attrs"].get("class", "").split()]
 
+    def descendants(self, parent):
+        def inside(node):
+            ancestor = node["parent"]
+            while ancestor is not None:
+                if ancestor is parent:
+                    return True
+                ancestor = ancestor["parent"]
+            return False
+        return [node for node in self.nodes if inside(node)]
+
 
 class ImageFixture:
     def setUp(self):
@@ -249,6 +259,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
                 text = "".join(doc.tagged("body")[0]["text"])
                 for value in (self.record["meta"]["feature"], self.record["meta"]["head"], self.record["meta"]["base"],
                               self.plan["title"], render.TEXT[lang]["before"], render.TEXT[lang]["after"],
+                              render.TEXT[lang]["flow_unspecified"],
                               render.TEXT[lang]["flow_changes"], render.TEXT[lang]["dataflow"], "Checkout unavailable"):
                     self.assertIn(value, text)
                 tables = "".join("".join(node["text"]) for node in doc.with_class("flow-steps"))
@@ -312,6 +323,123 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
         self.assertEqual(exported.tagged("a"), [])
         self.assertEqual([node["attrs"] for node in dashboard.tagged("image")],
                          [node["attrs"] for node in exported.tagged("image")])
+
+    def device_attempts(self):
+        """Interleave two unchanged journeys that share screen IDs but have different captures and paths."""
+        self.arts["ART-002"] = self.image("ART-002", data=fixtures.PNG_BEFORE)
+        self.record["artifacts"] = list(self.arts.values())
+        desktop = [{"system": "shop", "screen": "cart", "title": "Desktop cart", "screenshot": "ART-001",
+                    "action": {"kind": "click", "label": "Desktop checkout"}},
+                   {"system": "shop", "screen": "checkout", "title": "Desktop checkout", "screenshot": "ART-001",
+                    "action": {"kind": "db", "label": "Desktop save"}},
+                   {"system": "db", "screen": "orders", "title": "Desktop order"}]
+        mobile = [{"system": "shop", "screen": "menu", "title": "Mobile menu", "screenshot": "ART-002",
+                   "action": {"kind": "click", "label": "Mobile cart"}},
+                  {"system": "shop", "screen": "cart", "title": "Mobile cart", "screenshot": "ART-002",
+                   "action": {"kind": "navigate", "label": "Mobile order"}},
+                  {"system": "admin", "screen": "order", "title": "Mobile order", "screenshot": "ART-002"}]
+        self.attempts[:] = []
+        for device, label, ident, steps in (("desktop", "base", "RUN-010", desktop),
+                                           ("mobile", "head", "RUN-020", mobile),
+                                           ("mobile", "base", "RUN-021", mobile),
+                                           ("desktop", "head", "RUN-011", desktop)):
+            attempt = self.attempt(label, ident, copy.deepcopy(steps))
+            attempt["manifest"]["device"] = device
+            self.attempts.append(attempt)
+
+    def test_device_reports_keep_each_journey_images_and_comparisons_separate(self):
+        self.device_attempts()
+        unchanged = copy.deepcopy((self.record, self.results, self.arts))
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                doc = self.assert_portable(self.page(lang))
+                panels = {node["attrs"]["data-flow-device-panel"]: node for node in doc.nodes
+                          if "data-flow-device-panel" in node["attrs"]}
+                self.assertEqual(list(panels), ["desktop", "mobile"])
+                buttons = {node["attrs"]["data-flow-device"]: node for node in doc.tagged("button")
+                           if "data-flow-device" in node["attrs"]}
+                self.assertEqual(set(buttons), set(panels))
+                for device, prefix, other, run_ids, data in (
+                        ("desktop", "Desktop", "Mobile", ("RUN-010", "RUN-011"), fixtures.PNG),
+                        ("mobile", "Mobile", "Desktop", ("RUN-020", "RUN-021"), fixtures.PNG_BEFORE)):
+                    panel, button = panels[device], buttons[device]
+                    self.assertNotIn("hidden", panel["attrs"], "all recorded devices must be readable without JavaScript")
+                    self.assertEqual(button["attrs"].get("type"), "button")
+                    self.assertEqual(button["attrs"].get("aria-controls"), panel["attrs"]["id"])
+                    self.assertEqual(button["attrs"].get("aria-pressed"), "true" if device == "desktop" else "false")
+                    self.assertTrue("".join(button["text"]).strip())
+                    text = "".join(panel["text"])
+                    for ident in run_ids:
+                        self.assertIn(ident, text)
+                    for ident in ("RUN-010", "RUN-011", "RUN-020", "RUN-021"):
+                        if ident not in run_ids:
+                            self.assertNotIn(ident, text)
+                    self.assertIn(prefix + " cart", text)
+                    self.assertNotIn(other + " cart", text)
+                    descendants = doc.descendants(panel)
+                    diagrams = [node for node in descendants if node["tag"] == "svg"]
+                    self.assertEqual(len(diagrams), 4, "each device needs before/after screen and data-flow diagrams")
+                    self.assertFalse(any("flow-changes" in node["attrs"].get("class", "").split()
+                                         for node in descendants), "different devices must not create false change lists")
+                    dataflows = [node for node in diagrams if "dataflow" in node["attrs"].get("class", "").split()]
+                    self.assertEqual(len(dataflows), 2)
+                    for diagram in dataflows:
+                        self.assertIn(prefix + (" save" if device == "desktop" else " order"), "".join(diagram["text"]))
+                        self.assertNotIn(other, "".join(diagram["text"]))
+                    images = [node for node in descendants if node["tag"] == "image"]
+                    self.assertEqual(len(images), 4 if device == "desktop" else 6)
+                    for node in images:
+                        self.assertEqual(base64.b64decode(node["attrs"]["href"].split(",", 1)[1]), data)
+                        width, height = float(node["attrs"]["width"]), float(node["attrs"]["height"])
+                        self.assertGreater(width if device == "desktop" else height,
+                                           height if device == "desktop" else width)
+        self.assertEqual((self.record, self.results, self.arts), unchanged,
+                         "switchable presentation must not rewrite the recorded evidence")
+
+    def test_mobile_missing_before_is_not_filled_from_desktop_or_legacy(self):
+        legacy = copy.deepcopy(self.attempts[0])
+        self.device_attempts()
+        self.attempts[:] = [attempt for attempt in self.attempts if attempt["run_id"] != "RUN-021"]
+        self.attempts.append(legacy)
+        doc = self.assert_portable(self.page())
+        mobile = next(node for node in doc.nodes if node["attrs"].get("data-flow-device-panel") == "mobile")
+        text = "".join(mobile["text"])
+        self.assertIn(render.TEXT["en"]["flow_no_state"], text)
+        self.assertIn("RUN-020", text)
+        for ident in ("RUN-001", "RUN-010", "RUN-011", "RUN-021"):
+            self.assertNotIn(ident, text)
+        descendants = doc.descendants(mobile)
+        self.assertEqual(sum(node["tag"] == "svg" for node in descendants), 2)
+        self.assertFalse(any("flow-changes" in node["attrs"].get("class", "").split() for node in descendants))
+
+    def test_unspecified_records_remain_their_own_pattern_when_devices_are_mixed(self):
+        legacy = copy.deepcopy(self.attempts)
+        self.device_attempts()
+        self.attempts.extend(legacy)
+        doc = self.assert_portable(self.page())
+        panels = {node["attrs"]["data-flow-device-panel"]: node for node in doc.nodes
+                  if "data-flow-device-panel" in node["attrs"]}
+        self.assertEqual(list(panels), ["desktop", "mobile", "unspecified"])
+        text = "".join(panels["unspecified"]["text"])
+        self.assertIn("RUN-001", text)
+        self.assertIn("RUN-002", text)
+        self.assertIn("Checkout unavailable", text)
+        for device in ("desktop", "mobile"):
+            text = "".join(panels[device]["text"])
+            self.assertNotIn("RUN-001", text)
+            self.assertNotIn("RUN-002", text)
+            self.assertNotIn("Checkout unavailable", text)
+
+    def test_changed_mobile_screenshot_is_not_substituted_with_a_desktop_capture(self):
+        self.device_attempts()
+        (self.out / self.arts["ART-002"]["path"]).write_bytes(fixtures.PNG)
+        doc = self.assert_portable(self.page())
+        panels = {node["attrs"]["data-flow-device-panel"]: node for node in doc.nodes
+                  if "data-flow-device-panel" in node["attrs"]}
+        self.assertEqual(sum(node["tag"] == "image" for node in doc.descendants(panels["desktop"])), 4)
+        self.assertEqual(sum(node["tag"] == "image" for node in doc.descendants(panels["mobile"])), 0)
+        self.assertIn(render.TEXT["en"]["flow_image_unavailable"], "".join(panels["mobile"]["text"]))
+        self.assertIn("Mobile cart", "".join(panels["mobile"]["text"]))
 
 
 class FlowExportIntegration(unittest.TestCase):

@@ -95,17 +95,23 @@ def tspans(x, y, text_lines, step=15):
     return "".join(f'<tspan x="{x}" y="{y + i * step}">{esc(line)}</tspan>' for i, line in enumerate(text_lines))
 
 
-def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True):
+def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True, device=None):
     """SYSTEMS: the plan's systems in order; SCREENSHOT_HREF(artifact ID) is a URL or None when not intact."""
+    # A portrait capture needs enough height to remain legible. Preserve its aspect ratio and
+    # keep the existing geometry for desktop and legacy captures; no evidence is resized or recropped.
+    node_w, thumb_h = (180, 320) if device == "mobile" else (NODE_W, THUMB_H)
+    node_h, col_w = thumb_h + 66, node_w + 130
+    lane_h = node_h + 96
+    title_cells = 22 if device == "mobile" else TITLE_CELLS
     lanes = [system for system in systems if any(n["system"] == system["id"] for n in diagram["nodes"])]
     columns = max((n["column"] for n in diagram["nodes"]), default=0) + 1
     place = {n["key"]: n["column"] for n in diagram["nodes"]}
     # A transition back to an earlier (or the same) screen runs along its own channel above every lane.
     back = [edge for edge in diagram["edges"] if place[edge["to"]] <= place[edge["from"]]]
     top = TOP + len(back) * CHANNEL
-    lane_y = {system["id"]: top + index * LANE_H for index, system in enumerate(lanes)}
-    width, height = LABEL_W + columns * COL_W, top + len(lanes) * LANE_H
-    place = {n["key"]: (LABEL_W + n["column"] * COL_W, lane_y[n["system"]] + 24) for n in diagram["nodes"]}
+    lane_y = {system["id"]: top + index * lane_h for index, system in enumerate(lanes)}
+    width, height = LABEL_W + columns * col_w, top + len(lanes) * lane_h
+    place = {n["key"]: (LABEL_W + n["column"] * col_w, lane_y[n["system"]] + 24) for n in diagram["nodes"]}
     kinds = {system["id"]: system["kind"] for system in systems}
     parts = [f'<svg class="flow-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
              f'width="{width}" height="{height}" role="img" aria-labelledby="{prefix}-t">'
@@ -116,7 +122,7 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
     parts.append("</defs>")
     for index, system in enumerate(lanes):
         y = lane_y[system["id"]]
-        parts.append(f'<rect class="flow-lane{" alt" if index % 2 else ""}" x="0" y="{y - 10}" width="{width}" height="{LANE_H}"/>'
+        parts.append(f'<rect class="flow-lane{" alt" if index % 2 else ""}" x="0" y="{y - 10}" width="{width}" height="{lane_h}"/>'
                      f'<text class="flow-lane-name" x="14" y="{y + 20}">'
                      + tspans(14, y + 20, [*lines(system["name"], 16, 3), f'({system["kind"]})']) + '</text>')
     for edge in diagram["edges"]:
@@ -126,7 +132,7 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
         label = action_text(edge["action"])
         full = f'{steps} {label}'.strip() + (f' ({labels["connection"]})' if edge["connection"] else "")
         if tx > fx:
-            p0, p3 = (fx + NODE_W, fy + NODE_H / 2), (tx, ty + NODE_H / 2)
+            p0, p3 = (fx + node_w, fy + node_h / 2), (tx, ty + node_h / 2)
             p1, p2 = (p0[0] + 60, p0[1]), (p3[0] - 60, p3[1])
             path = f"M{p0[0]:.0f} {p0[1]:.0f}C{p1[0]:.0f} {p1[1]:.0f} {p2[0]:.0f} {p2[1]:.0f} {p3[0]:.0f} {p3[1]:.0f}"
             mid = ((p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8, (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8)
@@ -135,7 +141,7 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
         else:
             # Up from the source, along this edge's channel, and down into the earlier screen.
             channel = TOP - 8 + back.index(edge) * CHANNEL
-            sx, dx = fx + NODE_W * 0.62, tx + NODE_W * 0.38
+            sx, dx = fx + node_w * 0.62, tx + node_w * 0.38
             path = f"M{sx:.0f} {fy}V{channel}H{dx:.0f}V{ty}"
             span = max(abs(sx - dx) - 24, 120)
             text = (f'<text x="{min(sx, dx) + 12:.0f}" y="{channel - 5}">'
@@ -147,20 +153,20 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
         change = node["change"] or "same"
         visits = ", ".join(f"#{n}" for n in node["visits"])
         parts.append(f'<g class="flow-node {change}"><title>{esc(node["title"])} · {esc(node["screen"])} · {esc(visits)}</title>'
-                     f'<rect x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="8"/>')
+                     f'<rect x="{x}" y="{y}" width="{node_w}" height="{node_h}" rx="8"/>')
         url = screenshot_href(node["screenshot"]) if node["screenshot"] else None
         if url:
-            image = (f'<image href="{url}" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" '
-                     f'height="{THUMB_H}" preserveAspectRatio="xMidYMin meet"/>')
+            image = (f'<image href="{url}" x="{x + 6}" y="{y + 6}" width="{node_w - 12}" '
+                     f'height="{thumb_h}" preserveAspectRatio="xMidYMin meet"/>')
             parts.append(f'<a href="{url}">{image}</a>' if link_screenshots else image)
         else:
             missing = labels["missing"] if node["screenshot"] else kinds.get(node["system"], "")
-            parts.append(f'<rect class="flow-thumb" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" height="{THUMB_H}" rx="4"/>'
-                         f'<text class="flow-kind" x="{x + NODE_W / 2:.0f}" y="{y + 6 + THUMB_H / 2:.0f}" '
+            parts.append(f'<rect class="flow-thumb" x="{x + 6}" y="{y + 6}" width="{node_w - 12}" height="{thumb_h}" rx="4"/>'
+                         f'<text class="flow-kind" x="{x + node_w / 2:.0f}" y="{y + 6 + thumb_h / 2:.0f}" '
                          f'text-anchor="middle">{esc(missing)}</text>')
-        parts.append(f'<text class="flow-title" x="{x + 10}" y="{y + THUMB_H + 26}">'
-                     + tspans(x + 10, y + THUMB_H + 26, lines(node["title"], TITLE_CELLS, 2), 16) + "</text>"
-                     f'<text class="flow-meta" x="{x + 10}" y="{y + NODE_H - 8}">'
+        parts.append(f'<text class="flow-title" x="{x + 10}" y="{y + thumb_h + 26}">'
+                     + tspans(x + 10, y + thumb_h + 26, lines(node["title"], title_cells, 2), 16) + "</text>"
+                     f'<text class="flow-meta" x="{x + 10}" y="{y + node_h - 8}">'
                      f'{esc(" · ".join(filter(None, [visits, ", ".join(node["checkpoints"])])))}</text>')
         if change != "same":
             parts.append(f'<text class="flow-badge" x="{x + 12}" y="{y + 22}">{esc(labels[change])}</text>')

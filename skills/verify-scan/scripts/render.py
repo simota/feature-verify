@@ -288,12 +288,14 @@ TEXT["ja"].update({
     "demo_stale": "このデモは現在の証拠・判定と一致しません。生成し直してください。",
     "flow": "画面遷移図", "flow_scope": "テストが記録した手順（画面・操作・システム間の連携）から描いた、変更前（base）と変更後（head）の遷移です。記録された手順だけを示し、それ以外の導線は示しません。",
     "flow_none": "画面遷移の手順が記録されていません。テストハーネスがシナリオ manifest に steps を書くと描画されます。",
+    "flow_device": "表示するデバイス", "flow_desktop": "PC", "flow_mobile": "モバイル",
+    "flow_unspecified": "デバイス未指定",
     "flow_export": "画面遷移をHTMLで保存", "flow_print": "画面遷移を印刷 / PDF",
     "flow_report": "画面遷移レポート", "flow_open": "この画面遷移を別ページで開く",
     "flow_export_note": "全ユースケースの図と手順を、画像を埋め込んだHTMLで保存できます。印刷用ページからPDFとしても保存できます。",
     "flow_image_unavailable": "画像を表示できません",
     "flow_export_limited": "容量の上限（画像1枚8 MiB、埋め込み画像全体32 MiB）により、一部の画像を省略しています。画面名と手順はすべて掲載しています。元の画像はダッシュボードで確認できます。",
-    "flow_print_note": "印刷時は図を用紙幅に合わせます。長い図の操作名は下の手順表で確認できます。ブラウザの印刷先でPDF保存を選べます。",
+    "flow_print_note": "印刷時はすべてのデバイスの図を用紙幅に合わせて掲載します。長い図の操作名は下の手順表で確認できます。ブラウザの印刷先でPDF保存を選べます。",
     "flow_no_state": "この状態の手順は記録されていません", "flow_connection": "システム間の連携",
     "flow_added": "追加", "flow_removed": "削除", "flow_changes": "変更前後の差分", "flow_same": "画面と遷移に差はありません。",
     "flow_steps": "すべての手順", "flow_screen": "画面", "flow_action": "操作", "flow_next": "遷移先",
@@ -343,12 +345,14 @@ TEXT["en"].update({
     "demo_stale": "This demo no longer matches the evidence or verdicts. Generate it again.",
     "flow": "Screen transitions", "flow_scope": "Drawn from the steps the tests recorded (screens, actions and connections between systems), before (base) and after (head). Only recorded steps appear; no other path is implied.",
     "flow_none": "No screen-transition steps were recorded. The diagram appears when the test harness writes steps into its scenario manifest.",
+    "flow_device": "Device to display", "flow_desktop": "PC", "flow_mobile": "Mobile",
+    "flow_unspecified": "Device unspecified",
     "flow_export": "Save screen transitions as HTML", "flow_print": "Print screen transitions / PDF",
     "flow_report": "Screen-transition report", "flow_open": "Open these transitions on a separate page",
     "flow_export_note": "Save diagrams and steps for every use case as HTML with embedded images. The print page also supports saving as PDF.",
     "flow_image_unavailable": "Image unavailable",
     "flow_export_limited": "Some images were omitted to keep within the size limits (8 MiB per image, 32 MiB of embedded image data). All screen names and steps remain. View the original images in the dashboard.",
-    "flow_print_note": "Diagrams fit the page when printed. Read the full action names in the step tables below long diagrams. Choose Save as PDF in your browser's print dialog.",
+    "flow_print_note": "Diagrams for every device fit the page when printed. Read the full action names in the step tables below long diagrams. Choose Save as PDF in your browser's print dialog.",
     "flow_no_state": "no steps recorded in this state", "flow_connection": "connection between systems",
     "flow_added": "Added", "flow_removed": "Removed", "flow_changes": "Before → after differences", "flow_same": "Screens and transitions are unchanged.",
     "flow_steps": "Every step", "flow_screen": "Screen", "flow_action": "Action", "flow_next": "Leads to",
@@ -618,6 +622,8 @@ border-radius:8px;background:var(--surface-2);font-size:.9rem;line-height:1.6;mi
 border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-meta code{font-size:.8125rem}
 .media-meta a{text-decoration:underline}.lineage h2{margin:0 0 12px}
 .uc-flow{margin:12px 0}.flow{margin:12px 0}.flow figcaption{font-size:.85rem;margin-bottom:6px}
+.flow-device-panel{min-width:0}.flow-device-panel+.flow-device-panel{margin-top:24px}
+.flow-device-panel>h4{font-size:1rem;text-transform:none;letter-spacing:0}
 .flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
 .flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.flow-svg{display:block;font:12px var(--sans)}
 .flow-lane{fill:var(--surface)}.flow-lane.alt{fill:var(--surface-2)}.flow-lane-name{fill:var(--muted);font-weight:600}
@@ -696,6 +702,7 @@ body{background:#fff;color:var(--fg)}main{max-width:none;width:auto;padding:0}
 .crit,.obs,.pair,.hero,.compare,.attention{break-inside:auto;overflow:visible}h2,h3,h4{break-after:avoid}
 tr,figure{break-inside:avoid}thead{display:table-header-group}
 .wrap,.flow-scroll,.strip{overflow:visible}.wrap>table{min-width:0;table-layout:fixed}
+.flow-device-panel[hidden]{display:block!important}
 th,td{padding:4px 6px;overflow-wrap:anywhere}thead th,.perf td,.perf th,.chip,.nw{white-space:normal}
 .wrap td.note,td .sub,td .why{min-width:0;max-width:none}
 pre.txt,.pair-body pre.txt{max-height:none;overflow:visible}
@@ -706,9 +713,38 @@ pre.txt,.pair-body pre.txt{max-height:none;overflow:visible}
 details{display:block}details::details-content{content-visibility:visible}}
 """
 
+# Both reports progressively enhance the same device panels. Without JavaScript all patterns remain
+# visible; print CSS also reveals every panel without changing the reader's selected device.
+FLOW_DEVICE_SCRIPT = """
+(function(){
+Array.prototype.forEach.call(document.querySelectorAll(".flow-devices"),function(group){
+var buttons=Array.prototype.slice.call(group.querySelectorAll("[data-flow-device]")),
+panels=Array.prototype.slice.call(group.querySelectorAll("[data-flow-device-panel]"));
+if(!buttons.length)return;
+function select(button){
+var device=button.getAttribute("data-flow-device");
+buttons.forEach(function(item){item.setAttribute("aria-pressed",String(item===button));});
+panels.forEach(function(panel){panel.hidden=panel.getAttribute("data-flow-device-panel")!==device;});}
+buttons.forEach(function(button,index){
+button.addEventListener("click",function(){select(button);});
+button.addEventListener("keydown",function(event){
+var next=event.key==="ArrowRight"?(index+1)%buttons.length:event.key==="ArrowLeft"?
+(index+buttons.length-1)%buttons.length:event.key==="Home"?0:event.key==="End"?buttons.length-1:null;
+if(next===null)return;event.preventDefault();select(buttons[next]);buttons[next].focus();});});
+select(buttons[0]);
+function revealHash(){
+var target;try{target=document.getElementById(decodeURIComponent(location.hash.slice(1)));}catch(error){return;}
+var panel=target&&target.closest("[data-flow-device-panel]");if(!panel||!group.contains(panel))return;
+var button=buttons.find(function(item){return item.getAttribute("aria-controls")===panel.id;});
+if(button)select(button);}
+window.addEventListener("hashchange",revealHash);revealHash();
+});
+})();
+"""
+
 # The page's only script. It reads labels from data-* attributes and record text from the DOM, so it
 # never changes with the record and the Content-Security-Policy can allow exactly this text by hash.
-SCRIPT = """
+SCRIPT = FLOW_DEVICE_SCRIPT + """
 (function(){
 var d=document,root=d.documentElement;root.classList.add("js");
 function all(s,el){return Array.prototype.slice.call((el||d).querySelectorAll(s));}
@@ -849,7 +885,7 @@ FLOW_REPORT_CSS = CSS + """
 }
 """
 
-FLOW_REPORT_SCRIPT = """
+FLOW_REPORT_SCRIPT = FLOW_DEVICE_SCRIPT + """
 (function(){
 var d=document,saved=null;d.documentElement.classList.add("js");
 window.addEventListener("beforeprint",function(){
@@ -1644,13 +1680,54 @@ def demo_section(out, record, results, evaluation, broken, t):
 
 
 def flow_section(plan, result, arts, broken, t, screenshot_href=None, standalone=False):
-    """Before and after screen-transition diagrams of one use case, drawn from the steps its tests recorded."""
-    import flow
+    """Keep each recorded device's before/after diagrams together, with an optional display switch."""
     import scenarios
-    chosen = {state: scenarios.flow_attempt(result.get("attempts", []), label) for state, label in (("before", "base"), ("after", "head"))}
     parts = [f'<details class="uc-flow" open><summary>{esc(t["flow"])}</summary><p class="note">{esc(t["flow_scope"])}</p>']
-    if not any(chosen.values()):
+    attempts = result.get("attempts", [])
+    devices = scenarios.flow_devices(attempts)
+    if not devices:
         return "".join(parts) + f'<p class="note weak">{esc(t["flow_none"])}</p></details>'
+    grouped = devices != [None]
+    if not grouped:
+        parts.append(f'<p class="note">{esc(t["flow_unspecified"])}</p>')
+    if grouped:
+        parts.append('<div class="flow-devices">')
+        if len(devices) > 1:
+            parts.append(f'<div class="flow-device-controls flow-tools js-only" role="group" '
+                         f'aria-label="{esc(t["flow_device"])}">')
+            for index, device in enumerate(devices):
+                key = device or "unspecified"
+                parts.append(f'<button type="button" class="btn" data-flow-device="{key}" '
+                             f'aria-controls="flow-{esc(plan["id"])}-{key}" '
+                             f'aria-pressed="{"true" if index == 0 else "false"}">{esc(t["flow_" + key])}</button>')
+            parts.append('</div>')
+    for device in devices:
+        key = device or "unspecified"
+        prefix = f'{plan["id"]}-{key}' if grouped else plan["id"]
+        label = t["flow_" + key] if grouped else None
+        chosen = {state: scenarios.flow_attempt(attempts, run_label, device)
+                  for state, run_label in (("before", "base"), ("after", "head"))}
+        if grouped:
+            parts.append(f'<section class="flow-device-panel" id="flow-{esc(prefix)}" '
+                         f'data-flow-device-panel="{key}" aria-labelledby="flow-{esc(prefix)}-label">'
+                         f'<h4 id="flow-{esc(prefix)}-label">{esc(label)}</h4>')
+        parts.append(flow_pattern(plan, chosen, arts, broken, t, screenshot_href, standalone,
+                                  device=device, prefix=prefix, device_label=label))
+        if grouped:
+            parts.append('</section>')
+    if grouped:
+        parts.append('</div>')
+    return "".join(parts) + '</details>'
+
+
+def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone=False,
+                 device=None, prefix=None, device_label=None):
+    """Render one device only; another device's attempt never supplies a missing state."""
+    import flow
+    prefix = plan["id"] if prefix is None else prefix
+    parts = []
+    if not any(chosen.values()):
+        return f'<p class="note weak">{esc(t["flow_none"])}</p>'
     graphs = {state: flow.graph(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
     changes = flow.compare(graphs["before"], graphs["after"])
     labels = {"connection": t["flow_connection"], "missing": t["flow_image_unavailable"] if standalone else t["uc_missing"], "added": t["flow_added"],
@@ -1688,8 +1765,9 @@ def flow_section(plan, result, arts, broken, t, screenshot_href=None, standalone
                      f'{esc(counted(t, "flow_count", len(steps)))}</figcaption>'
                      f'<div class="flow-scroll" tabindex="0">'
                      + flow.svg(graphs[state], plan["systems"], screenshot,
-                                {**labels, "title": f'{t["flow"]} · {plan["id"]} · {t[state]} · {run["id"]}'},
-                                f'flow-{plan["id"]}-{state}', link_screenshots=not standalone) + '</div>')
+                                {**labels, "title": " · ".join(filter(None, [t["flow"], plan["id"], device_label,
+                                                                              t[state], run["id"]]))},
+                                f'flow-{prefix}-{state}', link_screenshots=not standalone, device=device) + '</div>')
         if attempt.get("flow_problems"):
             parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in attempt["flow_problems"]) + '</ul>')
         rows = []
@@ -1705,8 +1783,8 @@ def flow_section(plan, result, arts, broken, t, screenshot_href=None, standalone
                      f'<thead><tr><th>#</th><th>{esc(t["uc_system"])}</th><th>{esc(t["flow_screen"])}</th>'
                      f'<th>{esc(t["flow_action"])}</th><th>{esc(t["flow_next"])}</th><th>{esc(t["uc_checkpoints"])}</th></tr></thead>'
                      f'<tbody>{"".join(rows)}</tbody></table></div></details></figure>')
-    parts.append(dataflow_block(plan, chosen, t))
-    return "".join(parts) + "</details>"
+    parts.append(dataflow_block(plan, chosen, t, prefix=prefix, device_label=device_label))
+    return "".join(parts)
 
 
 def flow_image_data(out, arts, broken, omitted=None):
@@ -1813,9 +1891,10 @@ def export_flow_report(out, record, results, arts, broken, t, digest, lang):
     return "".join(parts)
 
 
-def dataflow_block(plan, chosen, t):
+def dataflow_block(plan, chosen, t, prefix=None, device_label=None):
     """Hand-overs between systems before and after, from the same recorded steps."""
     import flow
+    prefix = plan["id"] if prefix is None else prefix
     graphs = {state: flow.dataflow(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
     changes = flow.compare(graphs["before"], graphs["after"])
     names = {system["id"]: system["name"] for system in plan["systems"]}
@@ -1834,8 +1913,9 @@ def dataflow_block(plan, chosen, t):
         parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b> · {esc(chosen[state]["run"]["id"])}</figcaption>'
                      f'<div class="flow-scroll" tabindex="0">'
                      + flow.dataflow_svg(graphs[state], plan["systems"],
-                                         {**labels, "title": f'{t["dataflow"]} · {plan["id"]} · {t[state]}'},
-                                         f'dataflow-{plan["id"]}-{state}') + '</div></figure>')
+                                         {**labels, "title": " · ".join(filter(None, [t["dataflow"], plan["id"],
+                                                                                       device_label, t[state]]))},
+                                         f'dataflow-{prefix}-{state}') + '</div></figure>')
     return "".join(parts)
 
 

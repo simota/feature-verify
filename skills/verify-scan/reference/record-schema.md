@@ -84,6 +84,16 @@ retained as hashed artifacts. The `run.scenario` binding carries `use_case`,
 `run_token`, `plan_sha256`, `source_artifact`, `manifest_artifact` and the
 normalized `manifest`. No fragment can manufacture or replace this binding.
 
+The raw scenario manifest may also carry top-level `device`, exactly `desktop`
+or `mobile`, to label the harness's actual PC or mobile capture. One manifest
+describes one device. Omit the field for an unspecified device; `null` and other
+values are invalid, and older captures are not inferred to be PC. Capture keeps
+this field in the normalized manifest and checks it against the saved raw
+manifest. Screen-transition diagrams and their gate checks select base/head
+attempts separately for each recorded device; another device cannot supply a
+missing comparison state. The field does not configure the browser. See
+`reference/cross-application.md` §PC and mobile patterns for capture and display.
+
 The evaluator compares actual and expected JSON, checks each planned JUnit
 case, correlation identity, revisions, attachment ownership and contents,
 and raw-video ranges. UI/admin checkpoints need a recorded video segment;
@@ -350,6 +360,6 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
 | no schema snapshot of database X / schema snapshot … has no before/after pair / invalid schema snapshot / not from a usable clean run | Dumping the planned database's schema at head and base with one output probe, `system` set to its plan ID; running the same dump probe at the missing state, or fixing the dump to the `verify-scan-schema/1` shape and capturing it again (`reference/data-model.md`) |
 | no full happy-path demo video / demo run cannot be presented / demo video is stale | Recording one continuous demo run of every use case with `run_capture.py --demo-results` (fixing the harness when the run names a problem), then running `demo_video.py <out>`, rendering and gating again |
-| no screen-transition steps in any base/head attempt / no complete passing head attempt recorded screen-transition steps | Making the e2e harness write `steps` into the scenario manifest (`reference/cross-application.md` §Record the screen transitions) and capturing the attempt again; a bad step screenshot is captured again fresh in its run |
+| no screen-transition steps in any base/head attempt / no complete passing head attempt recorded screen-transition steps | Making the e2e harness write `steps` into the scenario manifest (`reference/cross-application.md` §Record the screen transitions) and capturing the missing state for the named device again; another device's attempt cannot fill it. A bad step screenshot is captured again fresh in its run |
 
 Never edit `verification.json` by hand to make the gate pass.
