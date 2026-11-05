@@ -85,7 +85,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, _case_selectors, atomic_write, evaluate_all, load, locked,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked,
     finite_number, note_cause, one_line, parse_json, percent,
 )
 
@@ -354,12 +354,13 @@ ICON = {"good": "✓", "warn": "!", "bad": "✕", "neutral": "—"}
 
 LIGHT = ("color-scheme:light;--bg:#f5f7f9;--surface:#fff;--surface-2:#f6f8fa;--surface-3:#eaeef2;--fg:#1f2328;--muted:#59636e;"
          "--line:#d8dee4;--line-strong:#afb8c1;--accent:#0969da;--accent-soft:#ddf4ff;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;"
-         "--failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;"
+         "--failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;--cite-ink:#0550ae;--change:#e6007e;--change-ink:#c0006a;"
          "--ok-ink:#116329;--weak-ink:#7d5300;--failed-ink:#a40e26;--na-ink:#6639ba;"
          "--shadow:0 1px 2px rgba(31,35,40,.06),0 1px 1px rgba(31,35,40,.03)")
 DARK = ("color-scheme:dark;--bg:#0d1117;--surface:#151b23;--surface-2:#10151c;--surface-3:#212830;--fg:#f0f6fc;"
         "--muted:#9198a1;--line:#2f363f;--line-strong:#4b535d;--accent:#4493f8;--accent-soft:#16253a;--mark:#3a3216;"
-        "--ok:#3fb950;--weak:#d29922;--failed:#f85149;--missing:#9198a1;--na:#ab7df8;--cite:#4493f8;"
+        "--ok:#3fb950;--weak:#d29922;--failed:#f85149;--missing:#9198a1;--na:#ab7df8;--cite:#4493f8;--cite-ink:var(--cite);"
+        "--change:#e6007e;--change-ink:#ff6eb4;"
         "--ok-ink:var(--ok);--weak-ink:var(--weak);--failed-ink:#ff7b72;--na-ink:var(--na);"
         "--shadow:0 0 0 1px rgba(0,0,0,.2)")
 CSS = """
@@ -472,7 +473,8 @@ td.lv-weak{background:color-mix(in srgb,var(--weak) 11%,transparent)}
 td.lv-failed{background:color-mix(in srgb,var(--failed) 11%,transparent)}
 td.lv-missing{background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--missing) 12%,transparent) 5px 6px)}
 td.lv-none{color:var(--muted)}
-th .sort{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+th .sort{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;
+min-width:24px;min-height:24px}
 th .sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.js table.sortable th:after{content:" ↕";opacity:.3}
 th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
 td:first-child>a{font-family:var(--mono);font-size:.875rem}
@@ -504,7 +506,7 @@ text-align:center;margin:0}
 .obs dt{color:var(--muted);font-size:.875rem}.obs dd{margin:0;min-width:0}
 .state{font:650 .8125rem/1.7 var(--sans);border-radius:999px;padding:2px 10px;text-transform:uppercase;letter-spacing:.02em;
 background:color-mix(in srgb,currentColor 11%,transparent)}
-.state.before{color:var(--muted)}.state.after{color:var(--cite)}
+.state.before{color:var(--muted)}.state.after{color:var(--cite-ink)}
 .obs.mismatch{background:color-mix(in srgb,var(--failed) 6%,transparent);box-shadow:inset 3px 0 var(--failed);padding-left:12px;
 border-radius:4px}
 .pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:16px}
@@ -552,16 +554,16 @@ background:var(--surface);border:2px solid var(--accent);color:var(--accent);fon
 .slider input{width:min(320px,60%);accent-color:var(--accent)}
 .v-diff img{display:block;border:1px solid var(--line);border-radius:6px}
 .legend{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 0;font-size:.875rem;color:var(--muted)}
-.legend i{width:10px;height:10px;border-radius:2px;background:#e6007e;display:inline-block}
+.legend i{width:10px;height:10px;border-radius:2px;background:var(--change);display:inline-block}
 .marks{position:absolute;inset:0;pointer-events:none;z-index:1}
-.rg{position:absolute;box-sizing:content-box;margin:-2px 0 0 -2px;min-width:6px;min-height:6px;border:2px solid #e6007e;
+.rg{position:absolute;box-sizing:content-box;margin:-2px 0 0 -2px;min-width:6px;min-height:6px;border:2px solid var(--change);
 border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.6)}
-.rg b,.regions b{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e6007e;color:#fff;
+.rg b,.regions b{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--change);color:#fff;
 font:700 11px/18px var(--sans);text-align:center}.rg b{position:absolute;top:-11px;left:-11px;box-shadow:0 0 0 2px #fff}
 .m-marks:not(:checked)~.view .marks{display:none}
 .toggle{font-size:.875rem;font-weight:550;color:var(--muted);cursor:pointer;user-select:none;padding:7px 10px;border-radius:999px;
 border:1px solid var(--line)}.toggle:before{content:"○ "}
-.m-marks:checked~.idiff-bar .toggle{color:#c0006a;border-color:#e6007e;background:color-mix(in srgb,#e6007e 9%,transparent)}
+.m-marks:checked~.idiff-bar .toggle{color:var(--change-ink);border-color:var(--change);background:color-mix(in srgb,var(--change) 9%,transparent)}
 .m-marks:checked~.idiff-bar .toggle:before{content:"● "}.m-marks:focus-visible~.idiff-bar .toggle{outline:2px solid var(--accent)}
 .regions{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 14px;list-style:none;margin:0;padding:0;font:.8125rem/1.6 var(--mono);
 color:var(--muted)}.regions li{display:flex;align-items:center;gap:6px}
@@ -633,7 +635,7 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .uc-values>div{min-width:0}
 .uc-values pre{font:.875rem/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:12px;border-radius:6px;background:var(--surface-2)}
 .chip,.nw{white-space:nowrap}code{white-space:normal;overflow-wrap:anywhere}code.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
-.obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
+td:has(>.note)>a{text-decoration:underline}.obs>*{min-width:0}.meta,.crit p,.obs dd,li,figcaption,td{overflow-wrap:anywhere}tr.cited td{background:var(--mark)}
 details{margin:0;border-bottom:1px solid var(--line);padding:10px 0}
 summary{cursor:pointer;font-weight:650;font-size:.95rem;line-height:1.7;padding:4px 0}details[open]>summary{margin-bottom:12px}
 summary::marker{color:var(--accent)}
@@ -662,7 +664,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);overflo
 padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.cl{display:none}}
 @media screen and (max-width:720px){:root{--top:0px}.top{position:static;height:auto}
 .top-in{height:auto;padding:12px 16px;flex-wrap:wrap;gap:12px}.brand{flex:1 1 100%}.brand-t b{white-space:normal}
-.tools{width:100%;flex-wrap:wrap}.tools .btn{flex:1 1 auto;min-height:44px;white-space:normal}
+.tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}.tools .btn{min-height:44px;white-space:normal}
 main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height:44px}
 .compare{grid-template-columns:1fr}.cmp-col.after{border-left:0;border-top:1px solid var(--line)}
 .hero{padding:18px 16px}.hero h1{font-size:1.3rem}.hero-icon{width:36px;height:36px;font-size:18px}
@@ -1955,7 +1957,7 @@ def run_details(run, arts, broken, cited_tests, t):
         for case in cases:
             # Generate the evaluator's bounded set of spellings once per case, then restore
             # citation order. One case can share spellings, and one selector can cite many cases.
-            matches = sorted((cited_here[test] for test in set(_case_selectors(case)) if test in cited_here),
+            matches = sorted((cited_here[test] for test in set(case_selectors(case)) if test in cited_here),
                              key=lambda match: match[0]) if cited_here else []
             ids = [cid for _, owners in matches for cid in owners]
             name = f'{case.get("classname", "")}::{case["name"]}' if case.get("classname") else case["name"]

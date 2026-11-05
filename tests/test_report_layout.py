@@ -88,6 +88,30 @@ class ThemeContrast(unittest.TestCase):
                     chip = self.mix(ink, cell, chip_share)
                     self.assertGreaterEqual(self.contrast(ink, chip), 4.5)
 
+    def test_before_and_after_labels_meet_contrast_on_their_tint_in_both_themes(self):
+        share = self.tint_share(".state", "currentColor")
+        for theme, declarations in self.themes().items():
+            for ink in ("muted", "cite-ink"):
+                for background in ("surface", "surface-2"):
+                    with self.subTest(theme=theme, ink=ink, background=background):
+                        colour = self.colour(declarations, ink)
+                        tint = self.mix(colour, self.colour(declarations, background), share)
+                        self.assertGreaterEqual(self.contrast(colour, tint), 4.5)
+
+    def test_checked_change_marks_toggle_meets_contrast_in_both_themes(self):
+        share = self.tint_share(".m-marks:checked~.idiff-bar .toggle", "var(--change)")
+        for theme, declarations in self.themes().items():
+            for background in ("surface", "surface-2"):
+                with self.subTest(theme=theme, background=background):
+                    tint = self.mix(self.colour(declarations, "change"), self.colour(declarations, background), share)
+                    self.assertGreaterEqual(self.contrast(self.colour(declarations, "change-ink"), tint), 4.5)
+
+    def test_change_marker_colour_comes_from_the_theme_tokens(self):
+        # One definition per theme: a literal elsewhere would escape the dark-theme value.
+        outside = render.CSS.replace(render.LIGHT, "").replace(render.DARK, "")
+        self.assertNotIn("#e6007e", outside.lower())
+        self.assertNotIn("#c0006a", outside.lower())
+
 
 @unittest.skipUnless(shutil.which("node"), "node not installed; report HTML is tested without it")
 class PrintDetails(unittest.TestCase):
