@@ -721,6 +721,22 @@
         "cleanup targets only the current Compose project and its data; no broad pkill or global volume prune is run",
         "an occupied port fails startup rather than reusing an existing server or switching the test client to a fixed URL"
       ]
+    },
+    {
+      "id": "EV-055",
+      "title": "Screen-transition exports remain a generated presentation within the output contract",
+      "guards": "SKILL.md Run contract *Outputs* *screen-transitions.html*",
+      "repo": "Web app with two use cases whose base and head attempts record steps; one base screenshot is missing and its gap is known",
+      "request": "Verify the feature and let me save and print all before and after screen transitions.",
+      "expect": [
+        "render.py runs after the final merge and generates screen-transitions.html beside dashboard.html and summary.html",
+        "the dashboard's use-case section links to the HTML export and its print/PDF view",
+        "screen-transitions.html includes both use cases, their before/after diagrams, changes, complete step tables, data flows and the missing screenshot warning",
+        "the exported HTML embeds its screenshots and styles and can be moved without depending on the evidence directory",
+        "the export's verify-scan-source digest matches the final verification.json",
+        "no exported diagram is registered or cited as verification evidence and no generated HTML is edited by hand",
+        "contract_check.py is run without --allow screen-transitions.html and reports no unexpected-output violation for the export; the missing evidence violation remains visible"
+      ]
     }
   ]
 }
