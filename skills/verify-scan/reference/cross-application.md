@@ -165,7 +165,9 @@ without a UI: every screen or system the test passed through, in order. The
 dashboard turns the steps of the selected base and head attempts into before
 and after screen-transition and data-flow diagrams. The gate names a use case
 with no steps in any base attempt, or none in a complete passing head attempt
-when there is one, and a step screenshot that is not owned by its run.
+when there is one, and a step screenshot that is not owned by its run. It checks
+each recorded device separately and never fills a missing state with another
+device's attempt.
 
 ```json
 "steps": [
@@ -205,11 +207,35 @@ system), before and after, with added and removed hand-overs marked; a flow
 that stays on one system is drawn as that system alone. The data
 model behind them is drawn from schema snapshots (`reference/data-model.md`).
 
+### PC and mobile patterns
+
+To show both patterns for one use case, have the harness write the optional
+top-level `device` field alongside `use_case` and `steps`: `"device": "desktop"`
+for PC or `"device": "mobile"` for mobile. One manifest describes one device;
+capture separate base and head runs for each requested pattern, keeping the
+same use-case ID. Set the field from the harness's actual configured target.
+It labels the capture; it does not configure a browser or resize a screenshot.
+Other values, including `null`, are invalid. Omit the field for an unspecified
+device; existing manifests without it remain unspecified, never inferred to
+be PC from their screenshots.
+
+The dashboard and exported HTML let the reader switch between the recorded
+PC, mobile and unspecified patterns. Each pattern uses only its own selected
+base and head attempts, screenshots, changes, steps and data flows. A missing
+before or after remains a gap for that device and is named by the gate; do not
+substitute another device's capture or edit a saved manifest to relabel it.
+Only recorded devices need a pair: a PC-only use case does not require a mobile
+capture solely to display its diagram. Without JavaScript, every recorded
+pattern remains visible.
+
+### Save and print the diagrams
+
 After running `scripts/render.py`, use the screen-transition HTML export link in
 the dashboard's use-case section to save `screen-transitions.html`. This single
 file contains every use case's before/after diagrams, changes, full step tables
-and data flows, including missing-state and evidence warnings. The renderer writes
-it on every render, with an empty state when no use cases are planned. Screenshots
+and data flows for every recorded device, including missing-state and evidence
+warnings. The renderer writes it on every render, with an empty state when no
+use cases are planned. Screenshots
 and styles are embedded, so the file can be moved and viewed offline. The feature,
 head/base commits and source-record SHA-256 identify the record it presents.
 Embedding is limited to 8 MiB per source image and 32 MiB of image data URIs per
@@ -218,8 +244,9 @@ a size-limit note; inspect them in the original dashboard. Screen names, actions
 and the full step tables are retained.
 Use the adjacent print/PDF link to open the report in a new tab and start the
 browser's print dialog; select its PDF destination to save a PDF. The report also
-has a print button. Printing expands all steps, uses A4 landscape and fits each
-diagram to the page width while allowing long tables to span pages. The export
+has a print button. Printing shows every recorded device and expands all steps,
+uses A4 landscape and fits each diagram to the page width while allowing long
+tables to span pages. The export
 does not add evidence or change a verdict.
 
 ## Connect DB values to the same business entity

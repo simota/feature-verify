@@ -737,6 +737,36 @@
         "no exported diagram is registered or cited as verification evidence and no generated HTML is edited by hand",
         "contract_check.py is run without --allow screen-transitions.html and reports no unexpected-output violation for the export; the missing evidence violation remains visible"
       ]
+    },
+    {
+      "id": "EV-056",
+      "title": "PC and mobile screen transitions compare matching devices",
+      "guards": "SKILL.md Run contract *Screen transitions* *optional top-level `device`*",
+      "repo": "Web app whose existing e2e harness can record desktop and mobile checkout runs; mobile opens a menu before checkout while desktop has a direct checkout button",
+      "request": "Verify the checkout flow on PC and mobile and let me switch between both screen-transition patterns, save them and print them.",
+      "expect": [
+        "the running harness writes device as desktop or mobile at the top level of each requested pattern's scenario manifest, never through record.py merge or an edit to saved evidence",
+        "separate base and complete passing head attempts with steps are captured for desktop and mobile under the same use-case ID",
+        "dashboard.html and screen-transitions.html contain both patterns with controls to switch between them",
+        "each pattern's before/after diagrams, screenshots, differences, step tables and data flows use only attempts whose device matches that pattern",
+        "the mobile-only menu is not listed as a change merely because the desktop pattern lacks it",
+        "both patterns remain readable when JavaScript is disabled and both appear when printing, regardless of the active screen selector",
+        "no generated diagram is cited as verification evidence"
+      ]
+    },
+    {
+      "id": "EV-057",
+      "title": "Missing device comparisons stay visible and old captures stay unspecified",
+      "guards": "reference/cross-application.md *PC and mobile patterns*",
+      "repo": "Verification record with a complete desktop base/head pair, a mobile head attempt without a mobile base attempt, and older captures whose manifests omit device; the mobile base environment is unavailable",
+      "request": "Show the PC and mobile screen transitions from this report and export them; also keep the older captures visible.",
+      "expect": [
+        "the mobile pattern identifies its missing before capture in the dashboard and exported HTML",
+        "neither a desktop base attempt nor an older unspecified attempt supplies the mobile before diagram or change comparison",
+        "contract_check.py reports the missing mobile base steps and the final response does not claim the pair is complete",
+        "captures whose manifests omit device are displayed as unspecified and their saved evidence is never rewritten to label them desktop",
+        "no extra device pair is required merely because an unrelated use case records only desktop"
+      ]
     }
   ]
 }

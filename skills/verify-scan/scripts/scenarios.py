@@ -15,6 +15,7 @@ from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordErr
 
 SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
 UI_KINDS = ("ui", "admin")
+FLOW_DEVICES = ("desktop", "mobile", None)
 USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
 CHECKPOINT_KEYS = {"id", "system", "criterion", "description", "test", "expected"}
 MANIFEST_KEYS = {"use_case", "run_token", "correlation_id", "systems", "checkpoints"}
@@ -143,9 +144,11 @@ def validate_use_case(plan):
 
 def validate_manifest(manifest, plan=None, normalized=False):
     """Validate shape, preserving incomplete attempts for evaluation and reporting."""
-    require(isinstance(manifest, dict) and MANIFEST_KEYS <= set(manifest) <= MANIFEST_KEYS | {"steps"},
-            f"scenario manifest: expected {sorted(MANIFEST_KEYS)} and optionally steps")
+    require(isinstance(manifest, dict) and MANIFEST_KEYS <= set(manifest) <= MANIFEST_KEYS | {"steps", "device"},
+            f"scenario manifest: expected {sorted(MANIFEST_KEYS)} and optionally steps, device")
     ident(manifest["use_case"], "UC", "manifest.use_case")
+    if "device" in manifest:
+        require(manifest["device"] in FLOW_DEVICES[:-1], "manifest.device: expected desktop or mobile")
     for key in ("run_token", "correlation_id"):
         text(manifest[key], f"manifest.{key}")
     require(isinstance(manifest["systems"], dict), "manifest.systems: expected an object")
@@ -879,24 +882,37 @@ def demo_problems(out, record, results=None, evaluation=None, broken=None, inval
     return [f"no full happy-path demo video; run demo_video.py to present {run['id']}"]
 
 
-def flow_attempt(attempts, label):
-    """The attempt a transition diagram shows: the latest complete passing one with steps, else the latest with steps."""
-    walked = [a for a in attempts if a["run"].get("label") == label and (a.get("manifest") or {}).get("steps")]
+def flow_devices(attempts):
+    """Recorded devices in display order; absent metadata stays distinct from desktop and mobile."""
+    present = {a["manifest"].get("device") for a in attempts
+               if a["run"].get("label") in COMPARISON_LABELS and a.get("manifest") is not None}
+    return [device for device in FLOW_DEVICES if device in present]
+
+
+def flow_attempt(attempts, label, device=None):
+    """One device's latest complete passing attempt with steps, else its latest with steps."""
+    walked = [a for a in attempts if a["run"].get("label") == label and (a.get("manifest") or {}).get("steps")
+              and a["manifest"].get("device") == device]
     passing = [a for a in walked if a["status"] == "ok" or (label == "base" and a["integrity_ok"])]
     return (passing or walked or [None])[-1]
 
 
 def flow_problems(result):
-    """Every use case draws before and after transition and data-flow diagrams, so both states need recorded steps."""
+    """Each recorded device needs before and after steps; another device cannot fill a missing state."""
     problems = []
-    for state, label in (("before", "base"), ("after", "head")):
-        attempt = flow_attempt(result.get("attempts", []), label)
-        if attempt is None:
-            problems.append(f"no screen-transition steps in any {label} attempt; the e2e harness writes steps into "
-                            "its scenario manifest")
-            continue
-        if label == "head" and attempt["status"] != "ok" and any(
-                a["run"].get("label") == "head" and a["status"] == "ok" for a in result.get("attempts", [])):
-            problems.append("no complete passing head attempt recorded screen-transition steps")
-        problems.extend(f"{attempt['run_id']}: {note}" for note in attempt["flow_problems"])
+    attempts = result.get("attempts", [])
+    devices = flow_devices(attempts) or [None]
+    for device in devices:
+        prefix = f"{device}: " if device else "unspecified: " if len(devices) > 1 else ""
+        for label in reversed(COMPARISON_LABELS):
+            attempt = flow_attempt(attempts, label, device)
+            if attempt is None:
+                problems.append(f"{prefix}no screen-transition steps in any {label} attempt; "
+                                "the e2e harness writes steps into its scenario manifest")
+                continue
+            if label == "head" and attempt["status"] != "ok" and any(
+                    a["run"].get("label") == "head" and a["status"] == "ok"
+                    and (a.get("manifest") or {}).get("device") == device for a in attempts):
+                problems.append(f"{prefix}no complete passing head attempt recorded screen-transition steps")
+            problems.extend(f"{prefix}{attempt['run_id']}: {note}" for note in attempt["flow_problems"])
     return problems
