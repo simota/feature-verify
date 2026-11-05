@@ -95,7 +95,7 @@ def tspans(x, y, text_lines, step=15):
     return "".join(f'<tspan x="{x}" y="{y + i * step}">{esc(line)}</tspan>' for i, line in enumerate(text_lines))
 
 
-def svg(diagram, systems, screenshot_href, labels, prefix):
+def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True):
     """SYSTEMS: the plan's systems in order; SCREENSHOT_HREF(artifact ID) is a URL or None when not intact."""
     lanes = [system for system in systems if any(n["system"] == system["id"] for n in diagram["nodes"])]
     columns = max((n["column"] for n in diagram["nodes"]), default=0) + 1
@@ -150,8 +150,9 @@ def svg(diagram, systems, screenshot_href, labels, prefix):
                      f'<rect x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="8"/>')
         url = screenshot_href(node["screenshot"]) if node["screenshot"] else None
         if url:
-            parts.append(f'<a href="{url}"><image href="{url}" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" '
-                         f'height="{THUMB_H}" preserveAspectRatio="xMidYMin meet"/></a>')
+            image = (f'<image href="{url}" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" '
+                     f'height="{THUMB_H}" preserveAspectRatio="xMidYMin meet"/>')
+            parts.append(f'<a href="{url}">{image}</a>' if link_screenshots else image)
         else:
             missing = labels["missing"] if node["screenshot"] else kinds.get(node["system"], "")
             parts.append(f'<rect class="flow-thumb" x="{x + 6}" y="{y + 6}" width="{NODE_W - 12}" height="{THUMB_H}" rx="4"/>'

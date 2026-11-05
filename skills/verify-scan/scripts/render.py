@@ -58,6 +58,7 @@ which opens offline as a unit, and inline captions. The page carries
 <meta name="verify-scan-source" content="sha256:..."> with the digest of the
 record it was rendered from; contract_check.py compares it.
 
+Also writes screen-transitions.html, a portable view of the recorded flows with embedded screenshots and print/PDF controls.
 After the page, summary.py writes summary.html, the client-facing summary, from the same evaluation.
 Then the summary for the chat is printed: verdict counts,
 then each criterion that is not Verified with its reason, and the absolute
@@ -83,7 +84,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from contract_check import record_violations  # noqa: E402
+from contract_check import FLOW_PAGE, record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked,
     finite_number, note_cause, one_line, parse_json, percent,
@@ -287,6 +288,12 @@ TEXT["ja"].update({
     "demo_stale": "このデモは現在の証拠・判定と一致しません。生成し直してください。",
     "flow": "画面遷移図", "flow_scope": "テストが記録した手順（画面・操作・システム間の連携）から描いた、変更前（base）と変更後（head）の遷移です。記録された手順だけを示し、それ以外の導線は示しません。",
     "flow_none": "画面遷移の手順が記録されていません。テストハーネスがシナリオ manifest に steps を書くと描画されます。",
+    "flow_export": "画面遷移をHTMLで保存", "flow_print": "画面遷移を印刷 / PDF",
+    "flow_report": "画面遷移レポート", "flow_open": "この画面遷移を別ページで開く",
+    "flow_export_note": "全ユースケースの図と手順を、画像を埋め込んだHTMLで保存できます。印刷用ページからPDFとしても保存できます。",
+    "flow_image_unavailable": "画像を表示できません",
+    "flow_export_limited": "容量の上限（画像1枚8 MiB、埋め込み画像全体32 MiB）により、一部の画像を省略しています。画面名と手順はすべて掲載しています。元の画像はダッシュボードで確認できます。",
+    "flow_print_note": "印刷時は図を用紙幅に合わせます。長い図の操作名は下の手順表で確認できます。ブラウザの印刷先でPDF保存を選べます。",
     "flow_no_state": "この状態の手順は記録されていません", "flow_connection": "システム間の連携",
     "flow_added": "追加", "flow_removed": "削除", "flow_changes": "変更前後の差分", "flow_same": "画面と遷移に差はありません。",
     "flow_steps": "すべての手順", "flow_screen": "画面", "flow_action": "操作", "flow_next": "遷移先",
@@ -336,6 +343,12 @@ TEXT["en"].update({
     "demo_stale": "This demo no longer matches the evidence or verdicts. Generate it again.",
     "flow": "Screen transitions", "flow_scope": "Drawn from the steps the tests recorded (screens, actions and connections between systems), before (base) and after (head). Only recorded steps appear; no other path is implied.",
     "flow_none": "No screen-transition steps were recorded. The diagram appears when the test harness writes steps into its scenario manifest.",
+    "flow_export": "Save screen transitions as HTML", "flow_print": "Print screen transitions / PDF",
+    "flow_report": "Screen-transition report", "flow_open": "Open these transitions on a separate page",
+    "flow_export_note": "Save diagrams and steps for every use case as HTML with embedded images. The print page also supports saving as PDF.",
+    "flow_image_unavailable": "Image unavailable",
+    "flow_export_limited": "Some images were omitted to keep within the size limits (8 MiB per image, 32 MiB of embedded image data). All screen names and steps remain. View the original images in the dashboard.",
+    "flow_print_note": "Diagrams fit the page when printed. Read the full action names in the step tables below long diagrams. Choose Save as PDF in your browser's print dialog.",
     "flow_no_state": "no steps recorded in this state", "flow_connection": "connection between systems",
     "flow_added": "Added", "flow_removed": "Removed", "flow_changes": "Before → after differences", "flow_same": "Screens and transitions are unchanged.",
     "flow_steps": "Every step", "flow_screen": "Screen", "flow_action": "Action", "flow_next": "Leads to",
@@ -618,6 +631,7 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
 .flow-steps td,.flow-steps th{font-size:.875rem}
 .flow-changes li.added b{color:var(--ok)}.flow-changes li.removed b{color:var(--failed)}.flow-changes li.changed b{color:var(--weak)}
+.flow-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.flow-tools .btn{min-height:44px}
 .erd-svg{display:block;font:12px var(--mono)}.erd-table>rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}
 .erd-head{stroke:var(--line-strong)}.erd-name{fill:var(--fg);font:600 13px var(--sans)}.erd-col text{fill:var(--fg)}
 .erd-tag{fill:var(--accent)!important;font-size:10px}.erd-type{fill:var(--muted)!important}
@@ -676,7 +690,7 @@ main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height
 @media print{
 :root,:root[data-theme]{""" + LIGHT + """}
 .modal-open{overflow:visible}
-.top,.side,.toolbar,.to-top,.lb,.copy,video,.video-chapters,#demo-chapters,.video-hint,.idiff-bar .tabs,[data-empty],.filter-count,.skip-link,.report-links{display:none!important}.shell{display:block}
+.top,.side,.toolbar,.to-top,.lb,.copy,video,.video-chapters,#demo-chapters,.video-hint,.idiff-bar .tabs,[data-empty],.filter-count,.skip-link,.report-links,.flow-tools{display:none!important}.shell{display:block}
 body{background:#fff;color:var(--fg)}main{max-width:none;width:auto;padding:0}
 .card,.hero,.attention,.lists>section,.crit,.pair,.wrap{box-shadow:none}
 .crit,.obs,.pair,.hero,.compare,.attention{break-inside:auto;overflow:visible}h2,h3,h4{break-after:avoid}
@@ -810,6 +824,48 @@ window.addEventListener("hashchange",function(){followHash(location.hash);});fol
 })();
 """
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
+
+# Reuse the dashboard's diagram styles, with a fixed light theme and a page layout
+# that keeps the full step tables readable when a large diagram is scaled down.
+FLOW_REPORT_CSS = CSS + """
+:root{--top:0px}body{background:var(--surface)}
+.flow-report main{max-width:1400px;margin:0 auto;padding:32px}
+.flow-report h1{margin:0 0 16px}.flow-report .use-case{margin:28px 0}
+.flow-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:20px 0}
+.flow-source dt{font-weight:600}.flow-source dd{margin:0;overflow-wrap:anywhere}
+.flow-contents{display:flex;flex-wrap:wrap;gap:8px 20px;padding-left:20px}
+.flow-report .flow-steps td{vertical-align:top}.flow-report footer{margin-top:24px}
+@media screen and (max-width:720px){.flow-report main{padding:16px}.flow-source{grid-template-columns:1fr}}
+@media print{
+@page{size:A4 landscape;margin:12mm}
+.flow-report main{padding:0;max-width:none}.flow-report .use-case{border:0;padding:0;margin:16px 0;box-shadow:none}
+.flow-report .flow-tools,.flow-print-note,.flow-contents{display:none!important}
+.flow-report .flow{break-inside:auto}.flow-report .flow-scroll{break-inside:avoid;overflow:visible}
+.flow-report .flow-svg{width:100%;max-width:100%;height:auto;max-height:160mm}
+.flow-report .wrap{overflow:visible}.flow-report table{min-width:0;width:100%;table-layout:fixed}
+.flow-report th,.flow-report td{white-space:normal;overflow-wrap:anywhere}
+.flow-report thead{display:table-header-group}.flow-report tr{break-inside:avoid}
+.flow-report{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+"""
+
+FLOW_REPORT_SCRIPT = """
+(function(){
+var d=document,saved=null;d.documentElement.classList.add("js");
+window.addEventListener("beforeprint",function(){
+if(saved!==null)return;
+saved=Array.prototype.map.call(d.querySelectorAll("details"),function(el){var item={el:el,open:el.open};el.open=true;return item;});});
+window.addEventListener("afterprint",function(){
+if(saved===null)return;
+saved.forEach(function(item){item.el.open=item.open;});saved=null;});
+var button=d.querySelector("[data-act=print]");if(button)button.addEventListener("click",function(){window.print();});
+// Wait for embedded screenshots to finish loading before opening the print dialog.
+if(location.hash==="#print")window.addEventListener("load",function(){window.print();},{once:true});
+})();
+"""
+FLOW_REPORT_SCRIPT_HASH = base64.b64encode(hashlib.sha256(FLOW_REPORT_SCRIPT.encode()).digest()).decode()
+MAX_FLOW_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_FLOW_EMBED_BYTES = 32 * 1024 * 1024  # encoded URLs emitted, including repeated images
 
 
 def counted(t, key, n):
@@ -1587,7 +1643,7 @@ def demo_section(out, record, results, evaluation, broken, t):
     return "".join(parts)
 
 
-def flow_section(plan, result, arts, broken, t):
+def flow_section(plan, result, arts, broken, t, screenshot_href=None, standalone=False):
     """Before and after screen-transition diagrams of one use case, drawn from the steps its tests recorded."""
     import flow
     import scenarios
@@ -1597,11 +1653,13 @@ def flow_section(plan, result, arts, broken, t):
         return "".join(parts) + f'<p class="note weak">{esc(t["flow_none"])}</p></details>'
     graphs = {state: flow.graph(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
     changes = flow.compare(graphs["before"], graphs["after"])
-    labels = {"connection": t["flow_connection"], "missing": t["uc_missing"], "added": t["flow_added"],
+    labels = {"connection": t["flow_connection"], "missing": t["flow_image_unavailable"] if standalone else t["uc_missing"], "added": t["flow_added"],
               "removed": t["flow_removed"]}
 
     def screenshot(aid):
-        return href(arts[aid]) if aid in arts and aid not in broken else None
+        if aid not in arts or aid in broken:
+            return None
+        return screenshot_href(aid) if screenshot_href is not None else href(arts[aid])
     titles = {state: {(s["system"], s["screen"]): s["title"] for s in a["manifest"]["steps"]} if a else {}
               for state, a in chosen.items()}
     systems = {system["id"]: system["name"] for system in plan["systems"]}
@@ -1625,12 +1683,13 @@ def flow_section(plan, result, arts, broken, t):
             continue
         run = attempt["run"]
         steps = attempt["manifest"]["steps"]
-        parts.append(f' · <a href="#{esc(run["id"])}">{esc(run["id"])}</a> · {chip(attempt["status"])} · '
+        run_label = esc(run["id"]) if standalone else f'<a href="#{esc(run["id"])}">{esc(run["id"])}</a>'
+        parts.append(f' · {run_label} · {chip(attempt["status"])} · '
                      f'{esc(counted(t, "flow_count", len(steps)))}</figcaption>'
                      f'<div class="flow-scroll" tabindex="0">'
                      + flow.svg(graphs[state], plan["systems"], screenshot,
                                 {**labels, "title": f'{t["flow"]} · {plan["id"]} · {t[state]} · {run["id"]}'},
-                                f'flow-{plan["id"]}-{state}') + '</div>')
+                                f'flow-{plan["id"]}-{state}', link_screenshots=not standalone) + '</div>')
         if attempt.get("flow_problems"):
             parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in attempt["flow_problems"]) + '</ul>')
         rows = []
@@ -1638,16 +1697,120 @@ def flow_section(plan, result, arts, broken, t):
             following = steps[index] if index < len(steps) else None
             shot = step.get("screenshot")
             rows.append(f'<tr><td>#{index}</td><td>{esc(systems.get(step["system"], step["system"]))}</td>'
-                        f'<td>{link(arts.get(shot), step["title"]) if shot and screenshot(shot) else esc(step["title"])}</td>'
+                        f'<td>{link(arts.get(shot), step["title"]) if not standalone and shot and screenshot(shot) else esc(step["title"])}</td>'
                         f'<td>{esc(flow.action_text(step.get("action")))}</td>'
                         f'<td>{esc(name(flow.key(following), state)) if following else ""}</td>'
                         f'<td>{esc(step.get("checkpoint", ""))}</td></tr>')
-        parts.append(f'<details><summary>{esc(t["flow_steps"])}</summary><div class="wrap"><table class="flow-steps">'
+        parts.append(f'<details{" open" if standalone else ""}><summary>{esc(t["flow_steps"])}</summary><div class="wrap"><table class="flow-steps">'
                      f'<thead><tr><th>#</th><th>{esc(t["uc_system"])}</th><th>{esc(t["flow_screen"])}</th>'
                      f'<th>{esc(t["flow_action"])}</th><th>{esc(t["flow_next"])}</th><th>{esc(t["uc_checkpoints"])}</th></tr></thead>'
                      f'<tbody>{"".join(rows)}</tbody></table></div></details></figure>')
     parts.append(dataflow_block(plan, chosen, t))
     return "".join(parts) + "</details>"
+
+
+def flow_image_data(out, arts, broken, omitted=None):
+    """Resolve only intact raster evidence to portable data URLs, once per render.
+
+    Recheck the bytes we actually embed: an evidence file may have changed since
+    evaluation. Never embed SVG/HTML or follow a symlink outside the output.
+    """
+    from vrecord import safe_artifact_path
+    cache = {}
+    remaining = MAX_FLOW_EMBED_BYTES
+    omitted = set() if omitted is None else omitted
+
+    def resolve(aid):
+        nonlocal remaining
+        if aid in cache:
+            value = cache[aid]
+            if value is not None:
+                if len(value) > remaining:
+                    omitted.add(aid)
+                    return None
+                remaining -= len(value)
+            return value
+        art = arts.get(aid)
+        if not art or aid in broken or art.get("kind") not in IMAGE_KINDS:
+            cache[aid] = None
+            return None
+        # A single image and the final HTML both have bounded memory use. Reserve
+        # for base64 before reading, even if many large or repeated images occur.
+        size = art.get("bytes", 0)
+        if size > MAX_FLOW_IMAGE_BYTES or 4 * ((size + 2) // 3) + 23 > remaining:
+            omitted.add(aid)
+            cache[aid] = None
+            return None
+        cache[aid] = None
+        try:
+            path = safe_artifact_path(out, art["path"])
+            with path.open("rb") as source:
+                data = source.read(MAX_FLOW_IMAGE_BYTES + 1)
+        except (OSError, RecordError, RuntimeError):
+            return None
+        if len(data) != art.get("bytes") or hashlib.sha256(data).hexdigest() != art.get("sha256"):
+            return None
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        elif data.startswith((b"GIF87a", b"GIF89a")):
+            mime = "image/gif"
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            mime = "image/webp"
+        else:
+            return None
+        cache[aid] = "data:" + mime + ";base64," + base64.b64encode(data).decode("ascii")
+        remaining -= len(cache[aid])
+        return cache[aid]
+
+    return resolve
+
+
+def export_flow_report(out, record, results, arts, broken, t, digest, lang):
+    """A standalone, printable copy of every use case's recorded screen transitions."""
+    meta = record["meta"]
+    parts = [f'<!doctype html><html lang="{esc(lang)}" data-theme="light"><head><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width,initial-scale=1">',
+             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; '
+             f'style-src \'unsafe-inline\'; script-src \'sha256-{FLOW_REPORT_SCRIPT_HASH}\'; '
+             'base-uri \'none\'; form-action \'none\'">',
+             f'<meta name="verify-scan-source" content="sha256:{digest}">',
+             f'<title>{esc(t["flow_report"])} · {esc(meta.get("feature", ""))}</title>',
+             f'<style>{FLOW_REPORT_CSS}</style></head><body class="flow-report"><main>',
+             f'<h1>{esc(t["flow_report"])}</h1><dl class="flow-source">']
+    for key in ("feature", "head", "base"):
+        parts.append(f'<dt>{esc(t[key])}</dt><dd>{esc(meta.get(key, ""))}</dd>')
+    parts.append('</dl><div class="flow-tools js-only">'
+                 f'<button type="button" class="btn" data-act="print">{esc(t["flow_print"])}</button></div>'
+                 f'<p class="note flow-print-note">{esc(t["flow_print_note"])}</p>')
+    warning_position = len(parts)
+    parts.append("")
+    plans = record.get("use_cases", [])
+    if plans:
+        parts.append('<ul class="flow-contents">' + "".join(
+            f'<li><a href="#{esc(plan["id"])}">{esc(plan["id"])} · {esc(plan["title"])}</a></li>'
+            for plan in plans) + '</ul>')
+    else:
+        parts.append(f'<p class="note">{esc(t["flow_none"])}</p>')
+    omitted = set()
+    screenshot = flow_image_data(out, arts, broken, omitted)
+    for plan in plans:
+        result = results[plan["id"]]
+        parts.append(f'<section class="card use-case" id="{esc(plan["id"])}">'
+                     f'<h2>{esc(plan["id"])} · {esc(plan["title"])} {chip(result["status"])}</h2>')
+        if result.get("problems"):
+            parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in result["problems"]) + '</ul>')
+        if result.get("before_gaps"):
+            parts.append(f'<h3>{esc(t["uc_before_gap"])}</h3><ul class="note weak">'
+                         + "".join(f'<li>{esc(p)}</li>' for p in result["before_gaps"]) + '</ul>')
+        parts.append(flow_section(plan, result, arts, broken, t, screenshot_href=screenshot, standalone=True))
+        parts.append('</section>')
+    if omitted:
+        parts[warning_position] = f'<p class="note weak flow-export-warning">{esc(t["flow_export_limited"])}</p>'
+    parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{esc(digest)}</footer></main>'
+                 f'<script>{FLOW_REPORT_SCRIPT}</script></body></html>\n')
+    return "".join(parts)
 
 
 def dataflow_block(plan, chosen, t):
@@ -1729,7 +1892,12 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
         return ""
     import scenarios
     parts = [f'<h2 id="use-cases">{esc(t["use_cases"])} <span class="count">{len(record["use_cases"])}</span></h2>',
-             f'<p class="note">{esc(t["uc_scope"])}</p>', demo_section(out, record, results, evaluation, broken, t)]
+             f'<p class="note">{esc(t["uc_scope"])}</p>',
+             '<div class="flow-tools">'
+             f'<a class="btn" href="{FLOW_PAGE}" download="{FLOW_PAGE}">{esc(t["flow_export"])}</a>'
+             f'<a class="btn" href="{FLOW_PAGE}#print" target="_blank" rel="noopener">{esc(t["flow_print"])}</a></div>'
+             f'<p class="note">{esc(t["flow_export_note"])}</p>',
+             demo_section(out, record, results, evaluation, broken, t)]
     for plan in record["use_cases"]:
         result = results[plan["id"]]
         parts.append(f'<section class="card use-case" id="{esc(plan["id"])}">'
@@ -1741,6 +1909,8 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             parts.append(f'<details><summary>{esc(t["uc_before_gap"])}</summary><ul>'
                          + "".join(f'<li>{esc(problem)}</li>' for problem in result["before_gaps"]) + '</ul></details>')
         systems = {system["id"]: system for system in plan["systems"]}
+        parts.append(f'<p class="flow-tools"><a href="{FLOW_PAGE}#{esc(plan["id"])}" '
+                     f'target="_blank" rel="noopener">{esc(t["flow_open"])}</a></p>')
         parts.append(flow_section(plan, result, arts, broken, t))
         if not result.get("attempts"):
             parts.append(f'<p class="note">{esc(t["uc_no_runs"])}</p>')
@@ -2462,11 +2632,13 @@ def render_locked(out, lang, markdown=False):
     images = [art for art in record["artifacts"] if art["kind"] in IMAGE_KINDS and art["id"] not in broken]
     parts.extend(lightbox(art, t, f"{i} / {len(images)}") for i, art in enumerate(images, 1))
     parts.append(f"<script>{SCRIPT}</script></body></html>\n")
+    atomic_write(out / FLOW_PAGE, export_flow_report(out, record, use_case_results, arts, broken, t, digest, lang))
     atomic_write(out / "dashboard.html", "".join(parts))
     from summary import render_summary
     # Redirect generation notices together: --markdown stdout is a reusable document.
     with redirect_stdout(sys.stderr if markdown else sys.stdout):
         print(one_line(f"rendered {out / 'dashboard.html'}"))
+        print(one_line(f"rendered {out / FLOW_PAGE}"))
         render_summary(out, record, evaluation, broken, gate, digest, lang)
     if markdown:
         print(pr_markdown(record, evaluation, gate, digest, t, broken))

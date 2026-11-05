@@ -205,6 +205,23 @@ system), before and after, with added and removed hand-overs marked; a flow
 that stays on one system is drawn as that system alone. The data
 model behind them is drawn from schema snapshots (`reference/data-model.md`).
 
+After running `scripts/render.py`, use the screen-transition HTML export link in
+the dashboard's use-case section to save `screen-transitions.html`. This single
+file contains every use case's before/after diagrams, changes, full step tables
+and data flows, including missing-state and evidence warnings. The renderer writes
+it on every render, with an empty state when no use cases are planned. Screenshots
+and styles are embedded, so the file can be moved and viewed offline. The feature,
+head/base commits and source-record SHA-256 identify the record it presents.
+Embedding is limited to 8 MiB per source image and 32 MiB of image data URIs per
+report, counting repeated appearances. Over-limit images show a placeholder and
+a size-limit note; inspect them in the original dashboard. Screen names, actions
+and the full step tables are retained.
+Use the adjacent print/PDF link to open the report in a new tab and start the
+browser's print dialog; select its PDF destination to save a PDF. The report also
+has a print button. Printing expands all steps, uses A4 landscape and fits each
+diagram to the page width while allowing long tables to span pages. The export
+does not add evidence or change a verdict.
+
 ## Connect DB values to the same business entity
 
 Use the application's existing test database adapter and parameterized reads.

@@ -225,7 +225,7 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 | `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head), drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems; the gate requires steps in every use case's base and passing head attempt |
 | `erd.py` | ER diagrams for `render.py`: schema snapshots (`verify-scan-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
-| `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. The chat summary uses the selected language and lists the dashboard, summary and DEMO video's full absolute paths, with an explicit status when the DEMO is unavailable; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
+| `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. Generates `screen-transitions.html` with embedded screen-transition diagrams and full steps for HTML export and printing/PDF. The chat summary uses the selected language and lists the dashboard, summary and DEMO video's full absolute paths, with an explicit status when the DEMO is unavailable; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` |
 | `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows |
 
@@ -255,6 +255,23 @@ keyboard-accessible scroll regions.
 Printing the dashboard uses the light palette, expands folded evidence and
 removes scroll-only limits from tables and text previews; the reader's expanded
 sections are restored after printing. Text preview truncation limits still apply.
+
+For screen transitions alone, `render.py` writes `screen-transitions.html`
+alongside the dashboard on every render, with an empty state when there are no
+use cases. When use cases are present, the HTML export link in the dashboard's
+use-case section saves them all in one file; the print/PDF link opens that report
+in a new tab and starts the browser's print dialog. Choose the browser's PDF destination to
+save a PDF. The export embeds its screenshots and styles for offline sharing,
+and retains before/after diagrams, changes, full step tables, data flows and
+missing-evidence notes, with the feature, commits and source-record SHA-256.
+Image embedding is limited to 8 MiB per source image and 32 MiB of image data URIs
+per report, counting repeated appearances. Over-limit images show a placeholder
+and a size-limit note; view those images in the original dashboard. Screen names,
+actions and every step remain in the export.
+Printing uses the light palette and A4 landscape, fits diagrams to the page width
+and lets long step tables continue across pages. The export presents the recorded
+transitions and does not change verification results.
+
 The final chat report always names all three deliverables: the dashboard,
 client summary and DEMO video. The artifact list resolves HTML paths against
 the output directory and uses the registered `demo_video` artifact's actual
