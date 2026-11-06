@@ -213,6 +213,11 @@ def validate_junit(junit):
                 value = case[key]
                 if not isinstance(value, str) or not value.strip():
                     raise RecordError(f"junit case.{key}: expected a string")
+        if "attachments" in case:
+            named = case["attachments"]
+            if (not isinstance(named, list) or not named
+                    or not all(isinstance(path, str) and path.strip() for path in named)):
+                raise RecordError("junit case.attachments: expected a nonempty list of paths")
         status = case.get("status")
         if not isinstance(status, str) or status not in counts:
             raise RecordError("junit case: invalid status")

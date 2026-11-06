@@ -127,7 +127,7 @@ from vrecord import (  # noqa: E402
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
-    parse_json,
+    parse_json, produced_by,
 )
 from junit import parse_junit  # noqa: E402
 from git_attributes import pinned_attributes  # noqa: E402
@@ -1315,8 +1315,14 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
           + f" artifacts={len(collected)}"
           + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
              if run.get("dirty") and args.label == "head" else "")))
+    # Which test attached each file (from the JUnit just captured), so citing a picture for a
+    # criterion starts from the test that took it rather than from its file name.
+    producers = produced_by({"runs": [run], "artifacts": collected + [
+        art for art in record["artifacts"] if art["id"] == run.get("junit_artifact")]}) if collected else {}
     for entry in collected:
-        print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"))
+        tests = "; ".join(f"{p['test']} ({p['status']})" for p in producers.get(entry["id"], []))
+        print("  " + one_line(f"{entry['id']} {entry['kind']} {entry.get('origin', '')}"
+                              + (f" <- test {tests}" if tests else "")))
     for problem in run.get("capture_problems", []):
         print(f"  problem: {one_line(problem)}")
     scenario_gap = run.get("scenario_problem")

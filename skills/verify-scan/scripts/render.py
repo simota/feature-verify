@@ -86,7 +86,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, record_violations  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
     finite_number, note_cause, one_line, parse_json, percent,
 )
 
@@ -101,6 +101,9 @@ TEXT = {
            "observations": "観察", "test": "テスト", "run": "実行", "status": "状態", "matches": "一致",
            "mismatch": "不一致", "reviewer": "レビュー", "proof": "反証済み", "proof_needed": "反証が必要", "index": "証拠一覧",
            "kind": "種類", "size": "サイズ", "dims": "寸法", "time": "時刻", "origin": "元の場所",
+           "from_test": "撮影したテスト",
+           "pair_tests_differ": "変更前と変更後の画像は別々のテストで撮影されています。同じ操作の結果を比べているか確かめてください",
+           "test_not_cited": "この基準が引用していないテストで撮影された画像です。基準の確認対象を写しているか確かめてください",
            "cited": "引用元", "uncited": "未引用", "intact": "完全", "cases": "テストケース",
            "video": "動画", "sheet": "コンタクトシート", "open": "原寸で開く", "close": "閉じる",
            "differs": "申告と証拠からの判定が異なります", "estimated": "推定", "rendered": "生成元",
@@ -176,6 +179,9 @@ TEXT = {
            "status": "Status", "matches": "matches", "mismatch": "does not match", "reviewer": "Reviewer",
            "proof": "falsified", "proof_needed": "falsification required", "index": "Evidence index", "kind": "Kind", "size": "Size",
            "dims": "Dimensions", "time": "Time", "origin": "Original location", "cited": "Cited by",
+           "from_test": "Attached by test",
+           "pair_tests_differ": "The before and after pictures were attached by different tests: check that they show the same steps",
+           "test_not_cited": "Attached by a test this criterion does not cite: check that it shows what the criterion is about",
            "uncited": "not cited", "intact": "intact", "cases": "Test cases", "video": "Video",
            "sheet": "Contact sheet", "open": "Open full size", "close": "Close",
            "differs": "The declared verdict differs from the computed one", "estimated": "estimated",
@@ -980,7 +986,13 @@ def when(art, t):
     return f't={media_time(art["at_s"])}s' + (f' ({t["estimated"]})' if art.get("at_s_estimated") else "")
 
 
-def media(art, t=None, video=None, compact=False):
+def producers(entries, t):
+    """The test cases that attached a file (vrecord.produced_by), each with its status in that run."""
+    return "".join(f'<br><span class="note from-test">{esc(t["from_test"])}: <code>{esc(e["test"])}</code> '
+                   f'{chip(e["status"])} <span class="nw">{esc(e["run"])}</span></span>' for e in entries)
+
+
+def media(art, t=None, video=None, compact=False, produced=None):
     """One captioned image or video. Images open in the CSS viewer (#lb-ID); keyframe times
     link into their video at that moment. A compact caption (filmstrips) keeps the ID and time."""
     t = t or TEXT["en"]
@@ -991,6 +1003,8 @@ def media(art, t=None, video=None, compact=False):
     if art.get("origin") and not compact:
         # Runners reuse file names per test (test-finished-1.png); the directory names the test.
         caption += f'<br><span title="{esc(art["origin"])}">{esc("/".join(Path(art["origin"]).parts[-2:]))}</span>'
+    if produced and not compact and produced.get(art["id"]):
+        caption += producers(produced[art["id"]], t)
     moment = when(art, t)
     if moment and video and "at_s" in art:
         caption += f'<br><a href="{href(video)}#t={media_time(art["at_s"])}">▶ {esc(moment)}</a>'
@@ -1198,7 +1212,8 @@ def perf_table(details, t):
             f'<th>{esc(t["status"])}</th><th>{esc(t["reason"])}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, captions_lang="ja", assessor=""):
+def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks=None, captions_lang="ja", assessor="",
+                      produced=None):
     # The headline is the verdict the report counts (a more cautious declaration wins); the alert
     # below says when the evidence alone would give another.
     parts = [f'<section class="crit v-{esc(result["effective"])}" id="{esc(c["id"])}"><div class="crit-head">'
@@ -1249,6 +1264,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
     if by_level(c, result):
         parts.append(f'<h4>{esc(t["observations"])}</h4>')
     videos = []
+    cited_here = {check["test"] for check in c.get("checks", []) if check["level"] in AUTOMATED_LEVELS}
     # Each level's before pictures sit beside its after pictures, so the change reads at a glance.
     for level, pairs in by_level(c, result):
         panes = output_panes(pairs, texts or {}, t) if level == "output" else {}
@@ -1257,7 +1273,8 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
                      f'<span class="note">{esc(note)}</span></div>')
         for state in STATES:
             cards = [observation_card(obs, st, nt, arts, broken, videos, t,
-                                      panes.get((obs.get("state", "after"), obs["artifact"])), assessor)
+                                      panes.get((obs.get("state", "after"), obs["artifact"])), assessor,
+                                      produced, cited_here)
                      for obs, (st, nt) in pairs if obs.get("state", "after") == state]
             parts.append(f'<div class="cmp-col {state}"><span class="state {state}">{esc(t[state])}</span>'
                          + ("".join(cards) or f'<p class="cmp-none">{esc(t["no_capture"])}</p>') + "</div>")
@@ -1334,7 +1351,7 @@ def disagreements(c, assessor, t):
     return "".join(lines)
 
 
-def observation_card(obs, status, note, arts, broken, videos, t, pane=None, assessor=""):
+def observation_card(obs, status, note, arts, broken, videos, t, pane=None, assessor="", produced=None, cited_tests=()):
     """One cited picture (or, for output, text) above what was expected and seen in it; its level and
     state are the column's."""
     reviewer = reviewer_kind(obs, assessor)
@@ -1346,7 +1363,7 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None, asse
         figure = (f'<figure>{pane}<figcaption>{link(art, art["id"])} · {esc(art["kind"])} · '
                   f'sha256:{esc(art["sha256"][:12])}</figcaption></figure>')
     elif art and art["id"] not in broken and art["kind"] in IMAGE_KINDS:
-        figure = media(art, t, source)
+        figure = media(art, t, source, produced=produced)
     else:
         usable = art if art and art["id"] not in broken else None
         figure = f'<p class="note">{link(usable, obs["artifact"])}</p>'
@@ -1354,6 +1371,11 @@ def observation_card(obs, status, note, arts, broken, videos, t, pane=None, asse
         videos.append(source["id"])
     verdict = t["matches"] if obs["matches"] else t["mismatch"]
     state = obs.get("state", "after")
+    entries = (produced or {}).get(obs["artifact"], []) if art else []
+    if entries and not any(sel in cited_tests for e in entries for sel in e["selectors"]):
+        # A picture another test took may still show the behaviour, but a reader should know.
+        figure += f'<p class="note alert">{esc(t["test_not_cited"])}</p>'
+
     return (f'<div class="obs {esc(state)}{"" if obs["matches"] else " mismatch"}">{figure}<dl>'
             f'<dt>{esc(t["expected"])}</dt><dd>{esc(obs["expected"])}</dd>'
             f'<dt>{esc(t["observed"])}</dt><dd>{esc(obs["observed"])}</dd>'
@@ -1522,7 +1544,7 @@ def representative(shown, displayable):
     return min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
 
 
-def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
+def comparison(record, evaluation, arts, broken, t, texts=None, out=None, produced=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
     once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
     with the regions that changed boxed and numbered."""
@@ -1582,10 +1604,15 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None):
                     body += f'<p class="mark">{mark} {esc(obs["observed"])}<span class="note">{more}</span></p>'
                 cells.append(f'<div class="{state}"><span class="state {state}">{esc(t[state])}</span>{body}</div>')
             status = result["levels"].get(level, ("missing", ""))[0]
+            # Like for like: when both pictures name the test that attached them, they should share one.
+            takers = [{e["test"] for e in (produced or {}).get(pictures[state]["id"], [])}
+                      for state in STATES if state in pictures]
+            unlike = (f'<p class="note alert pair-note">{esc(t["pair_tests_differ"])}</p>'
+                      if len(takers) == 2 and all(takers) and not takers[0] & takers[1] else "")
             pairs.append(f'<div class="pair{" wide" if wide else ""} v-{esc(result["effective"])}"><div class="pair-head">'
                          f'<a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="lvl">{esc(level)}</span>{chip(status)}'
                          f'<span class="stmt" title="{esc(c.get("statement", ""))}">{esc(c.get("statement", ""))}</span></div>'
-                         + (image_compare(f'{c["id"]}-{level}', cells, pictures, stage, diff, t) if wide else
+                         + unlike + (image_compare(f'{c["id"]}-{level}', cells, pictures, stage, diff, t) if wide else
                             f'<div class="pair-body">{"".join(cells)}</div>') + "</div>")
     if not pairs:
         return ""
@@ -2101,7 +2128,7 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
     return ''.join(parts)
 
 
-def evidence_index(record, arts, broken, cited_arts, t):
+def evidence_index(record, arts, broken, cited_arts, t, produced=None):
     # Preserve artifact/citation order while looking up each parent's derived evidence once.
     derived_citations = {}
     for art in record["artifacts"]:
@@ -2153,7 +2180,8 @@ def evidence_index(record, arts, broken, cited_arts, t):
                      f'<td class="nw" data-sort="{art["bytes"]}">{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td>'
                      f'<td>{esc(when(art, t))}</td>'
                      f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
-                     + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "") + "</td>"
+                     + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "")
+                     + (producers(produced[art["id"]], t) if produced and produced.get(art["id"]) else "") + "</td>"
                      f'<td><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
                      f'<td>{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
@@ -2161,7 +2189,7 @@ def evidence_index(record, arts, broken, cited_arts, t):
     return "".join(parts)
 
 
-def runs_section(record, arts, broken, invalid, cited_tests, t):
+def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
     parts = [f'<h2 id="runs">{esc(t["runs"])} <span class="count">{len(record["runs"])}</span></h2>'
              f'<div class="wrap"><table class="runs"><thead><tr><th>ID</th>'
              f'<th>{esc(t["level"])}</th><th>{esc(t["label"])}</th><th>{esc(t["commit"])}</th><th>{esc(t["exit"])}</th>'
@@ -2197,7 +2225,7 @@ def runs_section(record, arts, broken, invalid, cited_tests, t):
                      f'{esc(run.get("duration_s"))}</td>'
                      f'<td class="nw">{log_cell}</td><td class="note">'
                      + (f'<span class="chip failed">✕</span> {esc(problem)}' if problem else "") + "</td></tr>")
-        parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t)}</td></tr>')
+        parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t, produced)}</td></tr>')
     parts.append("</tbody></table></div>")
     return "".join(parts)
 
@@ -2213,7 +2241,7 @@ def case_bar(junit):
         f'<span class="{k}" style="width:{100 * n / total:.2f}%"></span>' for k, n in shares if n) + "</span>")
 
 
-def run_details(run, arts, broken, cited_tests, t):
+def run_details(run, arts, broken, cited_tests, t, produced=None):
     """The run's command, capture problems, JUnit cases and screenshots, folded under its table row."""
     parts = []
     cases = (run.get("junit") or {}).get("cases", [])
@@ -2258,7 +2286,7 @@ def run_details(run, arts, broken, cited_tests, t):
     media_ids = [a for a in run.get("artifacts", []) if a in arts and a not in broken
                  and arts[a]["kind"] == "screenshot"]
     if media_ids:
-        parts.append('<div class="strip">' + "".join(media(arts[a], t) for a in media_ids) + "</div>")
+        parts.append('<div class="strip">' + "".join(media(arts[a], t, produced=produced) for a in media_ids) + "</div>")
     parts.append("</details>")
     return "".join(parts)
 
@@ -2686,7 +2714,8 @@ def render_locked(out, lang, markdown=False):
     tally = verdict_tally(evaluation)
     tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t)
     texts = read_texts(out, record, broken)
-    overview = comparison(record, evaluation, arts, broken, t, texts, out)
+    produced = produced_by(record, invalid, broken)
+    overview = comparison(record, evaluation, arts, broken, t, texts, out, produced)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
                 ("recheck", t["recheck"], None),
@@ -2733,10 +2762,10 @@ def render_locked(out, lang, markdown=False):
         parts.append(f'<h2 id="details">{esc(t["details"])} <span class="count">{len(record["criteria"])}</span></h2>')
     tracks = video_tracks(record, arts, broken)
     parts.extend(criterion_section(c, evaluation[c["id"]], arts, broken, t, run_ids, texts, tracks,
-                                   record["meta"].get("lang", "ja"), meta.get("assessor", ""))
+                                   record["meta"].get("lang", "ja"), meta.get("assessor", ""), produced)
                  for c in record["criteria"])
-    parts.append(evidence_index(record, arts, broken, cited_arts, t))
-    parts.append(runs_section(record, arts, broken, uncounted, cited_tests, t))
+    parts.append(evidence_index(record, arts, broken, cited_arts, t, produced))
+    parts.append(runs_section(record, arts, broken, uncounted, cited_tests, t, produced))
     parts.append(f'<footer class="note">{esc(t["rendered"])} {RECORD} sha256:{digest}{copy_button(digest, t)}</footer></main></div>'
                  f'<button type="button" class="btn to-top js-only" data-act="top" hidden>↑ {esc(t["top"])}</button>'
                  '<p class="sr-only" role="status" data-live></p>')

@@ -177,6 +177,14 @@ counterexample. Cases with `status="notrun"`, `result="suppressed"` or
 GoogleTest's disabled cases. Failure, error and flaky child elements still
 take precedence over those attributes.
 
+A case whose `system-out` or `system-err` names files as `[[ATTACHMENT|path]]`
+lines records them, distinct and in order, as `attachments` (at most 64). The
+dashboard derives from them which test attached each collected file of the
+same run (`vrecord.produced_by`; a keyframe inherits its video's). Like every
+parsed field they must equal a re-parse of the hashed XML, and no check, level
+or verdict reads them. A record written before they were parsed is read with
+them from its XML.
+
 When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file

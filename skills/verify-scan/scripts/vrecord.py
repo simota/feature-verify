@@ -657,6 +657,55 @@ def case_selectors(case):
     return selectors + prefixed
 
 
+def case_label(case):
+    """One readable spelling of a case: `project::classname::name`, without empty parts."""
+    return "::".join(part for part in (case.get("project", ""), case.get("classname", ""), case["name"]) if part)
+
+
+def produced_by(record, invalid=None, broken=None):
+    """Which test case attached each collected file, derived from the hashed JUnit of the run that
+    collected it: {artifact ID: [{"run", "test", "status", "selectors"}]}. A keyframe or contact
+    sheet inherits its video's tests. Display and guidance only; no check or level reads it.
+
+    A case names its attachments relative to its JUnit file's directory (Playwright) or to the
+    run's working directory (Jenkins), or absolutely. A name matches only a file the same run
+    collected under that exact lexical path, so no attachment links a file of another run."""
+    invalid, broken = invalid or {}, broken or {}
+    arts = {art["id"]: art for art in record.get("artifacts", [])}
+    linked = {}
+    for run in record.get("runs", []):
+        if run["id"] in invalid or not run.get("junit") or not run.get("artifacts"):
+            continue
+        junit_art = arts.get(run.get("junit_artifact", ""))
+        if not junit_art or junit_art["id"] in broken:
+            continue
+        bases = [os.path.dirname(junit_art["origin"])] if junit_art.get("origin") else []
+        bases += [run["cwd"]] if run.get("cwd") else []
+        if not bases:
+            continue
+        origins = {}
+        for art_id in run["artifacts"]:
+            art = arts.get(art_id)
+            if art and art.get("origin") and art.get("run") == run["id"] and art_id not in broken:
+                origins.setdefault(os.path.normpath(art["origin"]), art_id)
+        for case in run["junit"]["cases"]:
+            for name in case.get("attachments", ()):
+                candidates = [name] if os.path.isabs(name) else [os.path.join(base, name) for base in bases]
+                for candidate in candidates:
+                    art_id = origins.get(os.path.normpath(candidate))
+                    if art_id:
+                        entry = {"run": run["id"], "test": case_label(case), "status": case["status"],
+                                 "selectors": case_selectors(case)}
+                        if entry not in linked.setdefault(art_id, []):
+                            linked[art_id].append(entry)
+                        break
+    for art in record.get("artifacts", []):
+        parent = art.get("derived_from")
+        if parent in linked and art["id"] not in linked and art["id"] not in broken:
+            linked[art["id"]] = linked[parent]
+    return linked
+
+
 def case_matches(test, case):
     return test in case_selectors(case)
 
@@ -784,8 +833,9 @@ def without_fields(junit, fields):
                                for case in junit["cases"]]}
 
 
-# Case fields added to the parse after records were written: (suite), then (message, suite).
-LATER_CASE_FIELDS = (("suite",), ("message", "suite"))
+# Fields a later parser reads from the same XML. Each tuple is one older recorder's omission.
+LATER_CASE_FIELDS = (("suite",), ("message", "suite"), ("attachments",), ("suite", "attachments"),
+                     ("message", "suite", "attachments"))
 
 
 def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_problems=None):
