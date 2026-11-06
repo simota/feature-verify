@@ -623,6 +623,25 @@ still compare actual bytes, allow only the pinned head's checkout conversion
 when raw bytes differ, and enforce regular-file and executable-bit requirements.
 Each later check opens a fresh reader and rereads the working copies.
 
+For how soon a unit or e2e capture notices that its test command ended, run
+`python3 scripts/benchmark_wait.py`. It runs short commands (`true`, a bare
+Python start, 30 ms and 200 ms sleeps, a shell with a background child) through
+`run_capture.execute` 40 times each and prints the mean, P50, P95, P99 and
+maximum wall time, the recorder's own CPU time per call and its peak RSS, plus
+one 0.3 s timeout. The command's own run time is inside every sample, so only
+the difference between revisions is the recorder's overhead.
+
+```sh
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/verify-scan/scripts
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/verify-scan/scripts
+```
+
+On Linux the capture waits on a pidfd, which becomes readable the moment the
+command exits; elsewhere, without `os.pidfd_open`, or for a timeout `poll(2)`
+cannot take (non-finite, negative or over about 24 days), it uses
+`Popen.wait(timeout)`, whose polling sleeps grow to 50 ms. The timeout bound,
+exit codes and process-group handling are the same on both paths.
+
 For PNG decoding and the report's difference view, run
 `python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
 cover changes across the whole image, small separate patches, visible alpha
