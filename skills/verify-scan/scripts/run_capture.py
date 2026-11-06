@@ -111,6 +111,7 @@ import os
 import platform
 import re
 import secrets
+import select
 from pathlib import Path, PurePosixPath
 import shutil
 import signal
@@ -305,10 +306,7 @@ def execute(command, cwd, log, timeout, lock_fd=None, usage=None, extra_env=None
         signal.pthread_sigmask(signal.SIG_UNBLOCK, deferred)
         if reaper is not None:
             return wait_with_usage(process, reaper, began, timeout, usage)
-        try:
-            return process.wait(timeout=timeout), False
-        except subprocess.TimeoutExpired:
-            return None, True
+        return wait_bounded(process, timeout)
     finally:
         try:
             stop_group(process)
@@ -363,6 +361,42 @@ def reap_with_usage(process):
     waiter = threading.Thread(target=reap, daemon=True)
     waiter.start()
     return waiter, reaped
+
+
+# poll(2) takes its timeout in milliseconds as a C int.
+POLL_LIMIT_S = (2 ** 31 - 1) / 1000
+
+
+def wait_bounded(process, timeout):
+    """(exit code, False) once PROCESS ends, or (None, True) after TIMEOUT seconds.
+
+    Popen.wait(timeout) polls with sleeps that grow to 50 ms, so a capture noticed a command's end
+    up to 50 ms late (about 30 ms for a command of a few tens of milliseconds). On Linux a pidfd
+    becomes readable the moment the child exits, and the child, not yet reaped, keeps its ID meanwhile.
+    Elsewhere, or for a timeout poll(2) cannot take, Popen.wait as before."""
+    pidfd = None
+    if hasattr(os, "pidfd_open") and isinstance(timeout, (int, float)) and 0 <= timeout <= POLL_LIMIT_S:
+        with contextlib.suppress(OSError):
+            pidfd = os.pidfd_open(process.pid)
+    if pidfd is None:
+        try:
+            return process.wait(timeout=timeout), False
+        except subprocess.TimeoutExpired:
+            return None, True
+    deadline = time.monotonic() + timeout
+    try:
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN)
+        ended = poller.poll(math.ceil(timeout * 1000))
+    finally:
+        os.close(pidfd)
+    if not ended:
+        return None, True
+    try:
+        # Reaps the exited child at once; the bound holds all the same.
+        return process.wait(timeout=max(0, deadline - time.monotonic())), False
+    except subprocess.TimeoutExpired:
+        return None, True
 
 
 def wait_with_usage(process, reaper, began, timeout, usage):
