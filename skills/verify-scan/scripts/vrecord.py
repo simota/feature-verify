@@ -1877,20 +1877,31 @@ def evaluate(out, record):
     return evaluate_all(out, record)[:2]
 
 
-def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True):
+def evidence_pass(out, record, junit_path_problems=None):
+    """What the captured evidence itself says, apart from any criterion: the damaged artifacts, the runs
+    that cannot count, each run's validated JUnit paths and each mutant's changed files. It depends only
+    on `runs` and `artifacts`, which no fragment can change, so a merge evaluates the record before and
+    after its fragments from one pass (`evaluate_all(..., evidence=)`)."""
+    broken = artifact_problems(out, record)
+    paths = {}
+    invalid = run_evidence_problems(out, record, broken, paths, junit_path_problems)
+    return {"broken": broken, "invalid": invalid, "paths": paths, "mutated": mutated_files(out, record, invalid)}
+
+
+def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True, evidence=None):
     """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
     parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
     Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
-    hold one (status, note) per cited item, in the criterion's order, for the report."""
+    hold one (status, note) per cited item, in the criterion's order, for the report. EVIDENCE is an
+    `evidence_pass` of this record's runs and artifacts, reused instead of hashing them again."""
     from validation import validate_record
     validate_record(record)
     runs = {r["id"]: r for r in record.get("runs", [])}
     arts = {a["id"]: a for a in record.get("artifacts", [])}
-    broken = artifact_problems(out, record)
-    paths = {}
-    invalid = run_evidence_problems(out, record, broken, paths, junit_path_problems)
-    mutated = mutated_files(out, record, invalid)
+    if evidence is None:
+        evidence = evidence_pass(out, record, junit_path_problems)
+    broken, invalid, paths, mutated = (evidence[k] for k in ("broken", "invalid", "paths", "mutated"))
     selectors = {check["test"] for criterion in record.get("criteria", [])
                  for check in criterion.get("checks", []) if check["level"] in AUTOMATED_LEVELS}
     cases = _CaseIndex(runs, paths, selectors) if selectors else None

@@ -336,6 +336,17 @@ a new output directory. Re-evaluation never reconstructs a missing mapping from
 the current filesystem or rewrites the original JUnit. Use the updated capture,
 gate and renderer together: older evaluators do not understand this optional
 mapping and cannot provide its protection.
+Because none of this can be taken back, try a fragment first with
+`record.py merge <out> <fragment> --dry-run`: it is refused or accepted exactly
+as the merge would be and writes nothing. Both print the effect: each criterion
+the fragment names or whose effective verdict moves, as
+`AC-001 Unverified → Partial · unit ok · e2e missing (no evidence cited)`,
+then the record's gate violations (`contract_check.py --no-render` apart from
+the output set) with those it adds (`+`) and resolves (`−`). A new `statement`
+or `expected` text that the client summary would show with a local path, a
+cited test name, a run or artifact ID or the assessor is refused, since neither
+can be reworded once recorded; a leak in the mutable `meta.feature` is merged
+and listed as an added violation.
 `record.py init` refuses an output directory inside the repository and a
 `--base` that resolves to the head commit. A capture whose record write fails
 removes the evidence files it copied. The dashboard's run table states why a
@@ -360,7 +371,7 @@ The record and dashboard use one shared lock and atomic writes. The internal
 | is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
 | has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
 | requires no automated level | Merging `unit` or `e2e` into its `levels` (levels may grow), with a check for it |
-| summary.html would expose a local path / a test name / a run or artifact ID / the assessor in … | The client summary shows the feature, statements and picture observations verbatim: start over in a new output directory with the text reworded (statements and expectations never change) |
+| summary.html would expose a local path / a test name / a run or artifact ID / the assessor in … | The client summary shows the feature, statements and picture observations verbatim: rewording `meta.feature`, or an observation's `observed` text that records no failure, in a later merge, or, for a statement or expectation (which never change), starting over in a new output directory with the text reworded. `record.py merge` refuses a new statement or expectation that would leak, so this arises only from text recorded before a leaking path or test name became known |
 | unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
