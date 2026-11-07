@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Create verification.json and merge criteria fragments into it.
 
-    python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT] [--previous OLD_OUT]
+    python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT] [--previous OLD_OUT] [--open]
     python3 record.py merge OUT FRAGMENT [FRAGMENT ...] [--dry-run]
 
 `init` creates OUT (which must be absent or empty, and outside REPO's work
 tree) and its verification.json, pinning `meta.head` (and `meta.base` when
 given; it must be a different commit) to full commit SHAs resolved in REPO.
-Pins come only from `init`; no fragment can change them.
+Pins come only from `init`; no fragment can change them. `init` also writes
+progress.html (progress.py), which every later save rewrites; `--open` opens it.
 
 A fragment is a JSON file written with the host's file-write tool (never a
 shell heredoc or a generated script). It may hold:
@@ -52,6 +53,7 @@ import argparse
 import os
 from pathlib import Path
 import sys
+import webbrowser
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
@@ -59,6 +61,7 @@ from vrecord import (  # noqa: E402
     observation_key, one_line, parse_json, save, utc_now, wait_for_own_children,
 )
 
+from progress import PAGE as PROGRESS_PAGE  # noqa: E402
 from validation import (  # noqa: E402
     LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta, validate_record,
 )
@@ -132,6 +135,9 @@ def init(args):
         save(out, record)
     print(one_line(f"created {out / 'verification.json'} head={meta['head'][:12]}"
                    + (f" base={meta['base'][:12]}" if "base" in meta else "")))
+    print(one_line(f"progress {(out / PROGRESS_PAGE).resolve()} (reloads itself; open it to follow the run)"))
+    if getattr(args, "open", False):
+        webbrowser.open((out / PROGRESS_PAGE).resolve().as_uri())
     if not args.lang:
         print("note: no --lang given; the report will be in Japanese (pass --lang en for English)", file=sys.stderr)
 
@@ -382,6 +388,7 @@ def main(argv=None):
     p.add_argument("--lang", choices=("ja", "en"))
     p.add_argument("--assessor")
     p.add_argument("--previous", help="the earlier output directory this one replaces (shown, never evidence)")
+    p.add_argument("--open", action="store_true", help="open progress.html in the default browser")
     p.add_argument("--require-use-cases", action="store_true",
                    help="require complete use-case coverage and saved before/after review videos")
     p.set_defaults(func=init)

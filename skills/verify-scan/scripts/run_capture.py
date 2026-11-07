@@ -131,6 +131,7 @@ from vrecord import (  # noqa: E402
     parse_json, produced_by,
 )
 from junit import parse_junit  # noqa: E402
+from progress import live  # noqa: E402
 from git_attributes import pinned_attributes  # noqa: E402
 from run_environment import child_environment, isolated_environment, normalize_port_names  # noqa: E402
 from validation import METRIC_NAME  # noqa: E402
@@ -1162,7 +1163,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         samples, capture_problems = [], []
-        with log_path.open("wb") as log:
+        with log_path.open("wb") as log, live(out, args.level, args.label, args.command, args.use_case):
             if args.level == PERF_LEVEL:
                 exit_code, timed_out = timed_repetitions(args, cwd, log, lock_fd, metrics, samples,
                                                          capture_problems, extra_env=extra_env, pass_fds=pass_fds)

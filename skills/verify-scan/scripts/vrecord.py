@@ -189,6 +189,8 @@ def save(out, record):
     from validation import validate_record
     validate_record(record)
     atomic_write(Path(out) / RECORD, json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    from progress import refresh
+    refresh(out, record)
 
 
 @contextlib.contextmanager
