@@ -82,12 +82,17 @@ class Summary(unittest.TestCase):
 
     def test_the_gate_stops_internal_text_before_it_reaches_the_client(self):
         self.init_en()
-        self.fixture.full_run()
-        statement = f"The total in {vrecord.load(self.out)['meta']['repo']}/src/cart.py is shown"
-        first = self.fixture.merge({"criteria": [{"id": "AC-001", "statement": statement,
-                                                  "levels": ["unit", "e2e", "visual", "video"],
-                                                  "expected": fixtures.EXPECTED}]})
+        plan = {"id": "AC-001", "levels": ["unit", "e2e", "visual", "video"], "expected": fixtures.EXPECTED}
+        # A path the record already knows is refused while the statement can still be reworded.
+        known = f"The total in {vrecord.load(self.out)['meta']['repo']}/src/cart.py is shown"
+        refused = self.fixture.merge({"criteria": [{**plan, "statement": known}]})
+        self.assertEqual(refused[0], 1, refused[1])
+        self.assertIn("AC-001: statement would show a client a local path in summary.html", refused[1])
+        # One that becomes known only later (the base worktree a later run works in) reaches the gate.
+        statement = f"The total in {self.fixture.tmp / 'base'}/src/cart.py is shown"
+        first = self.fixture.merge({"criteria": [{**plan, "statement": statement}]})
         self.assertEqual(first[0], 0, first[1])
+        self.fixture.full_run()
         second = self.fixture.merge({"criteria": [self.fixture.criterion(statement=statement)]})
         self.assertEqual(second[0], 0, second[1])
         self.page()

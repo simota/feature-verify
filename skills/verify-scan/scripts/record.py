@@ -2,7 +2,7 @@
 """Create verification.json and merge criteria fragments into it.
 
     python3 record.py init OUT --feature TEXT --repo REPO --head REF [--base REF] [--lang ja|en] [--assessor TEXT] [--previous OLD_OUT]
-    python3 record.py merge OUT FRAGMENT [FRAGMENT ...]
+    python3 record.py merge OUT FRAGMENT [FRAGMENT ...] [--dry-run]
 
 `init` creates OUT (which must be absent or empty, and outside REPO's work
 tree) and its verification.json, pinning `meta.head` (and `meta.base` when
@@ -35,7 +35,18 @@ and keyframes.py; a fragment that names them is refused. A fragment adds at
 most five new criteria. One merge call writes all of its fragments or none, so
 a refused call loses only the fragments passed with it.
 
-Exit codes: 0 written, 1 fragment refused (reason on stderr), 2 unreadable input.
+Statement and `expected` text is refused when the client summary would show a local path, cited test
+name, run or artifact ID or the assessor the record knows in it: neither can change once recorded, so the
+gate would stay failed in that output directory.
+
+After the merge it prints what changed: each criterion the fragments name or whose effective verdict
+moved (`AC-001 Unverified → Partial · unit ok · e2e missing (no evidence cited)`), then the record's
+gate violations (`contract_check.py --no-render` apart from the output set) with the ones added (+)
+and resolved (−). `--dry-run` refuses or accepts the fragments exactly as a merge would and prints the
+same lines, writing nothing: try a fragment with it before merging what cannot be taken back.
+
+Exit codes: 0 written (or, with --dry-run, would be written), 1 fragment refused (reason on stderr),
+2 unreadable input.
 """
 import argparse
 import os
@@ -44,8 +55,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
-    LOCK, PERF_LEVEL, RecordError, evaluate_all, failed_evidence, git, git_commit, load, locked, observation_key, one_line,
-    parse_json, save, utc_now, wait_for_own_children,
+    LOCK, PERF_LEVEL, RecordError, evaluate_all, evidence_pass, failed_evidence, git, git_commit, load, locked,
+    observation_key, one_line, parse_json, save, utc_now, wait_for_own_children,
 )
 
 from validation import (  # noqa: E402
@@ -202,9 +213,16 @@ def check_scope_kept(c, prior, failed, broken=(), unbound=()):
 
 def merge(args):
     out = Path(args.out)
-    with locked(out):
-        record = merge_locked(out, args.fragments)
-    print(one_line(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}"))
+    write = not args.dry_run
+    with locked(out, write=write):
+        record, effect = merge_locked(out, args.fragments, write=write)
+    if write:
+        print(one_line(f"merged {len(args.fragments)} fragment(s) into {out / 'verification.json'}"))
+    else:
+        print(one_line(f"dry run: {len(args.fragments)} fragment(s) would merge into "
+                       f"{out / 'verification.json'}; nothing was written"))
+    for line in effect:
+        print(one_line(line) if not line.startswith("  ") else "  " + one_line(line[2:]))
     # A typo in a cited ID is merged (a later capture may still record it) but said at once,
     # not first at the gate.
     runs = {run["id"] for run in record["runs"]}
@@ -218,13 +236,22 @@ def merge(args):
                 print(f"warning: {c['id']} cites {obs['artifact']}, which is not a recorded artifact", file=sys.stderr)
 
 
-def merge_locked(out, fragments):
+def merge_locked(out, fragments, write=True):
+    """Merge FRAGMENTS into OUT's record, all or none; with WRITE false, refuse or accept them exactly as
+    a merge would without saving. Returns (record, effect lines: `effect`)."""
+    from contract_check import exposed, leak_terms, record_violations
+    from erd import snapshots
     from scenarios import exact_equal, validate_use_case
     record = load(out)
     earlier = {c["id"]: dict(c.get("expected", {})) for c in record["criteria"]}
     unbound = {}
-    evaluation, broken, _ = evaluate_all(out, record, unbound)
+    # Runs and artifacts are the same before and after the fragments: one pass over the evidence serves both.
+    evidence = evidence_pass(out, record, unbound)
+    evaluation, broken, _ = evaluate_all(out, record, evidence=evidence)
+    schemas = snapshots(out, record, broken)
+    gate_before = list(record_violations(record, evaluation, broken, out=out, schema_snapshots=schemas))
     failed = failed_evidence(out, record, evaluation)
+    touched, frozen = [], []
     for path in fragments:
         try:
             fragment = parse_json(Path(path).read_text(encoding="utf-8"))
@@ -275,6 +302,12 @@ def merge_locked(out, fragments):
         if len(new) > MAX_NEW:
             raise RecordError(f"{path}: adds {len(new)} criteria; at most {MAX_NEW} per fragment")
         for c in fragment.get("criteria", []):
+            prior = known.get(c["id"]) or {}
+            touched.append(c["id"])
+            if "statement" in c and "statement" not in prior:
+                frozen.append((c["id"], "statement", c["statement"]))
+            frozen += [(c["id"], f"expected[{key}]", text) for key, text in c.get("expected", {}).items()
+                       if key not in prior.get("expected", {})]
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             check_budget_first(c, known.get(c["id"]), record["runs"])
             check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []), broken, unbound)
@@ -292,8 +325,48 @@ def merge_locked(out, fragments):
     record["criteria"].sort(key=lambda c: c["id"])
     if "use_cases" in record:
         record["use_cases"].sort(key=lambda p: p["id"])
-    save(out, record)
-    return record
+    # The client summary shows statements and the observations that repeat `expected`, and neither can
+    # change once recorded: text that would leak a path, test name, ID or the assessor there would keep
+    # the gate failed in this output directory for good, so it is refused while it can still be reworded.
+    terms = leak_terms(record)
+    for cid, field, text in frozen:
+        found = exposed(text, terms)
+        if found:
+            raise RecordError(f"{cid}: {field} would show a client {' and '.join(found)} in summary.html, and a "
+                              f"recorded {field.split('[')[0]} cannot change; reword it before merging")
+    after, _, _ = evaluate_all(out, record, evidence=evidence)
+    gate_after = list(record_violations(record, after, broken, out=out, schema_snapshots=schemas))
+    if write:
+        save(out, record)
+    return record, effect(record, evaluation, after, touched, gate_before, gate_after)
+
+
+def level_summary(result):
+    """Each required level's status, with the note of every one that is not ok."""
+    return " · ".join(f"{level} {status}" + ("" if status == "ok" else f" ({note})")
+                      for level, (status, note) in result["levels"].items()) or "no levels"
+
+
+def effect(record, before, after, touched, gate_before, gate_after):
+    """What a merge changes, as printed lines: each criterion it names or whose effective verdict moves
+    (from → to, then its levels), and the record's gate violations (`contract_check.py --no-render`
+    apart from the output set) it adds (+) and resolves (−)."""
+    lines = []
+    for c in record["criteria"]:
+        cid = c["id"]
+        now = after[cid]["effective"]
+        was = before.get(cid, {}).get("effective")
+        if cid not in touched and was == now:
+            continue
+        moved = (f"(new) {now}" if was is None else f"{was} → {now}" if was != now else f"{now} (unchanged)")
+        lines.append(f"{cid} {moved} · {level_summary(after[cid])}")
+    added = [v for v in dict.fromkeys(gate_after) if v not in set(gate_before)]
+    resolved = [v for v in dict.fromkeys(gate_before) if v not in set(gate_after)]
+    total = len(dict.fromkeys(gate_after))
+    lines.append(f"gate: {total} violation(s) in the record (was {len(dict.fromkeys(gate_before))})"
+                 + (f"; {len(added)} added, {len(resolved)} resolved" if added or resolved else ""))
+    lines += [f"  + {v}" for v in added] + [f"  − {v}" for v in resolved]
+    return lines
 
 
 def main(argv=None):
@@ -315,6 +388,8 @@ def main(argv=None):
     p = sub.add_parser("merge")
     p.add_argument("out")
     p.add_argument("fragments", nargs="+")
+    p.add_argument("--dry-run", action="store_true",
+                   help="check the fragments and print what they would change, writing nothing")
     p.set_defaults(func=merge)
     args = parser.parse_args(argv)
     try:

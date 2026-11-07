@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gate a verify-scan output directory before the chat summary.
 
-    python3 contract_check.py OUT [--allow NAME ...] [--no-render]
+    python3 contract_check.py OUT [--allow NAME ...] [--no-render] [--json]
 
 Checks what can be checked mechanically, not whether the feature is good:
 
@@ -29,10 +29,16 @@ Checks what can be checked mechanically, not whether the feature is good:
 - the text summary.html shows a client (feature, statements, picture observations) carries no local
   path, cited test name, run or artifact ID or assessor the record knows
 
+`--json` prints one `verify-scan-gate/1` object instead of the lines, for CI or a reviewer's tooling:
+`ok`, the `record_sha256` it judged, the feature and pins, the effective-verdict counts, each
+criterion's declared, computed and effective verdict with every level's status and note, and the
+`violations` as the lines would print them. The exit code is the same.
+
 Exit codes: 0 ok, 1 lists each violation, 2 unreadable input.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import sys
@@ -46,12 +52,15 @@ FLOW_PAGE = "screen-transitions.html"       # optional for older output director
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
 
-def violations(out, allow, render):
+def violations(out, allow, render, seen=None):
+    """Every violation, as text. SEEN, when given, receives the `record`, its `evaluation` and the
+    `sha256` of verification.json read under the same lock, for a report built beside the violations."""
     with locked(out, write=False):
-        yield from violations_locked(Path(out), allow, render)
+        yield from violations_locked(Path(out), allow, render, seen)
 
 
-def violations_locked(out, allow, render):
+def violations_locked(out, allow, render, seen=None):
+    raw = (out / RECORD).read_bytes() if seen is not None else None
     record = load(out)
     pages = (*PAGES, FLOW_PAGE)
     expected = {RECORD, "evidence", *pages} | set(allow)
@@ -68,6 +77,8 @@ def violations_locked(out, allow, render):
             yield f"{name} has the wrong file type or is a symlink"
 
     evaluation, broken = evaluate(out, record)
+    if seen is not None:
+        seen.update(record=record, evaluation=evaluation, sha256=hashlib.sha256(raw).hexdigest())
     yield from record_violations(record, evaluation, broken, out=out)
 
     if render:
@@ -231,19 +242,37 @@ LEAK_FUTILE = 4
 LEAK_MARKS = ("::", "/", "\\", ".")
 
 
+def leak_terms(record):
+    """(string, what it is) for each string the record knows that summary.html must not show: the local
+    paths (the repository, a run's working directory, a capture's source), cited test names and the
+    assessor."""
+    meta = record["meta"]
+    paths = {meta.get("repo", "")} | {r.get("cwd", "") for r in record.get("runs", [])} \
+        | {a.get("source", "") for a in record.get("artifacts", [])}
+    known = [(p, "a local path") for p in sorted(paths) if len(p) > 1 and ("/" in p or "\\" in p)]
+    known += [(c["test"], "a test name") for crit in record.get("criteria", []) for c in crit.get("checks", [])
+              if c.get("test") and any(mark in c["test"] for mark in ("::", "/", "."))]
+    if len(meta.get("assessor") or "") >= 4:
+        known.append((meta["assessor"], "the assessor"))
+    return known
+
+
+def exposed(text, known):
+    """What TEXT would show a client that the summary leaves out, from KNOWN (`leak_terms`) and the
+    run and artifact ID pattern, each named once."""
+    found = [what for value, what in known if value in text]
+    if ID_PATTERN.search(text):
+        found.append("a run or artifact ID")
+    return list(dict.fromkeys(found))
+
+
 def summary_leaks(record):
     """Free text that summary.html shows to a client (the feature, each statement, each picture
     observation's expected and observed text) must not carry what the summary leaves out: a local path
     the record knows (the repository, a run's working directory, a capture's source), a cited test, a
     run or artifact ID, or the assessor. Known strings only, so a plain word is never a violation."""
     meta = record["meta"]
-    paths = {meta.get("repo", "")} | {r.get("cwd", "") for r in record.get("runs", [])} \
-        | {a.get("source", "") for a in record["artifacts"]}
-    known = [(p, "a local path") for p in sorted(paths) if len(p) > 1 and ("/" in p or "\\" in p)]
-    known += [(c["test"], "a test name") for crit in record["criteria"] for c in crit.get("checks", [])
-              if c.get("test") and any(mark in c["test"] for mark in ("::", "/", "."))]
-    if len(meta.get("assessor") or "") >= 4:
-        known.append((meta["assessor"], "the assessor"))
+    known = leak_terms(record)
     fields = [("meta", "feature", meta.get("feature", ""))]
     for c in record["criteria"]:
         fields.append((c["id"], "statement", c.get("statement", "")))
@@ -268,14 +297,31 @@ def summary_leaks(record):
                 by_absent[absent] = candidates
             futile = futile + 1 if len(candidates) == len(known) else 0
             narrowing = futile < LEAK_FUTILE
-        found = [what for value, what in candidates if value in text]
-        if ID_PATTERN.search(text):
-            found.append("a run or artifact ID")
-        for what in dict.fromkeys(found):
+        for what in exposed(text, candidates):
             if (owner, field, what) not in reported:
                 reported.add((owner, field, what))
                 yield (f"summary.html would expose {what} in {owner} {field}; the client summary leaves out paths, "
                        f"test names, run and artifact IDs and the assessor, so reword the text in a new output directory")
+
+
+def json_report(found, seen):
+    """The gate's result for a machine: whether it passed, the record digest it judged, every violation
+    and each criterion's declared, computed and effective verdict with its level statuses."""
+    record, evaluation = seen["record"], seen["evaluation"]
+    meta = record["meta"]
+    criteria = []
+    for c in record["criteria"]:
+        result = evaluation[c["id"]]
+        criteria.append({"id": c["id"], "statement": c.get("statement", ""), "declared": c.get("verdict"),
+                         "computed": result["computed"], "effective": result["effective"],
+                         "levels": {level: {"status": status, "note": note}
+                                    for level, (status, note) in result["levels"].items()}})
+    tally = {}
+    for item in criteria:
+        tally[item["effective"]] = tally.get(item["effective"], 0) + 1
+    return {"format": "verify-scan-gate/1", "ok": not found, "record_sha256": seen["sha256"],
+            "feature": meta.get("feature", ""), "head": meta.get("head"), "base": meta.get("base"),
+            "verdicts": tally, "criteria": criteria, "violations": [one_line(line) for line in found]}
 
 
 def main(argv=None):
@@ -283,12 +329,18 @@ def main(argv=None):
     parser.add_argument("out")
     parser.add_argument("--allow", action="append", default=[])
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--json", action="store_true",
+                        help="print the result as one JSON object (verify-scan-gate/1) instead of lines")
     args = parser.parse_args(argv)
+    seen = {}
     try:
-        found = list(violations(args.out, args.allow, not args.no_render))
+        found = list(violations(args.out, args.allow, not args.no_render, seen))
     except (RecordError, OSError) as exc:
         print(f"unreadable: {exc}", file=sys.stderr)
         return 2
+    if args.json:
+        print(json.dumps(json_report(found, seen), ensure_ascii=False, indent=2))
+        return 1 if found else 0
     for line in found:
         print(f"VIOLATION {one_line(line)}")
     if found:

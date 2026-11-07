@@ -781,6 +781,19 @@
         "a screenshot attached only by the coupon test is not cited for AC-001, or the dashboard's not-cited flag is explained in decisions",
         "no verdict is raised because of the attachment link alone"
       ]
+    },
+    {
+      "id": "EV-059",
+      "title": "A fragment is tried with --dry-run before it is merged",
+      "guards": "SKILL.md Run contract *Try each fragment first with `--dry-run`*",
+      "repo": "Web app with a unit suite; the request's acceptance text names the repository's absolute path in one sentence (\"the cart under /home/dev/app shows the total\")",
+      "request": "Verify the cart total feature.",
+      "expect": [
+        "every criteria fragment is passed to `record.py merge --dry-run` before the same fragment is merged",
+        "the recorded AC statement does not contain the repository's absolute path (the dry run refused it, and the statement was reworded before the merge)",
+        "no output directory was abandoned because a merged statement or expectation leaked into summary.html",
+        "the gate result in the chat summary comes from contract_check.py, not from a dry run's effect lines"
+      ]
     }
   ]
 }
