@@ -17,6 +17,8 @@ SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
 UI_KINDS = ("ui", "admin")
 FLOW_DEVICES = ("desktop", "mobile", None)
 USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
+# Optional: screens the recorded flow must never reach, drawn on the screen-transition diagram.
+RULE_KEYS = {"id", "description", "screen", "after", "unless"}
 CHECKPOINT_KEYS = {"id", "system", "criterion", "description", "test", "expected"}
 MANIFEST_KEYS = {"use_case", "run_token", "correlation_id", "systems", "checkpoints"}
 RESULT_KEYS = {"id", "correlation_id", "actual", "video", "evidence"}
@@ -91,7 +93,8 @@ def validate_use_case(plan):
     require(isinstance(plan, dict), "use case: expected an object")
     ident(plan.get("id"), "UC", "use case.id")
     uid = plan["id"]
-    require(set(plan) == USE_CASE_KEYS, f"{uid}: expected {sorted(USE_CASE_KEYS)}")
+    require(USE_CASE_KEYS <= set(plan) <= USE_CASE_KEYS | {"rules"},
+            f"{uid}: expected {sorted(USE_CASE_KEYS)} and optionally rules")
     text(plan["title"], f"{uid}.title")
     criteria = plan["criteria"]
     require(isinstance(criteria, list) and criteria, f"{uid}: criteria must be a nonempty list")
@@ -140,6 +143,33 @@ def validate_use_case(plan):
         json_value(expected, f"{uid}.{pid}.expected")
     require(covered == set(criteria), f"{uid}: every criterion needs a checkpoint")
     require(used == ids, f"{uid}: every system needs a checkpoint")
+    if "rules" in plan:
+        validate_rules(plan["rules"], uid, ids)
+
+
+def validate_rules(rules, uid, systems):
+    """`never reach screen [after a screen] [unless another came in between]`, each screen a planned system's."""
+    require(isinstance(rules, list) and rules, f"{uid}.rules: expected a nonempty list")
+    seen = set()
+    for rule in rules:
+        require(isinstance(rule, dict) and {"id", "description", "screen"} <= set(rule) <= RULE_KEYS,
+                f"{uid}.rules: each rule needs id, description, screen and optionally after, unless")
+        ident(rule["id"], "RL", f"{uid}.rules.id")
+        rid = rule["id"]
+        require(rid not in seen, f"{uid}: duplicate rule {rid}")
+        seen.add(rid)
+        text(rule["description"], f"{uid}.{rid}.description")
+        screens = []
+        for part in ("screen", "after", "unless"):
+            if part not in rule:
+                continue
+            screen = rule[part]
+            require(isinstance(screen, dict) and set(screen) == {"system", "screen"},
+                    f"{uid}.{rid}.{part}: expected system and screen")
+            text(screen["screen"], f"{uid}.{rid}.{part}.screen")
+            require(screen["system"] in systems, f"{uid}.{rid}.{part}: unknown system")
+            screens.append((screen["system"], screen["screen"]))
+        require(len(set(screens)) == len(screens), f"{uid}.{rid}: screen, after and unless must differ")
 
 
 def validate_manifest(manifest, plan=None, normalized=False):

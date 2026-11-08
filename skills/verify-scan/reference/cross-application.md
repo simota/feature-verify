@@ -9,6 +9,7 @@ a flow crosses applications, roles, a database, an API or a background worker.
 - Freeze a use-case plan
 - Record one complete attempt
 - Record the screen transitions
+- Declare transition rules
 - Connect DB values to the same business entity
 - Flush evidence even when a test fails
 - Save and review each use-case video
@@ -206,6 +207,35 @@ The same steps give a *Data flow* view: only the hand-overs between systems
 system), before and after, with added and removed hand-overs marked; a flow
 that stays on one system is drawn as that system alone. The data
 model behind them is drawn from schema snapshots (`reference/data-model.md`).
+
+### Declare transition rules
+
+When a criterion says a screen must never be reached, or never reached in
+some situation (an order confirmed without payment, the cart shown after
+logout), state it in the plan as optional `rules`, before the first scenario
+run like the rest of the plan. Write a rule before seeing a recorded path, from
+the criterion's words, never from the diagram.
+
+```json
+"rules": [
+  {"id": "RL-001", "description": "An order is never confirmed without a payment", "screen": {"system": "shop", "screen": "confirm"}, "unless": {"system": "shop", "screen": "payment"}},
+  {"id": "RL-002", "description": "After logout the account page is never shown", "after": {"system": "shop", "screen": "logout"}, "screen": {"system": "shop", "screen": "account"}, "unless": {"system": "shop", "screen": "login"}}
+]
+```
+
+- `screen` is the forbidden screen, keyed by `system` and `screen` as in
+  `steps`. Without `after` the rule holds from the first step; with `after` it
+  opens at each visit to that screen. A visit to `unless` closes it until the
+  next `after`. The three screens differ.
+- The dashboard checks each rule against the selected base and head paths of
+  each device. A violation is drawn in red on the diagram, from the opening
+  step to the forbidden screen, which names the rule. The rule table marks each
+  rule *Fixed* (violated before, held after), *Held*, *Violated* (at head
+  only), *Still violated* or *Untested* (no head path, or its `after` screen
+  never appeared).
+- A rule checks one recorded path, not every path the product allows, and sets
+  no verdict. A violation at head is a finding: test it as a criterion's
+  check or observation. *Held* never stands in for a check.
 
 ### PC and mobile patterns
 

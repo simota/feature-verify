@@ -93,6 +93,80 @@ class Graph(unittest.TestCase):
         self.assertEqual(flow.lines("画面" * 20, 10, 9)[0], "画面画面画")
 
 
+def screen(system, name):
+    return {"system": system, "screen": name}
+
+
+class Rules(unittest.TestCase):
+    """A plan's `never reach` rules are checked against one recorded path; the first counterexample is drawn."""
+    def test_a_rule_returns_the_steps_from_its_opening_screen_to_the_forbidden_one(self):
+        steps = steps_after()
+        self.assertEqual(flow.check_rule(steps, {"screen": screen("db", "orders")}),
+                         {"violated": True, "exercised": True, "path": [1, 2, 3]})
+        self.assertEqual(flow.check_rule(steps, {"screen": screen("shop", "cart"), "after": screen("shop", "confirm")})["path"],
+                         [2, 3, 4])
+        self.assertEqual(flow.check_rule(steps, {"screen": screen("shop", "cart"), "after": screen("shop", "confirm"),
+                                                 "unless": screen("db", "orders")}),
+                         {"violated": False, "exercised": True, "path": []})
+        self.assertEqual(flow.check_rule(steps, {"screen": screen("shop", "cart"), "after": screen("shop", "error")}),
+                         {"violated": False, "exercised": False, "path": []})
+
+    def test_status_compares_base_with_head(self):
+        bad, good = {"violated": True, "exercised": True}, {"violated": False, "exercised": True}
+        idle = {"violated": False, "exercised": False}
+        for before, after, status in ((bad, good, "fixed"), (good, good, "held"), (None, good, "held"),
+                                      (good, bad, "violated"), (None, bad, "violated"), (bad, bad, "still_violated"),
+                                      (bad, idle, "untested"), (bad, None, "untested")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(flow.rule_status(before, after), status)
+
+    def test_svg_draws_the_counterexample_in_red_and_names_the_rule_on_the_forbidden_screen(self):
+        diagram = flow.graph(steps_after())
+        systems = [{"id": "shop", "name": "Shop", "kind": "ui"}, {"id": "db", "name": "DB", "kind": "database"}]
+        labels = {"title": "Flow", "connection": "c", "missing": "m", "added": "A", "removed": "R", "violation": "Violated"}
+        page = flow.svg(diagram, systems, lambda aid: None, labels, "p", violations=[("RL-001", [2, 3])])
+        self.assertEqual(page.count('class="flow-node same violation"'), 2)  # confirm and orders, not cart
+        self.assertEqual(page.count("violation\""), 3)  # the two screens and the one transition between them
+        self.assertIn("orders · #3 · Violated: RL-001</title>", page)
+        self.assertEqual(page.count('class="flow-badge flow-rule"'), 1)
+        self.assertNotIn("violation", flow.svg(diagram, systems, lambda aid: None, labels, "p"))
+
+    def test_plan_rules_are_validated(self):
+        plan = capture_fixtures.plan()
+        good = {"id": "RL-001", "description": "Never on the error page", "screen": screen("shop", "error"),
+                "after": screen("shop", "cart"), "unless": screen("admin", "order")}
+        scenarios.validate_use_case({**plan, "rules": [good]})
+        scenarios.validate_use_case(plan)
+        for rules, message in (([], "nonempty"), ([{**good, "id": "R-1"}], "RL ID"), ([good, good], "duplicate rule"),
+                               ([{**good, "screen": screen("mail", "x")}], "unknown system"),
+                               ([{**good, "after": good["screen"]}], "must differ"),
+                               ([{**good, "extra": 1}], "optionally after"),
+                               ([{**good, "screen": {"system": "shop"}}], "system and screen")):
+            with self.subTest(message=message), self.assertRaisesRegex(RecordError, message):
+                scenarios.validate_use_case({**plan, "rules": rules})
+
+    def test_dashboard_lists_each_rule_before_and_after(self):
+        plan = {**capture_fixtures.plan(), "rules": [
+            {"id": "RL-001", "description": "Checkout never ends on the error page", "screen": screen("shop", "error")},
+            {"id": "RL-002", "description": "After the admin page, never <back> to the cart",
+             "after": screen("admin", "order"), "screen": screen("shop", "cart")}]}
+        before = [{"system": "shop", "screen": "cart", "title": "Cart", "action": {"kind": "click", "label": "Checkout"}},
+                  {"system": "shop", "screen": "error", "title": "Error"}]
+        after = [*steps_after()[:3], {"system": "admin", "screen": "order", "title": "Admin",
+                                      "action": {"kind": "navigate", "label": "back"}}, steps_after()[3]]
+        chosen = {state: {"run": {"id": f"RUN-00{n}"}, "status": "ok", "manifest": {"steps": steps}}
+                  for n, (state, steps) in enumerate((("before", before), ("after", after)), 1)}
+        for lang, fixed, violated in (("en", "Fixed", "Violated #4–#5"), ("ja", "修正済み", "違反 #4–#5")):
+            page = render.flow_pattern(plan, chosen, {}, {}, render.TEXT[lang])
+            self.assertIn(f'<tr class="flow-rule-fixed"><td>RL-001</td>', page)
+            self.assertIn(f"<b>{fixed}</b>", page)
+            self.assertIn('<tr class="flow-rule-violated"><td>RL-002</td>', page)
+            self.assertIn(violated, page)
+            self.assertIn("&lt;back&gt;", page)
+            self.assertNotIn("<back>", page)
+            self.assertEqual(page.count('class="flow-badge flow-rule"'), 2)  # error before, cart after
+
+
 class Shape(unittest.TestCase):
     def manifest(self, **step):
         plan = capture_fixtures.plan()

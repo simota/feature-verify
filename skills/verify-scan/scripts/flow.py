@@ -8,6 +8,12 @@ other state's graph, and draws it as inline SVG: one swimlane per system, column
 cross-system connections dashed, every screen showing its captured screenshot. The steps table beside it
 repeats every label in full. A diagram is presentation, never evidence: it reflects only the steps the
 harness recorded, and its screenshots are hashed artifacts the test wrote.
+
+A use-case plan may also declare `rules`: a screen the flow must never reach, optionally only after another
+screen and unless a third one came in between. `check_rule` walks one recorded path and returns the first
+counterexample -- the steps from the opening screen to the forbidden one -- which `svg` draws in red. Like
+the diagram, a rule result is presentation: it covers the one recorded path, not every path the product
+allows, and never sets a verdict.
 """
 import html
 import unicodedata
@@ -54,6 +60,40 @@ def graph(steps):
     return {"nodes": list(nodes.values()), "edges": list(edges.values())}
 
 
+def ref(screen):
+    return (screen["system"], screen["screen"]) if screen else None
+
+
+def check_rule(steps, rule):
+    """The first counterexample to RULE on this recorded path.
+
+    The rule opens at step 1, or at each visit to `after` (keeping the latest one, for the shortest path);
+    a visit to `unless` closes it again. Reaching `screen` while it is open is a violation, and `path` lists
+    the step numbers from the opening step to that one. A rule with `after` whose `after` screen never
+    appears was not exercised: the path says nothing about it.
+    """
+    target, after, unless = ref(rule["screen"]), ref(rule.get("after")), ref(rule.get("unless"))
+    start, exercised = (None, False) if after else (1, True)
+    for index, step in enumerate(steps, 1):
+        here = key(step)
+        if here == after:
+            start, exercised = index, True
+        elif here == unless:
+            start = None
+        elif here == target and start is not None:
+            return {"violated": True, "exercised": True, "path": list(range(start, index + 1))}
+    return {"violated": False, "exercised": exercised, "path": []}
+
+
+def rule_status(before, after):
+    """Compare a rule's base and head results: fixed, held, violated (new at head), still_violated or untested."""
+    if after is None or not after["exercised"]:
+        return "untested"
+    if after["violated"]:
+        return "still_violated" if before and before["violated"] else "violated"
+    return "fixed" if before and before["violated"] else "held"
+
+
 def compare(before, after):
     """Mark what only one state has: an added screen or transition after, a removed one before."""
     if not before or not after:
@@ -95,8 +135,17 @@ def tspans(x, y, text_lines, step=15):
     return "".join(f'<tspan x="{x}" y="{y + i * step}">{esc(line)}</tspan>' for i, line in enumerate(text_lines))
 
 
-def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True, device=None):
-    """SYSTEMS: the plan's systems in order; SCREENSHOT_HREF(artifact ID) is a URL or None when not intact."""
+def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True, device=None, violations=()):
+    """SYSTEMS: the plan's systems in order; SCREENSHOT_HREF(artifact ID) is a URL or None when not intact.
+
+    VIOLATIONS: (rule ID, path of step numbers) pairs; their screens and transitions are drawn in red and the
+    forbidden screen names the rules that reached it."""
+    on_path = {number for _, path in violations for number in path}
+    # Edge number i runs from step i to step i + 1.
+    edge_path = {number for _, path in violations for number in path[:-1]}
+    reached = {}
+    for rule_id, path in violations:
+        reached.setdefault(path[-1], []).append(rule_id)
     # A portrait capture needs enough height to remain legible. Preserve its aspect ratio and
     # keep the existing geometry for desktop and legacy captures; no evidence is resized or recropped.
     node_w, thumb_h = (180, 320) if device == "mobile" else (NODE_W, THUMB_H)
@@ -146,13 +195,18 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
             span = max(abs(sx - dx) - 24, 120)
             text = (f'<text x="{min(sx, dx) + 12:.0f}" y="{channel - 5}">'
                     + tspans(f"{min(sx, dx) + 12:.0f}", channel - 5, lines(f"{steps} {label}".strip(), int(span // 7), 1)))
-        parts.append(f'<g class="flow-edge {change}{" connection" if edge["connection"] else ""}"><title>{esc(full)}</title>'
-                     f'<path d="{path}" marker-end="url(#{prefix}-{change})"/>{text}</text></g>')
+        bad = bool(edge_path & set(edge["steps"]))
+        parts.append(f'<g class="flow-edge {change}{" connection" if edge["connection"] else ""}{" violation" if bad else ""}">'
+                     f'<title>{esc(full)}</title>'
+                     f'<path d="{path}" marker-end="url(#{prefix}-{"removed" if bad else change})"/>{text}</text></g>')
     for node in diagram["nodes"]:
         x, y = place[node["key"]]
         change = node["change"] or "same"
         visits = ", ".join(f"#{n}" for n in node["visits"])
-        parts.append(f'<g class="flow-node {change}"><title>{esc(node["title"])} · {esc(node["screen"])} · {esc(visits)}</title>'
+        rules = [rule_id for number in node["visits"] for rule_id in reached.get(number, [])]
+        bad = " violation" if on_path & set(node["visits"]) else ""
+        parts.append(f'<g class="flow-node {change}{bad}"><title>{esc(node["title"])} · {esc(node["screen"])} · {esc(visits)}'
+                     f'{esc(" · " + labels["violation"] + ": " + ", ".join(rules)) if rules else ""}</title>'
                      f'<rect x="{x}" y="{y}" width="{node_w}" height="{node_h}" rx="8"/>')
         url = screenshot_href(node["screenshot"]) if node["screenshot"] else None
         if url:
@@ -170,6 +224,9 @@ def svg(diagram, systems, screenshot_href, labels, prefix, link_screenshots=True
                      f'{esc(" · ".join(filter(None, [visits, ", ".join(node["checkpoints"])])))}</text>')
         if change != "same":
             parts.append(f'<text class="flow-badge" x="{x + 12}" y="{y + 22}">{esc(labels[change])}</text>')
+        if rules:
+            parts.append(f'<text class="flow-badge flow-rule" x="{x + node_w - 12}" y="{y + 22}" text-anchor="end">'
+                         f'{esc(", ".join(rules))}</text>')
         parts.append("</g>")
     parts.append("</svg>")
     return "".join(parts)

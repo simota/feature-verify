@@ -307,6 +307,11 @@ TEXT["ja"].update({
     "flow_added": "追加", "flow_removed": "削除", "flow_changes": "変更前後の差分", "flow_same": "画面と遷移に差はありません。",
     "flow_steps": "すべての手順", "flow_screen": "画面", "flow_action": "操作", "flow_next": "遷移先",
     "flow_count": "{n} 手順",
+    "flow_rules": "遷移ルール", "flow_rule": "ルール", "flow_rule_status": "状態",
+    "flow_rules_scope": "ユースケース計画で宣言した「到達してはいけない画面」を、記録された手順に当てた結果です。記録された1本の経路だけを調べ、ほかの経路は保証しません。判定には使いません。",
+    "flow_rule_never": "到達しない", "flow_rule_after": "この画面の後", "flow_rule_unless": "途中にこの画面がない限り",
+    "flow_rule_violated": "違反", "flow_rule_held": "守られています", "flow_rule_unexercised": "条件の画面に到達していません",
+    "flow_rule_fixed": "修正済み", "flow_rule_still_violated": "違反が残っています", "flow_rule_untested": "未検証",
     "dataflow": "データフロー図", "dataflow_scope": "記録された手順のうち、システム間の受け渡し（API・DB・ジョブなど）だけを示します。",
     "dataflow_same": "システム間の受け渡しに差はありません。",
     "dataflow_none": "記録されたステップにシステム間の受け渡しはありません。各システムだけを示します。",
@@ -365,6 +370,11 @@ TEXT["en"].update({
     "flow_added": "Added", "flow_removed": "Removed", "flow_changes": "Before → after differences", "flow_same": "Screens and transitions are unchanged.",
     "flow_steps": "Every step", "flow_screen": "Screen", "flow_action": "Action", "flow_next": "Leads to",
     "flow_count": ("{n} step", "{n} steps"),
+    "flow_rules": "Transition rules", "flow_rule": "Rule", "flow_rule_status": "Status",
+    "flow_rules_scope": "Screens the use-case plan says the flow must never reach, checked against the recorded steps. Only the one recorded path is checked; no other path is covered. Rules set no verdict.",
+    "flow_rule_never": "never reaches", "flow_rule_after": "after", "flow_rule_unless": "unless in between",
+    "flow_rule_violated": "Violated", "flow_rule_held": "Held", "flow_rule_unexercised": "Opening screen not reached",
+    "flow_rule_fixed": "Fixed", "flow_rule_still_violated": "Still violated", "flow_rule_untested": "Untested",
     "dataflow": "Data flow", "dataflow_scope": "Only the hand-overs between systems (API, database, jobs, ...) among the recorded steps.",
     "dataflow_same": "Hand-overs between systems are unchanged.",
     "dataflow_none": "The recorded steps hand nothing over between systems; each system is shown on its own.",
@@ -401,6 +411,8 @@ FLOW_SVG_CSS = """.flow-svg{display:block;font:12px var(--sans)}
 .flow-edge path{fill:none;stroke:var(--muted);stroke-width:1.6}.flow-edge.connection path{stroke-dasharray:6 4}
 .flow-edge.added path{stroke:var(--ok);stroke-width:2.4}.flow-edge.removed path{stroke:var(--failed);stroke-width:2.4}
 .flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
+.flow-edge.violation path{stroke:var(--failed);stroke-width:3;stroke-dasharray:none}
+.flow-node.violation rect:first-of-type{stroke:var(--failed);stroke-width:3;stroke-dasharray:none}.flow-node .flow-rule{fill:var(--failed)}
 """
 CSS = """
 :root{""" + LIGHT + """;
@@ -648,6 +660,8 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
 .flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 """ + FLOW_SVG_CSS + """.flow-steps td,.flow-steps th{font-size:.875rem}
+.flow-rules td{font-size:.875rem;vertical-align:top}.flow-rule-violated b,.flow-rule-still_violated b{color:var(--failed)}
+.flow-rule-fixed b,.flow-rule-held b{color:var(--ok)}.flow-rule-untested b{color:var(--weak)}
 .flow-changes li.added b{color:var(--ok)}.flow-changes li.removed b{color:var(--failed)}.flow-changes li.changed b{color:var(--weak)}
 .flow-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.flow-tools .btn{min-height:44px}
 .erd-svg{display:block;font:12px var(--mono)}.erd-table>rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}
@@ -1783,7 +1797,10 @@ def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone
     graphs = {state: flow.graph(a["manifest"]["steps"]) if a else None for state, a in chosen.items()}
     changes = flow.compare(graphs["before"], graphs["after"])
     labels = {"connection": t["flow_connection"], "missing": t["flow_image_unavailable"] if standalone else t["uc_missing"], "added": t["flow_added"],
-              "removed": t["flow_removed"]}
+              "removed": t["flow_removed"], "violation": t["flow_rule_violated"]}
+    rules = plan.get("rules", [])
+    results = {state: {rule["id"]: flow.check_rule(a["manifest"]["steps"], rule) for rule in rules} if a else {}
+               for state, a in chosen.items()}
 
     def screenshot(aid):
         if aid not in arts or aid in broken:
@@ -1804,6 +1821,31 @@ def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone
                    f'{flow.action_text(e["action"])}' for e in changes["edges"]["removed"])]
         parts.append(f'<h4>{esc(t["flow_changes"])}</h4>' + ('<ul class="flow-changes">' + "".join(
             f'<li>{esc(item)}</li>' for item in items) + '</ul>' if items else f'<p class="note">{esc(t["flow_same"])}</p>'))
+    if rules:
+        def result(state, rule):
+            found = results[state].get(rule["id"])
+            if found is None:
+                return esc(t["flow_no_state"])
+            if found["violated"]:
+                return esc(t["flow_rule_violated"] + " " + "–".join(f"#{n}" for n in (found["path"][0], found["path"][-1])))
+            return esc(t["flow_rule_held"] if found["exercised"] else t["flow_rule_unexercised"])
+
+        def screen_name(screen):
+            return f'[{systems.get(screen["system"], screen["system"])}] {screen["screen"]}'
+        rows = []
+        for rule in rules:
+            status = flow.rule_status(results["before"].get(rule["id"]), results["after"].get(rule["id"]))
+            condition = " · ".join(filter(None, [
+                f'{t["flow_rule_never"]}: {screen_name(rule["screen"])}',
+                rule.get("after") and f'{t["flow_rule_after"]}: {screen_name(rule["after"])}',
+                rule.get("unless") and f'{t["flow_rule_unless"]}: {screen_name(rule["unless"])}']))
+            rows.append(f'<tr class="flow-rule-{status}"><td>{esc(rule["id"])}</td><td>{esc(rule["description"])}'
+                        f'<br><span class="note">{esc(condition)}</span></td><td>{result("before", rule)}</td>'
+                        f'<td>{result("after", rule)}</td><td><b>{esc(t["flow_rule_" + status])}</b></td></tr>')
+        parts.append(f'<h4>{esc(t["flow_rules"])}</h4><p class="note">{esc(t["flow_rules_scope"])}</p>'
+                     f'<div class="wrap"><table class="flow-rules"><thead><tr><th>ID</th><th>{esc(t["flow_rule"])}</th>'
+                     f'<th>{esc(t["before"])}</th><th>{esc(t["after"])}</th><th>{esc(t["flow_rule_status"])}</th></tr></thead>'
+                     f'<tbody>{"".join(rows)}</tbody></table></div>')
     for state in ("before", "after"):
         attempt = chosen[state]
         figure = esc(f'flow-figure-{prefix}-{state}')
@@ -1825,7 +1867,9 @@ def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone
                      + flow.svg(graphs[state], plan["systems"], screenshot,
                                 {**labels, "title": " · ".join(filter(None, [t["flow"], plan["id"], device_label,
                                                                               t[state], run["id"]]))},
-                                f'flow-{prefix}-{state}', link_screenshots=not standalone, device=device) + '</div>')
+                                f'flow-{prefix}-{state}', link_screenshots=not standalone, device=device,
+                                violations=[(rid, r["path"]) for rid, r in results[state].items() if r["violated"]])
+                     + '</div>')
         if attempt.get("flow_problems"):
             parts.append('<ul class="note weak">' + "".join(f'<li>{esc(p)}</li>' for p in attempt["flow_problems"]) + '</ul>')
         rows = []

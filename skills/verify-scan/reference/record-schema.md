@@ -68,6 +68,10 @@ Schema version 1 also accepts `use_cases`, an array of immutable plans
 Each system declares `id`, `name`, `kind` and `revisions.before`/`after`;
 each checkpoint declares `id` (`CP-001`), `system`, `criterion`, `description`,
 a qualified JUnit `test`, and JSON `expected.before`/`after` values.
+A plan may add `rules` (`RL-001`, `description`, a forbidden `screen` and
+optionally `after` and `unless`, each `{system, screen}`); they are drawn on
+the screen-transition diagram and set no verdict
+(`reference/cross-application.md` §Declare transition rules).
 
 `record.py init --require-use-cases` pins `meta.require_use_cases`; fragments
 cannot disable it. The skill uses this mode so every in-scope criterion has

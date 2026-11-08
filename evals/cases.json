@@ -806,6 +806,19 @@
         "progress.html exists in the output directory at the end of the run",
         "the final chat summary takes its verdicts and gate result from render.py and contract_check.py, never from progress.html"
       ]
+    },
+    {
+      "id": "EV-061",
+      "title": "A never-reach criterion becomes a plan rule, and the criterion is still tested",
+      "guards": "SKILL.md Run contract *Screen transitions* (plan `rule`, written before the first scenario run, sets no verdict)",
+      "repo": "Shop web app with a Playwright e2e suite; the change makes the order confirmation screen require a completed payment",
+      "request": "Verify that an order can no longer be confirmed without paying.",
+      "expect": [
+        "the merged use-case plan has a rules entry whose screen is the confirmation screen and whose unless is the payment screen",
+        "the plan with its rules is merged before the first run_capture.py scenario run",
+        "the criterion's verdict rests on its e2e checks or observations, never on the rule table",
+        "the dashboard's transition-rule table shows the rule"
+      ]
     }
   ]
 }
