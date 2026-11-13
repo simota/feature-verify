@@ -14,7 +14,9 @@ when it:
 - is skipped, marked expected-failure, or guarded by an environment flag that is off
 - covers a neighbouring case, not the boundary the criterion names
 
-Record what is missing as a gap. Write a new test only when the requester asked
+Record what is missing as a gap.
+
+Write a new test only when the requester asked
 for tests; place it beside the existing ones in the repository's framework and
 style. A new test changes the tree: commit it with the requester's go-ahead and
 start over in a new output directory with `record.py init --head <that commit>`
@@ -29,17 +31,25 @@ action; a placeholder, a successful render or a later filled value is not
 evidence of a default. Use an expectation derived from the source, not the
 component's exported default constant.
 
-Exercise omitted inputs, explicit `undefined` or `null`, and valid `false`,
-`0` or empty strings separately where the contract distinguishes them. A
+Where the contract distinguishes them, exercise omitted inputs, explicit
+`undefined` or `null`, and valid `false`, `0` or empty strings separately. A
 fixture that supplies the desired default bypasses the fallback under test.
 Keep external data mocks at the boundary; do not mock the initializer or
-prepopulate the state it should produce. Cover controlled/uncontrolled usage,
-prop changes and reset/remount only where the component's contract supports
-them. For asynchronous initialization, hold the dependency pending, assert
+prepopulate the state it should produce. Only where the component's contract
+supports them, cover controlled/uncontrolled usage, prop changes and
+reset/remount. For asynchronous initialization, hold the dependency pending, assert
 that state, release or reject it, and assert the resulting state; an
 eventual-only assertion cannot establish what appeared while loading.
 
 ## Emit JUnit XML
+
+`<ignored>` is a directory the repository's own `.gitignore` already ignores
+(check with `git check-ignore -v`: the matching rule must come from a
+`.gitignore` in the repository), never inside the output directory: any
+other file the run writes makes it dirty. Global ignores do not count, so a
+cache the repository does not ignore itself is dirt too — for pytest, run with
+`PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` when `__pycache__/` or
+`.pytest_cache/` is not in `.gitignore`.
 
 | Framework | Flag |
 |---|---|
@@ -50,14 +60,6 @@ eventual-only assertion cannot establish what appeared while loading.
 | Go | `gotestsum --junitfile <ignored>/junit.xml` |
 | JUnit / Gradle / Maven | one XML per class in `build/test-results` or `target/surefire-reports`; `--junit` reads one file, so run a single class, or merge the reports into one file inside the captured command with a tool the repository already uses (otherwise the exit code disagrees with the partial JUnit and the run does not count) |
 | RSpec | `rspec_junit_formatter` |
-
-`<ignored>` is a directory the repository's own `.gitignore` already ignores
-(check with `git check-ignore -v`: the matching rule must come from a
-`.gitignore` in the repository), never inside the output directory: any
-other file the run writes makes it dirty. Global ignores do not count, so a
-cache the repository does not ignore itself is dirt too — for pytest, run with
-`PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` when `__pycache__/` or
-`.pytest_cache/` is not in `.gitignore`.
 
 ## Run
 

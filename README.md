@@ -20,125 +20,13 @@ prints the record's SHA-256 with the commands to check it yourself.
 
 Design rationale: `docs/design.md` (Japanese).
 
-## Cross-application use cases and saved videos
-
-Plan a business flow once, then verify every participating system in the same
-attempt: customer app → persisted DB values → administration app → final user
-state. Each `UC-001` plan fixes its systems and before/after revisions, ordered
-checkpoints, exact JSON expectations and JUnit test identities before execution.
-The running harness records the actual values and one business-entity
-correlation ID, along with the recordings and DB/output attachments. The
-recorder binds these to the same run and hashes the saved files.
-
-Every required use case needs two complete passing head attempts and its own
-saved review videos, after and before the change. A partial base flow shows
-where the old implementation stops. A missing DB check, a different order in
-the admin screen, a skipped test or a missing/stale video prevents completion;
-results from separate attempts cannot be combined into an apparent success.
-The head movie used for completion must itself come from a complete passing
-attempt, with every UI/admin checkpoint reviewed through a raw-video keyframe
-inside that checkpoint's measured time range. The base movie similarly keeps
-reviews of the checkpoints it reached and labels the remaining gaps.
-
-`use_case_video.py` produces one silent 1280 × 720, 24 fps MP4 per selected
-attempt. The opening summary identifies the use case, Before/base or
-After/head, run, systems, checkpoint counts and recorded results before the
-details. Each planned checkpoint then has its ID/name, position, system,
-acceptance criterion, status and source evidence, followed by a side-by-side
-Expected / Actual comparison and its complete recorded video interval when
-one exists. The ending lists checkpoint and AC results, failures and gaps,
-run/commit/correlation identities and the input digest.
-
-The main result and AC effective verdicts are the shared evaluation's snapshot
-immediately before generation; saving this movie has not yet been reflected.
-An initial movie may therefore show Partial while required review movies are
-still absent. Re-render the dashboard and run the gate after generation for
-the current completion result. Movie registration does not change its input
-digest, which tracks the original evidence and judgments rather than derived
-presentations.
-
-The comparison aligns nested JSON fields and array positions, highlights
-differences and distinguishes `false`, `0`, `null`, `""` and a missing key.
-Uncaptured checkpoints say **NOT CAPTURED / 未収集**. Long values and text are
-wrapped and paginated without ellipses; card timing grows with the amount to
-read. Display differences never determine or override a verdict. Status text
-accompanies green (success), red (failure), yellow (incomplete evidence) and
-grey (not captured), so color is not the only cue. Recorded intervals retain
-their planned `start_s` / `end_s` and playback speed; annotations use a separate
-bottom band, two lines at a time, instead of covering the source application's UI.
-
-The dashboard groups evidence by use case and run. A checkpoint's chapter
-link seeks the corresponding embedded review player; with JavaScript
-disabled, it remains a timestamped MP4 link. Use Tab and Enter to activate
-links. Before and After remain separate movies: an unreached base checkpoint
-is a visible gap, and a failed head attempt remains failed even when another
-attempt passes.
-
-Raw videos, images and output remain available beside the movie. A generated
-`review_video` is a presentation of the captured evidence, not independent
-proof or a replacement for reviewing raw keyframes. Its conclusion is scoped
-to the declared use cases, checkpoints and recorded builds. SHA-256 checks,
-run ownership and the input digest still reject changed sources and stale
-movies; regenerate after evidence or judgments change, then render and gate.
-Generation that cannot preserve the full content or produce a decodable movie
-fails without registering a successful artifact.
-
-### レビュー動画の見方
-
-冒頭でユースケース、Before（base）/ After（head）、対象RUN・システム、全CPの
-件数、各ACの本文と記録済みの判定を確認できます。続いて全CPを計画順に、確認する
-内容（説明・AC本文・期待値）、実際の画面（元映像の指定区間を通常速度で再生し、
-説明は下部余白に2行ずつ）、期待値/実測値の横並び比較、実際の結果と判定・理由の
-順で表示するので、動画だけで何を検証し画面とデータがどうなったかが分かります。
-証拠IDなどの来歴は全CPの後にまとめます。
-ネスト・配列・値の型を保ち、不一致やキー欠落、未収集を文字と色で区別します。
-長い値は省略せずページ分割し、情報量に応じた表示時間を確保します。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
-ダイジェストを確認できます。
-
-主結果とAC実効判定は動画生成直前の評価で、この動画自身の保存は未反映です。
-初回生成時に必要なレビュー動画が未保存ならPartialになることがあります。
-生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
-
-ダッシュボードのCPリンクから同じRUNの埋め込み動画へ移動できます。リンクは
-キーボードでも操作でき、JavaScriptが無効でも時刻付きMP4リンクとして利用できます。
-BeforeとAfterは別動画で、baseで到達できないCPは未収集のまま表示されます。
-判定の情報源は `verification.json` であり、比較表示が成功判定を追加することは
-ありません。動画はレビュー用の派生成果物なので、元動画・キーフレーム・DBの
-実測証拠も確認してください。証拠や評価を更新したら動画を再生成し、
-ダッシュボード生成とゲート検証をやり直します。
-
-The skill initializes with `--require-use-cases`; old records and direct CLI
-calls without that option remain readable. See
-`skills/verify-scan/reference/cross-application.md` for plan/manifest examples,
-separate customer/admin contexts, read-only DB assertions, failure recording
-and commands.
-
-## UI initial values and states
-
-For UI changes, verification starts with the untouched screen as well as its
-later interactions. Inventory the affected components and their callers,
-derive expectations from the request/spec, and map each independent state to
-an acceptance criterion before reading tests. The checklist covers:
-
-- initial input values, selections, tabs/filters and enabled/disabled,
-  visible/expanded, loading and validation states;
-- omitted inputs versus valid `false`, `0`, empty strings or `null`, partial
-  data, and documented precedence between defaults, props, server data, URL
-  state and saved preferences;
-- fresh mount, pending/resolved/failed data loading, restoration,
-  reset/reopen/remount and switching records where relevant.
-
-Tests must assert the actual initial state before interaction can repair it;
-a filled form, a placeholder or a screenshot taken only after submission does
-not prove defaults. Missing assertions and unspecified defaults remain explicit
-gaps or decisions. See `skills/verify-scan/reference/ui-state.md` for the workflow.
-
-This expands the skill's coverage guidance, not the evidence gate's guarantees:
-coverage is still derived and reviewed by the agent, and only recorded evidence
-supports a verdict. Initial UI time is separate from before/after revisions;
-unchanged base/head screenshots still have the existing visual-evidence limit.
-
 ## Install
+
+Requires the Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
+The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed for
+keyframes, narration (which also needs `say` or `espeak-ng`) and use-case
+review videos. The latter need libx264, libass/subtitle support and fonts for
+the report's text. Media processing has bounded timeouts (`--timeout`).
 
 ```sh
 make link                 # symlink into every installed host's skills dir
@@ -155,41 +43,6 @@ override with `status` or `unlink`. Existing directories and links to another
 checkout are preserved.
 
 Then invoke `verify-scan` (or `/verify-scan`).
-
-## Parallel verification environments
-
-Separate clones and Git worktrees can run verification concurrently, including
-directories with the same name or at the same commit. Each `run_capture.py`
-invocation provides a unique `VERIFY_SCAN_NAMESPACE`, `COMPOSE_PROJECT_NAME`,
-temporary workspace and browser-profile directory to its command. Request
-ports with repeatable options such as `--port web --port api`; the child then
-receives `VERIFY_SCAN_PORT_WEB` / `VERIFY_SCAN_URL_WEB` and the equivalent API
-variables. Allocations are leased across verify-scan processes on the host
-until the capture ends, independently of each checkout's `TMPDIR`.
-
-If the default `/tmp` storage is unavailable, set `VERIFY_SCAN_STATE_DIR` to
-an existing writable directory outside all checkouts. Every concurrent capture
-on the same host/user must use the same setting: it is the common parent for
-runtime directories and the port-lease registry, not a per-checkout directory.
-
-Connect application settings and test clients to these values: arbitrary
-`PORT`, database URLs, Redis keys, fixed Compose container/volume names and
-absolute test URLs are not automatically rewritten. Set Playwright's
-`reuseExistingServer: false`, start services inside the captured command, and
-clean up only that capture's resources. A port claimed by an unrelated process
-must fail startup rather than redirect tests to an existing server. The run's
-`environment` metadata records its allocation for diagnosis.
-
-Allocate a unique external scratch root for each verification and put its
-report, fragments and head/base/mutant worktrees in separate children. The
-same checkout remains serialized to protect fixed JUnit/media paths; use
-separate worktrees for simultaneous captures. Perf warmups and repetitions in
-one capture share its environment, while successive captures get fresh ones.
-Runtime temp/profile directories are removed afterward, so evidence still goes
-to the checkout's ignored paths before the recorder copies it into the report.
-
-See `skills/verify-scan/reference/parallel-execution.md` for the environment
-variables, Playwright wiring, Compose/data isolation and teardown workflow.
 
 ## Scripts
 
@@ -238,6 +91,22 @@ feature was verified; failed criteria, changed evidence and open gate issues
 still take priority. The client summary derives its next steps from structured
 verification states and never copies internal notes, commands or test names.
 
+The final chat report always names all three deliverables: the dashboard,
+client summary and DEMO video. The artifact list resolves HTML paths against
+the output directory and uses the registered `demo_video` artifact's actual
+path, preserving spaces and non-ASCII characters. An absent DEMO keeps its
+entry with a capture/generation step instead of an invented filename; a stale,
+missing or damaged saved video is explicitly marked for regeneration or as
+unavailable. These handoff paths are separate from the client summary's
+content, which continues to exclude internal paths.
+
+The Markdown report includes successful and out-of-scope requirements as well
+as pending work, and preserves record text literally, including HTML-like text
+and Markdown punctuation. With `--markdown`, stdout contains only the report;
+file-generation notices and the full artifact-path list go to stderr, so
+redirecting stdout produces a document ready to paste into a PR without local
+output paths. The final chat handoff includes that artifact list separately.
+
 Both HTML reports provide section navigation and a keyboard skip link to the
 main content. The dashboard shows the number of criteria matching its filters
 and a reset control. Following a criterion link reveals its details even when
@@ -263,14 +132,16 @@ For screen transitions alone, `render.py` writes `screen-transitions.html`
 alongside the dashboard on every render, with an empty state when there are no
 use cases. When use cases are present, the HTML export link in the dashboard's
 use-case section saves them all in one file; the print/PDF link opens that report
-in a new tab and starts the browser's print dialog. Choose the browser's PDF destination to
-save a PDF. The export embeds its screenshots and styles for offline sharing,
-and retains before/after diagrams, changes, full step tables, data flows and
+in a new tab and starts the browser's print dialog. Choose the browser's PDF
+destination to save a PDF. The export embeds its screenshots and styles for
+offline sharing, and retains before/after diagrams, changes, full step tables, data flows and
 missing-evidence notes, with the feature, commits and source-record SHA-256.
+
 Each recorded screen-transition diagram also has its own "Save this diagram as
 SVG" button in that report (the dashboard links to it from every diagram): the
 single file holds the whole drawing with its screenshots, styles and a heading
 naming the use case, device and state, and fits the browser window when opened.
+
 To record PC and mobile patterns, have the test harness write the optional
 top-level `device` field in its scenario manifest as `desktop` or `mobile`,
 using separate captures at base and head for each requested device. The dashboard
@@ -279,35 +150,162 @@ changes, step tables and data flows compare only the same device. Existing
 manifests without `device` remain unspecified, never assumed to be PC. A missing
 before or after capture is shown for that device and cannot be filled by another
 pattern. Without JavaScript, and when printing, all recorded patterns are visible.
+
 Image embedding is limited to 8 MiB per source image and 32 MiB of image data URIs
 per report, counting repeated appearances. Over-limit images show a placeholder
 and a size-limit note; view those images in the original dashboard. Screen names,
-actions and every step remain in the export.
-Printing uses the light palette and A4 landscape, fits diagrams to the page width
-and lets long step tables continue across pages. The export presents the recorded
-transitions and does not change verification results.
+actions and every step remain in the export. Printing uses the light palette and
+A4 landscape, fits diagrams to the page width and lets long step tables continue
+across pages.
 
-The final chat report always names all three deliverables: the dashboard,
-client summary and DEMO video. The artifact list resolves HTML paths against
-the output directory and uses the registered `demo_video` artifact's actual
-path, preserving spaces and non-ASCII characters. An absent DEMO keeps its
-entry with a capture/generation step instead of an invented filename; a stale,
-missing or damaged saved video is explicitly marked for regeneration or as
-unavailable. These handoff paths are separate from the client summary's
-content, which continues to exclude internal paths.
+## Cross-application use cases and saved videos
 
-The Markdown report includes successful and out-of-scope requirements as well
-as pending work, and preserves record text literally, including HTML-like text
-and Markdown punctuation. With `--markdown`, stdout contains only the report;
-file-generation notices and the full artifact-path list go to stderr, so
-redirecting stdout produces a document ready to paste into a PR without local
-output paths. The final chat handoff includes that artifact list separately.
+The skill initializes with `--require-use-cases`; old records and direct CLI
+calls without that option remain readable. See
+`skills/verify-scan/reference/cross-application.md` for plan/manifest examples,
+separate customer/admin contexts, read-only DB assertions, failure recording
+and commands.
 
-Python 3.9+ standard library and `git` 2.30+ on POSIX systems (Linux/macOS).
-The recorder uses `fcntl` locks and process groups. `ffmpeg` is needed for
-keyframes, narration (which also needs `say` or `espeak-ng`) and use-case
-review videos. The latter need libx264, libass/subtitle support and fonts for
-the report's text. Media processing has bounded timeouts (`--timeout`).
+Plan a business flow once, then verify every participating system in the same
+attempt: customer app → persisted DB values → administration app → final user
+state. Each `UC-001` plan fixes its systems and before/after revisions, ordered
+checkpoints, exact JSON expectations and JUnit test identities before execution.
+The running harness records the actual values and one business-entity
+correlation ID, along with the recordings and DB/output attachments. The
+recorder binds these to the same run and hashes the saved files.
+
+Every required use case needs two complete passing head attempts and its own
+saved review videos, after and before the change. A partial base flow shows
+where the old implementation stops. A missing DB check, a different order in
+the admin screen, a skipped test or a missing/stale video prevents completion;
+results from separate attempts cannot be combined into an apparent success.
+The head movie used for completion must itself come from a complete passing
+attempt, with every UI/admin checkpoint reviewed through a raw-video keyframe
+inside that checkpoint's measured time range. The base movie similarly keeps
+reviews of the checkpoints it reached and labels the remaining gaps.
+
+`use_case_video.py` produces one silent 1280 × 720, 24 fps MP4 per selected
+attempt. The opening summary identifies the use case, Before/base or
+After/head, run, systems, checkpoint counts and recorded results before the
+details. Each planned checkpoint then has its ID/name, position, system,
+acceptance criterion, status and source evidence, followed by a side-by-side
+Expected / Actual comparison and its complete recorded video interval when
+one exists. The ending lists checkpoint and AC results, failures and gaps,
+run/commit/correlation identities and the input digest.
+
+The movie shows the main result and AC effective verdicts as the shared
+evaluation computed them immediately before generation, without this movie, so
+a first movie may show Partial while required review movies are still absent.
+Re-render the dashboard and run the gate after generation for the current
+completion result. Movie registration does not change its input digest, which
+tracks the original evidence and judgments rather than derived presentations.
+
+The comparison aligns nested JSON fields and array positions, highlights
+differences and distinguishes `false`, `0`, `null`, `""` and a missing key.
+Uncaptured checkpoints say **NOT CAPTURED / 未収集**. Long values and text are
+wrapped and paginated without ellipses; card timing grows with the amount to
+read. Display differences never determine or override a verdict. Status text
+accompanies green (success), red (failure), yellow (incomplete evidence) and
+grey (not captured), so color is not the only cue. Recorded intervals retain
+their planned `start_s` / `end_s` and playback speed; annotations use a separate
+bottom band, two lines at a time, instead of covering the source application's UI.
+
+The dashboard groups evidence by use case and run. A checkpoint's chapter
+link seeks the corresponding embedded review player; with JavaScript
+disabled, it remains a timestamped MP4 link. Use Tab and Enter to activate
+links. Before and After remain separate movies: an unreached base checkpoint
+is a visible gap, and a failed head attempt remains failed even when another
+attempt passes.
+
+Raw videos, images and output remain available beside the movie. A generated
+`review_video` is a presentation of the captured evidence, not independent
+proof or a replacement for reviewing raw keyframes. Its conclusion is scoped
+to the declared use cases, checkpoints and recorded builds. SHA-256 checks,
+run ownership and the input digest still reject changed sources and stale
+movies; regenerate after evidence or judgments change.
+Generation that cannot preserve the full content or produce a decodable movie
+fails without registering a successful artifact.
+
+### レビュー動画の見方
+
+冒頭でユースケース、Before（base）/ After（head）、対象RUN・システム、全CPの
+件数、各ACの本文と記録済みの判定を確認できます。続いて全CPを計画順に、確認する
+内容（説明・AC本文・期待値）、実際の画面（元映像の指定区間を通常速度で再生し、
+説明は下部余白に2行ずつ）、期待値/実測値の横並び比較、実際の結果と判定・理由の
+順で表示します。
+証拠IDなどの来歴は全CPの後にまとめます。
+ネスト・配列・値の型を保ち、不一致やキー欠落、未収集を文字と色で区別します。
+長い値は省略せずページ分割し、情報量に応じた表示時間を確保します。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
+ダイジェストを確認できます。
+
+主結果とAC実効判定は動画生成直前の評価で、この動画自身の保存は未反映です。
+初回生成時に必要なレビュー動画が未保存ならPartialになることがあります。
+生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
+
+ダッシュボードのCPリンクから同じRUNの埋め込み動画へ移動できます。リンクは
+キーボードでも操作でき、JavaScriptが無効でも時刻付きMP4リンクとして利用できます。
+BeforeとAfterは別動画で、baseで到達できないCPは未収集のまま表示されます。
+判定の情報源は `verification.json` であり、比較表示が成功判定を追加することは
+ありません。動画はレビュー用の派生成果物なので、元動画・キーフレーム・DBの
+実測証拠も確認してください。証拠や評価を更新したら動画を再生成します。
+
+## UI initial values and states
+
+For UI changes, verification starts with the untouched screen as well as its
+later interactions. Inventory the affected components and their callers,
+derive expectations from the request/spec, and map each independent state to
+an acceptance criterion before reading tests. The checklist covers:
+
+- initial input values, selections, tabs/filters and enabled/disabled,
+  visible/expanded, loading and validation states;
+- omitted inputs versus valid `false`, `0`, empty strings or `null`, partial
+  data, and documented precedence between defaults, props, server data, URL
+  state and saved preferences;
+- fresh mount, pending/resolved/failed data loading, restoration,
+  reset/reopen/remount and switching records where relevant.
+
+Tests must assert the actual initial state before interaction can repair it;
+a filled form, a placeholder or a screenshot taken only after submission does
+not prove defaults. Missing assertions and unspecified defaults remain explicit
+gaps or decisions. See `skills/verify-scan/reference/ui-state.md` for the workflow.
+
+The gate does not check this coverage; the agent derives and reviews it. Initial UI time is separate from before/after revisions;
+unchanged base/head screenshots still have the existing visual-evidence limit.
+
+## Parallel verification environments
+
+Separate clones and Git worktrees can run verification concurrently, including
+directories with the same name or at the same commit. Each `run_capture.py`
+invocation provides a unique `VERIFY_SCAN_NAMESPACE`, `COMPOSE_PROJECT_NAME`,
+temporary workspace and browser-profile directory to its command. Request
+ports with repeatable options such as `--port web --port api`; the child then
+receives `VERIFY_SCAN_PORT_WEB` / `VERIFY_SCAN_URL_WEB` and the equivalent API
+variables. Allocations are leased across verify-scan processes on the host
+until the capture ends, independently of each checkout's `TMPDIR`.
+
+If the default `/tmp` storage is unavailable, set `VERIFY_SCAN_STATE_DIR` to
+an existing writable directory outside all checkouts. Every concurrent capture
+on the same host/user must use the same setting: it is the common parent for
+runtime directories and the port-lease registry, not a per-checkout directory.
+
+Connect application settings and test clients to these values: arbitrary
+`PORT`, database URLs, Redis keys, fixed Compose container/volume names and
+absolute test URLs are not automatically rewritten. Set Playwright's
+`reuseExistingServer: false`, start services inside the captured command, and
+clean up only that capture's resources. A port claimed by an unrelated process
+must fail startup rather than redirect tests to an existing server. The run's
+`environment` metadata records its allocation for diagnosis.
+
+Allocate a unique external scratch root for each verification and put its
+report, fragments and head/base/mutant worktrees in separate children. The
+same checkout remains serialized to protect fixed JUnit/media paths; use
+separate worktrees for simultaneous captures. Perf warmups and repetitions in
+one capture share its environment, while successive captures get fresh ones.
+Runtime temp/profile directories are removed afterward, so evidence still goes
+to the checkout's ignored paths before the recorder copies it into the report.
+
+See `skills/verify-scan/reference/parallel-execution.md` for the environment
+variables, Playwright wiring, Compose/data isolation and teardown workflow.
 
 ## Evidence integrity and limits
 
@@ -354,6 +352,19 @@ Behaviour cases for the skill text itself live in `evals/cases.json`
 
 ### Performance measurements
 
+The [2026-11-04 optimization report](docs/performance-20261104.md) records the
+comparison conditions, accepted changes, rejected candidates and verification
+limits. Synthetic timings are not application response-time guarantees.
+
+Most benchmarks below compare two revisions the same way: run the same script
+for both revisions, keep the workload options identical, run the commands
+sequentially without other tests, and compare the digests named for the
+benchmark before interpreting medians and individual samples. This applies as
+written to the evaluation, perf, scenario, artifact-registration, base-copy,
+video-track, image, PNG-filter and demo-subtitle benchmarks; the perf, scenario,
+artifact-registration, base-copy, video-track and PNG-filter benchmarks use the
+new checkout's script for both. The others state their own steps.
+
 Run `python3 scripts/benchmark.py` to measure evidence evaluation with 1,000
 JUnit cases in each of three captured runs and 50 proof checks, plus equality
 and display-diff comparisons of two 1280×720 pictures. It uses only Python's
@@ -362,14 +373,13 @@ with all five timing samples and their medians. Setup and capture are excluded
 from the timings; evaluation still validates the record, hashes every artifact
 and reparses captured JUnit on every sample. Image equality is measured with
 both empty and populated decode caches; display differences use populated caches.
-The operating system's file cache is not cleared.
-
-To compare revisions, run this same benchmark script once per revision and
-pass `--scripts /absolute/path/to/checkout/skills/verify-scan/scripts`. Keep the
-machine and `--cases`, `--checks`, and `--samples` options identical, run the
-commands sequentially without other tests running, and check that both
-`evaluation_digest` and `image_diff_digest` match before comparing timings. These are synthetic
+The operating system's file cache is not cleared. These are synthetic
 workloads, not estimates of application test, browser, or video-encoding time.
+
+To compare revisions, pass
+`--scripts /absolute/path/to/checkout/skills/verify-scan/scripts` for each, keep
+the machine as well as `--cases`, `--checks`, and `--samples` identical, and
+check that both `evaluation_digest` and `image_diff_digest` match.
 
 Case lookup uses an index local to each evaluation, with additional memory
 proportional to the matching requested selectors and cases with a selected
@@ -418,12 +428,9 @@ python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --sampl
   --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/perf-after.json
 ```
 
-Use the same new script for both revisions, keep all workload options identical,
-and run sequentially without other tests. Compare each scenario's input and
-result digests before interpreting medians and individual timing samples.
-`--runs` sets the number of head runs and the number of base runs in the main
+Compare each scenario's input and result digests. `--runs` sets the number of head runs and the number of base runs in the main
 workload; `--repetitions` sets samples per run, while `--samples` sets timing
-repetitions. These are synthetic helper timings, not end-to-end scan times.
+repetitions.
 
 A fully comparable metric reuses its pooled comparison instead of repeating
 the same statistics in the per-machine regression search. Mixed machines or
@@ -435,13 +442,13 @@ Its default workload captures three scenario runs with 1,000 JUnit cases and 50
 API checkpoints each, plus a before/after pair of schema snapshots with 100
 tables, 20 columns and 20 foreign keys per table. It measures complete evidence
 evaluation (including loading the record), rendering both HTML pages, and schema
-validation separately. The synthetic scenario intentionally omits reviewed videos
-and remains Partial; the benchmark checks that both head attempts and the base
+validation separately. The synthetic scenario intentionally omits reviewed
+videos and remains Partial; the benchmark checks that both head attempts and the base
 attempt retain valid evidence. Capture and digest comparisons are outside the
 timed sections.
 
-To compare revisions against exactly the same evidence, use this script from the
-new checkout for both commands and keep the same absolute `--fixture` directory:
+To compare revisions against exactly the same evidence, keep the same absolute
+`--fixture` directory:
 
 ```sh
 python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
@@ -452,12 +459,16 @@ python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixt
 
 The first command creates the fixture; later commands reuse it without changing
 its record. Keep `--cases`, `--checkpoints`, `--tables` and `--samples` identical,
-run sequentially without other tests, and compare `record_digest`,
-`evaluation_digest`, `dashboard_digest`, `summary_digest`, `gate_digest` and
-`schema_digest` before interpreting the timings. A fixture with different settings
+and compare `record_digest`, `evaluation_digest`, `dashboard_digest`,
+`summary_digest`, `gate_digest` and `schema_digest`. A fixture with different settings
 or a changed record is rejected. Without `--fixture`, temporary evidence is removed
-after the run. These timings describe synthetic verification/report workloads,
-not application test execution or video encoding.
+after the run.
+
+Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
+when multiple JUnit cases match. During one render, the gate, navigation and ER
+diagrams share one schema read, and the use-case results are evaluated once for
+both verdict ceilings and display. Every later evaluation or render verifies the
+evidence again.
 
 To include test execution and evidence capture, run
 `python3 scripts/benchmark_capture.py` with a shared absolute fixture directory:
@@ -480,25 +491,24 @@ completed children. Allocation measurements run separately from ordinary timing.
 The reported RSS covers the entire worker lifetime, including setup and validation;
 use `--memory-samples 0` in fresh workers over an existing fixture for untraced RSS.
 
-For demo subtitle generation, run `python3 scripts/benchmark_demo_cues.py`.
-It covers small, normal and large checkpoint timelines, including simultaneous
-checkpoints, and compares cues, ASS and WebVTT digests. Its timings cover cue
-generation, excluding fixture preparation, output checks and video encoding.
-Use the same script and settings with each revision's `--scripts`, run revisions
-sequentially without other tests, and compare input and output digests first.
-Allocation measurements are separate from wall and CPU samples.
+For how soon a unit or e2e capture notices that its test command ended, run
+`python3 scripts/benchmark_wait.py`. It runs short commands (`true`, a bare
+Python start, 30 ms and 200 ms sleeps, a shell with a background child) through
+`run_capture.execute` 40 times each and prints the mean, P50, P95, P99 and
+maximum wall time, the recorder's own CPU time per call and its peak RSS, plus
+one 0.3 s timeout. The command's own run time is inside every sample, so only
+the difference between revisions is the recorder's overhead.
 
-For data-flow diagrams, run `python3 scripts/benchmark_flow.py`. The default
-workloads include zero and one transition, and 5, 50 and 199 transitions with
-short and long labels. It verifies the complete SVG and that all nodes and
-transitions remain present. `--batch` can reduce timer noise for small diagrams;
-with a batch greater than one, the reported percentiles describe a batch, not
-one render. Compare the same parameters and output digests with each revision's
-`--scripts`; these measurements exclude full report generation and browser work.
+```sh
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/verify-scan/scripts
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/verify-scan/scripts
+```
 
-The [2026-11-04 optimization report](docs/performance-20261104.md) records the
-comparison conditions, accepted changes, rejected candidates and verification
-limits. Synthetic timings are not application response-time guarantees.
+On Linux the capture waits on a pidfd, which becomes readable the moment the
+command exits; elsewhere, without `os.pidfd_open`, or for a timeout `poll(2)`
+cannot take (non-finite, negative or over about 24 days), it uses
+`Popen.wait(timeout)`, whose polling sleeps grow to 50 ms. The timeout bound,
+exit codes and process-group handling are the same on both paths.
 
 For batches of captured evidence files, run
 `python3 scripts/benchmark_artifact_registration.py`. The default workload registers
@@ -514,12 +524,9 @@ python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 
   --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/registration-after.json
 ```
 
-Use the same new script and workload options for both revisions, run sequentially
-without other tests, and compare `input_digest` and `artifacts_digest` before the
-medians and individual samples. The result digest covers artifact IDs, paths, kinds,
+Compare `input_digest` and `artifacts_digest`. The result digest covers artifact IDs, paths, kinds,
 sizes and hashes; timestamps and absolute source paths are omitted. Every copied
-file is checked again outside the timer. These are registration helper timings,
-not complete capture or report times.
+file is checked again outside the timer.
 
 Capture, manual media and keyframe batches share an ID allocator only within their
 locked registration transaction. It finds the maximum recorded artifact ID once,
@@ -530,6 +537,32 @@ other new orphan files remain protected independently of directory timestamp
 precision. Exclusive creation, symlink rejection, file hashes and rollback still
 apply to every registration. No allocation state is written into the record or
 reused by a later transaction.
+
+For base runs that copy many test files from head, run
+`python3 scripts/benchmark_base_copies.py`. It creates two real Git fixtures with
+1,000 distinct head blobs each: conventionally named test copies, and changed
+sources identified by a JUnit basename report. Both measure the matching-copy
+checks and separately confirm that an altered last file is rejected and accepted
+again after restoration. Fixture setup, copying, checkout/index snapshots and
+digest checks are outside the measured sections.
+
+```sh
+python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/copies-before.json
+python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
+  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/copies-after.json
+```
+
+Keep `--files` and `--samples` identical and compare each fixture's
+`input_digest`, `accepted_digest` and `result_digest`. The operating system's
+file cache is not cleared.
+
+Copy checks read raw blobs through one Git batch process per check, using pinned
+object IDs so filenames never enter the batch protocol. Each blob is consumed
+before requesting the next, keeping memory proportional to one file. The checks
+still compare actual bytes, allow only the pinned head's checkout conversion
+when raw bytes differ, and enforce regular-file and executable-bit requirements.
+Each later check opens a fresh reader and rereads the working copies.
 
 For complete reports that repeat image comparisons, run
 `python3 scripts/benchmark_report_images.py`. It captures synthetic e2e results and
@@ -550,8 +583,7 @@ Run the same new script sequentially with identical workload options and the sam
 absolute fixture directory. Compare the record, evaluation, gate, dashboard and
 summary digests before interpreting timings. Capture and digest comparisons are
 outside the timer; evidence validation and both HTML writes remain inside it.
-The operating system's file cache is not cleared. These are synthetic report
-measurements, excluding application execution and video encoding.
+The operating system's file cache is not cleared.
 
 Within one report's comparison section, repeated ordered image pairs reuse their
 pixel differences and encoded difference image. This cache has a separate 16 MiB
@@ -577,74 +609,6 @@ one render and retain citation order and duplicate-case behavior. Base-test path
 lookups are shared only within one check; later checks resolve paths again and
 still compare each reported source against the pinned head.
 
-For video-caption and narration lookup, run
-`python3 scripts/benchmark_video_tracks.py`. The default synthetic record contains
-200 videos with 20 keyframes each, repeated observations, contact sheets, uncited
-videos, and current, stale and broken narrations. It measures `video_tracks`
-alone; fixture construction and input/output digest checks are outside the timer.
-
-```sh
-python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts
-python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/head/skills/verify-scan/scripts
-```
-
-Run the same new benchmark script sequentially for both revisions with identical
-parameters and no competing tests. Compare `input_digest` and
-`video_tracks_digest` before comparing medians. These timings exclude evidence
-validation, complete report generation and video encoding. Caption indexes live
-only for one call, so later renders still use updated observations, evidence
-integrity results and narration metadata.
-
-For base runs that copy many test files from head, run
-`python3 scripts/benchmark_base_copies.py`. It creates two real Git fixtures with
-1,000 distinct head blobs each: conventionally named test copies, and changed
-sources identified by a JUnit basename report. Both measure the matching-copy
-checks and separately confirm that an altered last file is rejected and accepted
-again after restoration. Fixture setup, copying, checkout/index snapshots and
-digest checks are outside the measured sections.
-
-```sh
-python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/copies-before.json
-python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/copies-after.json
-```
-
-Use the same new benchmark script for both revisions, keep `--files` and
-`--samples` identical, and run sequentially without other tests. Compare each
-fixture's `input_digest`, `accepted_digest` and `result_digest` before comparing
-its medians and individual samples. These synthetic timings cover the copy
-verification helpers, not complete capture or application test execution; the
-operating system's file cache is not cleared.
-
-Copy checks read raw blobs through one Git batch process per check, using pinned
-object IDs so filenames never enter the batch protocol. Each blob is consumed
-before requesting the next, keeping memory proportional to one file. The checks
-still compare actual bytes, allow only the pinned head's checkout conversion
-when raw bytes differ, and enforce regular-file and executable-bit requirements.
-Each later check opens a fresh reader and rereads the working copies.
-
-For how soon a unit or e2e capture notices that its test command ended, run
-`python3 scripts/benchmark_wait.py`. It runs short commands (`true`, a bare
-Python start, 30 ms and 200 ms sleeps, a shell with a background child) through
-`run_capture.execute` 40 times each and prints the mean, P50, P95, P99 and
-maximum wall time, the recorder's own CPU time per call and its peak RSS, plus
-one 0.3 s timeout. The command's own run time is inside every sample, so only
-the difference between revisions is the recorder's overhead.
-
-```sh
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/verify-scan/scripts
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/verify-scan/scripts
-```
-
-On Linux the capture waits on a pidfd, which becomes readable the moment the
-command exits; elsewhere, without `os.pidfd_open`, or for a timeout `poll(2)`
-cannot take (non-finite, negative or over about 24 days), it uses
-`Popen.wait(timeout)`, whose polling sleeps grow to 50 ms. The timeout bound,
-exit codes and process-group handling are the same on both paths.
-
 For PNG decoding and the report's difference view, run
 `python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
 cover changes across the whole image, small separate patches, visible alpha
@@ -662,10 +626,9 @@ python3 scripts/benchmark_images.py \
   --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/images-after.json
 ```
 
-Keep `--width`, `--height` and `--samples` identical and run sequentially without
-other tests. Compare each case's `input_sha256`, `decoded_sha256`,
-`comparison_sha256`, `composite_sha256` and `html_sha256` before interpreting the
-medians and individual samples. Fixture generation, cache preparation and digest
+Keep `--width`, `--height` and `--samples` identical and compare each case's
+`input_sha256`, `decoded_sha256`, `comparison_sha256`, `composite_sha256` and
+`html_sha256`. Fixture generation, cache preparation and digest
 checks are outside the measured sections; the operating system's file cache is
 not cleared. Both images must fit in the bounded decode cache for warm timings.
 
@@ -691,12 +654,10 @@ python3 scripts/benchmark_png_filters.py \
   --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/filters-after.json
 ```
 
-Use the same new benchmark script for both revisions. Keep `--width`, `--height`,
-`--samples`, `--patterns` and `--filters` identical, run sequentially without other
-tests, and compare all of the image benchmark's digest fields before interpreting
-timings. The `--patterns screen noise` and `--filters none sub up average paeth mixed`
-defaults include unchanged paths as controls. These measurements cover synthetic
-image pairs and difference views, not complete reports or application execution.
+Keep `--width`, `--height`, `--samples`, `--patterns` and `--filters` identical
+and compare all of the image benchmark's digest fields. The
+`--patterns screen noise` and `--filters none sub up average paeth mixed`
+defaults include unchanged paths as controls.
 
 Sub and Up filters reconstruct bytes in blocks of at most 4,096 bytes, using
 integer operations without carries between channels. Small rows retain scalar
@@ -705,8 +666,34 @@ or reduces to Sub after a zero row; other Paeth rows retain the general predicto
 The block size bounds temporary integers independently of image width, and the
 existing PNG validation, decode and cache budgets still apply.
 
-Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
-when multiple JUnit cases match. During one render, the gate, navigation and ER
-diagrams share one schema read, and the use-case results are evaluated once for
-both verdict ceilings and display. Every later evaluation or render verifies the
-evidence again.
+For video-caption and narration lookup, run
+`python3 scripts/benchmark_video_tracks.py`. The default synthetic record contains
+200 videos with 20 keyframes each, repeated observations, contact sheets, uncited
+videos, and current, stale and broken narrations. It measures `video_tracks`
+alone; fixture construction and input/output digest checks are outside the timer.
+
+```sh
+python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
+  --scripts /absolute/path/to/base/skills/verify-scan/scripts
+python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
+  --scripts /absolute/path/to/head/skills/verify-scan/scripts
+```
+
+Compare `input_digest` and `video_tracks_digest`. Caption indexes live
+only for one call, so later renders still use updated observations, evidence
+integrity results and narration metadata.
+
+For demo subtitle generation, run `python3 scripts/benchmark_demo_cues.py`.
+It covers small, normal and large checkpoint timelines, including simultaneous
+checkpoints, and compares cues, ASS and WebVTT digests. Its timings cover cue
+generation, excluding fixture preparation, output checks and video encoding.
+Compare its input and output digests.
+Allocation measurements are separate from wall and CPU samples.
+
+For data-flow diagrams, run `python3 scripts/benchmark_flow.py`. The default
+workloads include zero and one transition, and 5, 50 and 199 transitions with
+short and long labels. It verifies the complete SVG and that all nodes and
+transitions remain present. `--batch` can reduce timer noise for small diagrams;
+with a batch greater than one, the reported percentiles describe a batch, not
+one render. Compare the same parameters and output digests with each revision's
+`--scripts`; these measurements exclude full report generation and browser work.

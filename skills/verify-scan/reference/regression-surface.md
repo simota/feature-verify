@@ -5,17 +5,6 @@ framework or library, renames identifiers, keys or enum values, adds a cache,
 fallback or optional dependency, or adds or changes a timer; again in FALSIFY
 for the criteria this file adds.
 
-## Contents
-
-- The change states its own requirements
-- Migrations and dependency upgrades
-- Names that cross a boundary
-- Data that only some fixtures have
-- Failures that look like a value
-- Timing in the code under test
-- Wiring between parts
-- Falsifying regression criteria
-
 ## The change states its own requirements
 
 A migration, upgrade, rename or performance change rarely comes with a spec,
@@ -39,8 +28,9 @@ search that found them.
 
 ## Migrations and dependency upgrades
 
-A framework or library upgrade fails silently more often than it fails loudly.
-Patterns that pass a smoke test while the feature does nothing:
+A framework or library upgrade fails silently more often than it fails loudly,
+and a page that renders without a console error does not establish that the
+feature works. Patterns that pass a smoke test while the feature does nothing:
 
 - An assignment or mutation the new version no longer propagates (writing to
   an input the new version treats as read-only, a binding or event renamed by
@@ -53,8 +43,7 @@ Patterns that pass a smoke test while the feature does nothing:
 
 For each consumer, the test performs the user's action and asserts the
 effect the user relies on (the field filled, the month shown, the dialog
-open). A page that renders without a console error does not establish that
-any of these work.
+open).
 
 ## Names that cross a boundary
 

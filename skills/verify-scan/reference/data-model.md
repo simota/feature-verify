@@ -4,17 +4,20 @@
 between `meta.base` and `meta.head` touches a database schema, migrations, ORM
 models or the data a flow writes; RUN, before the schema dumps.
 
-Every database a use case passes through, and any other the change alters, gets
-its data model drawn before and after the change: one ER diagram per database at base and at head, with
-every added, removed and changed table, column, foreign key and index listed.
-The diagrams come from schema snapshots, never from a model drawn by hand.
+Every database a use case passes through, and any other the change alters,
+gets one ER diagram at base and one at head, listing every added, removed and
+changed table, column, foreign key and index. The diagrams come from schema
+snapshots, never from a model drawn by hand.
 
 ## Capture a snapshot pair
 
 A schema snapshot is a file an output probe writes: the probe builds the
 database the code at that commit creates (applies its migrations to an empty
-database, or loads its schema file) and dumps the result. Run the same probe at
-head and in a worktree at base (`reference/perf.md` §The probe):
+database, or loads its schema file) and dumps the result. Dump from the
+database's own catalog (`information_schema`, `sqlite_master`, `pg_catalog`),
+not from the model classes, so the diagram shows what the code actually
+creates. Sort nothing by hand; the order of tables and columns is kept. Run the
+same probe at head and in a worktree at base (`reference/perf.md` §The probe):
 
 ```sh
 python3 <skill>/scripts/run_capture.py <out> --level output --label head --output out/schema-orders.json -- <dump probe>
@@ -48,16 +51,14 @@ a column silently:
 - `foreign_keys` and `indexes` are lists when present; use `[]` for none.
   A null, string or object is invalid and is reported by the gate.
 - Keep every foreign-key constraint, including parallel constraints with the
-  same columns and referenced columns. Include its `name`, `on_delete` and
+  same columns and referenced columns, with its `name`, `on_delete` and
   `on_update` when the catalog provides them. Comparison preserves repeated
   constraints and ignores list reordering; after matching unchanged entries,
   it pairs changes by constraint name, or by columns and reference for unnamed
-  keys. Names and referential actions appear in the change list and diagram
-  tooltips; parallel diagram links are separated within their column rows so
+  keys.
+- Names and referential actions appear in the change list and diagram
+  tooltips. Parallel diagram links are separated within their column rows, so
   an unchanged relationship does not cover a changed one's line and tooltip.
-- Dump from the database's own catalog (`information_schema`, `sqlite_master`,
-  `pg_catalog`), not from the model classes, so the diagram shows what the code
-  actually creates. Sort nothing by hand; the order of tables and columns is kept.
 
 ## What the dashboard and the gate do
 
@@ -69,9 +70,9 @@ and new values. A schema of more than 12 tables is drawn around the changed
 tables and their foreign-key neighbours; the list of differences is complete.
 
 The gate names every `database` system of a use-case plan that has no
-snapshot (`no schema snapshot of database …`), a snapshot without its pair (`no before pair` / `no after pair`),
-one from a dirty, unusable or unpinned run, and one whose JSON does not match
-the format. Each snapshot must be in its output run's captured artifact list,
+snapshot (`no schema snapshot of database …`), each snapshot without its pair
+(`no before pair` / `no after pair`), each from a dirty, unusable or unpinned
+run, and each whose JSON does not match the format. Each snapshot must be in its output run's captured artifact list,
 carry that run's commit and have the run's own intact log. The snapshots are
 evidence-grade files; the ER diagram itself is a presentation, and a criterion
 about stored data still needs its own checks

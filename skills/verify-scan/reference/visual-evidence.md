@@ -9,9 +9,9 @@ before); RUN, for the before captures; OBSERVE, for every criterion with the
 Every output carries at least one screenshot and one video, each reviewed in
 an observation (the video through a keyframe extracted from it). The gate
 reports `no reviewed visual evidence` / `no reviewed video evidence` otherwise.
-A browser tool's or the operating system's screen recording of the head build,
-registered with `artifact_capture.py --kind video`, is the fallback when no
-e2e run records one.
+When no e2e run records a video, register a browser tool's or the operating
+system's screen recording of the head build with
+`artifact_capture.py --kind video`.
 
 This bundle-wide minimum does not satisfy per-use-case recording requirements.
 Follow `reference/cross-application.md` to retain each scenario's own raw
@@ -22,8 +22,8 @@ application transitions visible; unrelated footage cannot fill a gap.
 
 ## Which test took a picture
 
-A run's capture listing names, for each collected file, the test case that
-attached it, when the JUnit says so:
+When the JUnit says so, a run's capture listing names the test case that
+attached each collected file:
 `ART-006 screenshot …/test-results/cart-total/test-finished-1.png <- test cart.spec.ts::total (passed)`.
 Playwright's JUnit reporter writes a `[[ATTACHMENT|path]]` line into the case's
 `system-out` for every screenshot, video and trace it attached; any harness
@@ -33,16 +33,16 @@ then the run's `--cwd`, and must name a file that same run collected; anything
 else links nothing.
 
 Cite, for a criterion, pictures its own cited test attached: the same test's
-picture from a base run is its before picture. The dashboard shows the
-attaching test and its status under each picture and in the evidence index,
-and flags an observation whose picture was attached only by tests the
-criterion does not cite (`Attached by a test this criterion does not cite`), and
-a before/after pair whose pictures different tests attached (`The before and
-after pictures were attached by different tests`).
-The link is read from the hashed JUnit and is never evidence by itself: no
-level or verdict changes with it, and the client summary never names a test.
-A picture with no attaching test (a manual capture, a runner that does not
-write the line) is cited as before.
+picture from a base run is its before picture. A picture with no attaching
+test (a manual capture, a runner that does not write the line) is cited as
+before. The dashboard shows the attaching test and its status under each
+picture and in the evidence index. It flags an observation whose picture was
+attached only by tests the criterion does not cite (`Attached by a test this
+criterion does not cite`), and a before/after pair whose pictures different
+tests attached (`The before and after pictures were attached by different
+tests`). The link is read from the hashed JUnit and is never evidence by
+itself: no level or verdict changes with it, and the client summary never
+names a test.
 
 ## Before and after
 
@@ -65,49 +65,56 @@ cites a reviewed observation of each; without the before one it is `weak`
   match, and the level fails
 - The observation cites it with `"state": "before"`; the dashboard shows each
   level's before pictures beside its after pictures, and a before-and-after
-  overview of every criterion after the criteria table. Each image pair there
-  switches between 2-up (side by side), swipe, onion skin and, for PNGs that
-  differ, a difference view computed from the two files: the share of changed
-  pixels, the box around them, and the after picture faded with the change
-  marked (pictures of different sizes, JPEG or WebP get a note instead). Every
-  view of such a pair boxes and numbers each separate region that changed, and
-  lists the regions as text; specks of a few pixels are counted but not boxed
+  overview of every criterion after the criteria table
 - When every after picture cited at a level has the same pixels as a before
   one, the level stays `weak` (`the before and after visual pictures are the
   same`), whatever the observations say: a pair that differs nowhere does not
   show the change. Capture the after picture at the moment the behaviour shows
-  it. PNG comparisons include transparency, including the `tRNS` transparent
-  colour in greyscale and RGB images: replacing a transparency key with an
-  equivalent alpha channel does not show a change. RGB values hidden by zero
-  alpha do not count as changes either; changes to alpha or to a colour with
-  nonzero alpha still count. The difference view blends the after picture
-  onto white before fading it, so hidden colours do not become visible there.
-  PNG integrity checks stream chunks and decompressed data in fixed 64 KiB blocks,
-  without retaining an RGBA image or adding it to the comparison cache. They check
-  checksums, image headers, end chunks, zlib completion, scanline lengths and filter
-  bytes, including 16-bit, packed and Adam7 images. Known corruption makes the PNG
-  broken evidence, so failure to compare it cannot strengthen a verdict. Partial
-  indexed palettes also check reconstructed indices within a 16 MiB work budget
-  (including row overhead) and, when previous rows are needed, a 16 MiB temporary
-  storage budget. Above those budgets, structural and compressed-data checks still
-  complete; palette reconstruction is explicitly unsupported.
-  Pixel comparison has separate limits: 4,000,000 pixels, 48 MiB of estimated decode
-  memory including row objects and temporary buffers, and a 16 MiB total RGBA cache.
-  The report's comparison section also reuses each ordered image pair's difference
-  result and encoded difference image within that render, under a separate 16 MiB
-  budget including retained keys and result metadata. Viewer IDs and captions stay
-  specific to each criterion. This cache is discarded after the section; later
-  renders recheck evidence hashes and recompute their differences.
-  Larger valid captures still pass the streaming integrity checks and remain
-  available for visual review; their pixel comparison is reported as unsupported,
-  never as identical. Valid 16-bit, Adam7 or low-bit-depth PNGs outside the pixel
-  decoder's support, and unknown critical extensions, also keep their existing
-  visual-review path
+  it
 - A feature with no screen also cites what it output before and after (the
   `output` level, `reference/perf.md`); the screenshot and video still show
   the terminal or client where that result appears
 - A head picture, an earlier session's picture or a mock is never a before
   picture: the record ties each one to the base commit
+
+Each image pair in the overview switches between 2-up (side by side), swipe,
+onion skin and, for PNGs that differ, a difference view computed from the two
+files: the share of changed pixels, the box around them, and the after picture
+faded with the change marked (pictures of different sizes, JPEG or WebP get a
+note instead). Every view of such a pair boxes and numbers each separate
+region that changed, and lists the regions as text; specks of a few pixels are
+counted but not boxed. The difference view blends the after picture onto white
+before fading it, so colours hidden by zero alpha do not become visible there.
+
+PNG comparisons include transparency, including the `tRNS` transparent colour
+in greyscale and RGB images: replacing a transparency key with an equivalent
+alpha channel does not show a change. RGB values hidden by zero alpha do not
+count as changes either; changes to alpha or to a colour with nonzero alpha
+still count.
+
+PNG integrity checks stream chunks and decompressed data in fixed 64 KiB
+blocks, without retaining an RGBA image or adding it to the comparison cache.
+They check checksums, image headers, end chunks, zlib completion, scanline
+lengths and filter bytes, including 16-bit, packed and Adam7 images. Known
+corruption makes the PNG broken evidence, so failure to compare it cannot
+strengthen a verdict. Partial indexed palettes also check reconstructed
+indices within a 16 MiB work budget (including row overhead) and, when
+previous rows are needed, a 16 MiB temporary storage budget. Above those
+budgets, structural and compressed-data checks still complete; palette
+reconstruction is explicitly unsupported.
+
+Pixel comparison has separate limits: 4,000,000 pixels, 48 MiB of estimated
+decode memory including row objects and temporary buffers, and a 16 MiB total
+RGBA cache. Larger valid captures still pass the streaming integrity checks and
+remain available for visual review; their pixel comparison is reported as
+unsupported, never as identical. Valid 16-bit, Adam7 or low-bit-depth PNGs
+outside the pixel decoder's support, and unknown critical extensions, also keep
+their existing visual-review path. Within one render, the report's comparison
+section reuses each ordered image pair's difference result and encoded
+difference image under a separate 16 MiB budget including retained keys and
+result metadata. Viewer IDs and captions stay specific to each criterion. This
+cache is discarded after the section; later renders recheck evidence hashes and
+recompute their differences.
 
 ## Initial display and loading states
 
@@ -119,12 +126,12 @@ final screenshot after filling the form cannot establish its initial values.
 Use the same preconditions and observation point at both pinned revisions.
 
 The observation's `state: "before"` means the base revision, not the moment
-before a click or before data arrives. Both a head screenshot of the initial
-display and a head screenshot after loading have `state: "after"` (the
-default); distinguish their behaviour in the criteria and expectations, not
-by inventing new record states. Identical base/head pictures still leave the
-visual level weak under the existing rule; document that limitation for an
-unchanged default and retain its behavioural test evidence.
+before a click or before data arrives. A head screenshot of the initial
+display and one after loading both have `state: "after"` (the default);
+distinguish their behaviour in the criteria and expectations, not by inventing
+new record states. Identical base/head pictures still leave the visual level
+weak under the existing rule; document that limitation for an unchanged
+default and retain its behavioural test evidence.
 
 A screenshot can show a value or apparent selection, but cannot by itself
 prove an input's stored value, disabled semantics or absence of an overwrite.
@@ -156,13 +163,13 @@ under each compared pin's own `.gitattributes`. Both pins are compared,
 whichever one the checkout is: a before capture also checks media paths and
 nested attribute rules added at head, including paths absent from a sparse
 checkout, and an after capture also checks a mock the change deleted from
-base. The checks use a private index and attribute snapshot, leaving both
-checkouts unchanged. The snapshot stays outside the source checkout;
-capture is refused before registration if no external temporary directory is
-writable. Local filter commands and their external
-inputs remain trusted; the snapshot fixes attribute selection, not the filter
-programs themselves. Recapture older evidence if a committed mock may have
-passed through different base/head attributes; existing records are not rewritten.
+base. The checks use a private index and attribute snapshot and leave both
+checkouts unchanged. The snapshot stays outside the source checkout; capture
+is refused before registration if no external temporary directory is
+writable. Local filter commands and their external inputs remain trusted; the
+snapshot fixes attribute selection, not the filter programs themselves.
+Recapture older evidence if a committed mock may have passed through different
+base/head attributes; existing records are not rewritten.
 
 ## Video → keyframes
 
@@ -182,26 +189,28 @@ python3 <skill>/scripts/keyframes.py <out> ART-012 --every 0.5 --max 16
 Each frame is a `keyframe` artifact with `derived_from` set to the video,
 `at_s` (its presentation time from ffmpeg's numbered `showinfo` frame records,
 rounded to milliseconds; with `--every`, the frame on screen at that time, never a
-later one) and `width`/`height`. Decimal and scientific notation
-are accepted; video metadata is not a source of timestamps or duration.
-Missing, malformed, non-finite, negative or misaligned frame times fall back
-to interval positions marked `at_s_estimated`, or unknown times in scene mode.
-Repeated frame numbers make the times ambiguous even past `--max`; multiple
-duration headers (including `N/A`) leave the duration unknown. This also
-rejects log lines imitated by metadata keys containing newlines.
-Extraction refuses decoder errors even when ffmpeg returns zero; a damaged
+later one) and `width`/`height`. Decimal and scientific notation are accepted;
+video metadata is not a source of timestamps or duration. Missing, malformed,
+non-finite, negative or misaligned frame times fall back to interval positions
+marked `at_s_estimated`, or unknown times in scene mode. Repeated frame numbers
+make the times ambiguous even past `--max`; multiple duration headers
+(including `N/A`) leave the duration unknown. Log lines imitated by metadata
+keys containing newlines are rejected too. The flag distinguishes a reported
+time from an estimate; it does not promise sub-millisecond precision. Distinct
+frames within one millisecond can share a recorded time and be grouped in the
+filmstrip or captions.
+
+Extraction refuses decoder errors even when ffmpeg returns zero, so a damaged
 recording cannot silently turn missing or concealed frames into registered
 keyframe evidence. Narration also decodes the complete source before copying
 its video stream, and refuses decoder or muxing errors without registering a
 narrated copy. Recapture damaged media instead of treating a playable fragment
 as a complete recording.
-The flag distinguishes a reported time from an estimate; it does not promise
-sub-millisecond precision. Distinct frames within one millisecond can share a
-recorded time and be grouped in the filmstrip or captions. A
-contact sheet of all frames in order (`sheet: true`) is registered too: open it
-first to see the whole sequence in one image read, then open the single frames
-that show the state before, the transition and the state after, and cite each
-in its own observation (a sheet cited as evidence is `weak`), naming its time in `observed`. Without ffmpeg, the
+
+A contact sheet of all frames in order (`sheet: true`) is registered too: open
+it first to see the whole sequence in one image read, then open the single
+frames that show the state before, the transition and the state after, and cite
+each in its own observation (a sheet cited as evidence is `weak`), naming its time in `observed`. Without ffmpeg, the
 `video` level stays unverified and the limitation names the command.
 
 ## Use-case review movies
@@ -209,7 +218,7 @@ in its own observation (a sheet cited as evidence is `weak`), naming its time in
 Use-case review videos are a separate presentation produced by
 `scripts/use_case_video.py`, saved as a `review_video` artifact. After the last
 checks and raw-keyframe observations have been merged, generate the selected
-head and base attempts separately, then render and gate:
+head and base attempts separately, then render and run the gate:
 
 ```sh
 python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002  # actual head ID
@@ -218,20 +227,20 @@ python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-The silent 1280 × 720, 24 fps movie explains itself: a viewer learns what
-was verified and what the screen and data actually did without the record.
-It opens with the selected use case, Before/base or After/head, run, systems,
+The silent 1280 × 720, 24 fps movie is built so that a viewer learns what was
+verified and what the screen and data actually did without the record. It
+opens with the selected use case, Before/base or After/head, run, systems,
 each declared AC with its statement, checkpoint counts and evaluated result.
-Then every planned checkpoint follows in order, even if execution stopped
-before reaching one, as what to check (description, AC statement, system and
-the expected value field by field), the original clip's whole `start_s` /
-`end_s` interval at normal speed when recorded (annotations in a separate
-bottom band, at most two lines at a time, so the source UI remains visible),
-the Expected / Actual comparison, and what happened with its result and the
-reasons. Provenance (source artifact IDs, test, correlation, measured review
-times, interval) follows the last checkpoint, then the summary with each AC's
-statement and verdict.
-The source video/audio, screenshots and output bytes are not edited.
+Every planned checkpoint follows in order, even if execution stopped before
+reaching one: what to check (description, AC statement, system and the
+expected value field by field), the original clip's whole `start_s` / `end_s`
+interval at normal speed when recorded (annotations in a separate bottom band,
+at most two lines at a time, so the source UI remains visible), the Expected /
+Actual comparison, and what happened with its result and the reasons.
+Provenance (source artifact IDs, test, correlation, measured review times,
+interval) follows the last checkpoint, then the summary with each AC's
+statement and verdict. The source video/audio, screenshots and output bytes
+are not edited.
 
 Expected / Actual cards align corresponding JSON fields and array positions,
 retain types and distinguish matches, differences and missing values. `false`,
@@ -254,14 +263,14 @@ never share a player target. Inspect every checkpoint against its underlying
 raw recording or output attachment. A review movie or its success card never
 substitutes for a raw video's keyframe observation.
 
-Both the main result and AC effective verdicts are a snapshot of the shared
-evaluation **immediately before generation**. They do not yet include saving
+The main result and AC effective verdicts in the movie are a snapshot of the
+shared evaluation **immediately before generation** and do not include saving
 this movie. A first movie can therefore say Partial because a required review
 movie was still absent. After generation, the newly rendered dashboard and
-`contract_check.py` give the current completion result. This does not weaken
-the gate: original-evidence SHA-256 checks, run ownership, complete ordered
-chapters and the input digest remain required. Regenerate after any evidence
-or judgment change; a stale movie is not made current by re-rendering HTML.
+`contract_check.py` give the current completion result. The gate still
+requires original-evidence SHA-256 checks, run ownership, complete ordered
+chapters and the input digest. Regenerate after any evidence or judgment
+change; a stale movie is not made current by re-rendering HTML.
 
 For a use-case movie to satisfy completion, its selected head attempt must
 itself be complete and passing. Every UI/admin checkpoint in that movie needs
@@ -301,11 +310,11 @@ JSONの型・ネスト・配列を保持し、長い値をページ分割して�
 
 All dashboard players (DEMO, review movies, source recordings and narrated
 copies) fit their cards, preserve the complete frame and cap preview height at
-70% of the viewport or 720px, whichever is smaller. Use the native full-screen
-control for a larger view; that mode removes the preview limit. DEMO chapter
-links include the use-case titles, with video/caption files and digest metadata
-shown separately. The size rules affect presentation only, never the saved
-recordings or evidence verdicts.
+70% of the viewport or 720px, whichever is smaller. The native full-screen
+control removes the preview limit. DEMO chapter links include the use-case
+titles, with video/caption files and digest metadata shown separately. The
+size rules affect presentation only, never the saved recordings or evidence
+verdicts.
 
 Every raw video on the dashboard carries captions made from its observations: an
 opening cue naming each criterion that cites its keyframes, then, at each
@@ -327,10 +336,10 @@ to a copy of the video, registered as a `narration` artifact beside it (the
 video stream is copied, never re-encoded). A narration is never evidence:
 no observation cites it, and a frame is still reviewed through its keyframe.
 When observations change after it was made, the dashboard marks it out of date;
-run `narrate.py` again. Without a synthesizer or ffmpeg, or when the synthesizer
-writes no audio (a sandboxed `say` can), an unreadable WAV, an unsupported PCM
-format, an incomplete payload, or a timeline that exceeds PCM WAV's size limit
-(exit 3), no narration is registered and the captions still show;
+run `narrate.py` again. No narration is registered, and the captions still
+show, without a synthesizer or ffmpeg, when the synthesizer writes no audio (a
+sandboxed `say` can), or on an unreadable WAV, an unsupported PCM format, an
+incomplete payload, or a timeline that exceeds PCM WAV's size limit (exit 3);
 record `narration not made: <reason>` in `limitations`.
 
 ## Review protocol
@@ -392,5 +401,6 @@ when you reviewed it yourself, the fresh reviewer's name when it did. The
 dashboard labels each observation a self-review (no reviewer, or the assessor)
 or another reviewer's (declared), and counts the latter beside the conclusion.
 Both names are declared text: the label never changes a level or a verdict, so
-never name a reviewer that did not open the image. A recorded assessor cannot be renamed by a merge,
-so the assessor's own reviews never come to read as another reviewer's.
+never name a reviewer that did not open the image. A recorded assessor cannot
+be renamed by a merge, so the assessor's own reviews never come to read as
+another reviewer's.

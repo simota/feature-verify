@@ -5,17 +5,23 @@ seems to cover something no criterion names.
 
 ## Source first, tests second
 
-Derive criteria from what the feature was asked to do, in this order: the
-requester's words, the issue or ticket, the spec or design doc, the PR
-description, then the UI copy and API contract. Cite the source in `source`
+Derive criteria from what the feature was asked to do, in this order:
+
+- the requester's words
+- the issue or ticket
+- the spec or design doc
+- the PR description
+- the UI copy and API contract
+
+Cite the source in `source`
 (`issue #42`, `docs/spec.md:31`, `PR description`). When the only source is the
 code itself, say so — the criterion then states what the code does, and the
 summary flags that nobody stated what it should do.
 
 A migration, upgrade, rename, cache or timer change also implies that the
-flows using the changed code keep working. Add those code-derived criteria
-from the diff's consumers (`reference/regression-surface.md`); the source
-naming only the change itself does not limit them.
+flows using the changed code keep working, whatever the source names. Add those
+code-derived criteria from the diff's consumers
+(`reference/regression-surface.md`).
 
 ## One observable behaviour per criterion
 
@@ -28,8 +34,8 @@ A criterion is a sentence a third person could check without asking you:
 - non-functional requirements only when the source names them, with a number
 
 Split a sentence with "and" into two criteria when each half could fail alone.
-Do not invent requirements the source does not imply; list suspected gaps as
-`decisions` instead.
+List suspected gaps as `decisions`; do not invent requirements the source does
+not imply.
 
 ## UI values and states before interaction
 
@@ -62,13 +68,13 @@ Pick the smallest set that would catch the feature being wrong. Every
 criterion needs `unit`, `e2e` or `perf`; a picture or an output alone never
 verifies behaviour.
 
-The output always includes media: across all criteria, at least one carries
-`visual` and one carries `video` (they may be the same criterion). Give them to
-the criteria whose result a user sees or that unfold as a sequence; for a
-feature with no UI, the screen where its result appears (a terminal running the
-command, a page showing the data) is what is captured. `contract_check.py`
-fails without a reviewed screenshot and a reviewed video keyframe, each before
-the change and after it (`reference/visual-evidence.md` §Before and after).
+`contract_check.py` fails without a reviewed screenshot and a reviewed video
+keyframe, each before the change and after it (`reference/visual-evidence.md`
+§Before and after). Across all criteria, at least one carries `visual` and
+one carries `video` (they may be the same criterion). Give them to the criteria
+whose result a user sees or that unfold as a sequence; for a feature with no
+UI, the screen where its result appears (a terminal running the command, a page
+showing the data) is what is captured.
 
 ## Fragment
 

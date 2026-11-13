@@ -14,8 +14,9 @@ screen; again when mapping tests, capturing initial states or falsifying default
 
 ## Inventory the contract
 
-Before reading tests, list the affected components, their callers and the
-user-visible state each owns. Include shared-component consumers affected by
+Before reading tests, so their assertions cannot silently define the scope,
+list the affected components, their callers and the user-visible state each
+owns. Include shared-component consumers affected by
 the change; a correct component default can still be overridden incorrectly
 by a form, page, route or persisted preference. Limit the inventory to the
 change and the source-implied regression surface, not every screen in the app.
@@ -89,13 +90,15 @@ unless it specifically fails for the source-defined incorrect initial state.
 At `unit`, test default resolution, state initialization and reset logic, and
 use the repository's component test runner for rendered props/state without a
 live app. At `e2e`, check the composed screen when callers, routing, persistence
-or server data can change the value. Assert exact values, checked/selected,
-enabled/disabled, visible/expanded and validation state as appropriate; visual
-appearance alone cannot prove the backing value or submitted payload. Where
-specified, submit without editing and verify that the payload agrees with the
-displayed defaults. Add `visual` for user-visible results and `video` for
-sequences according to `reference/criteria.md`; do not remove a required level
-merely because evidence is inconvenient.
+or server data can change the value. Assert the exact value or the
+checked/selected, enabled/disabled, visible/expanded or validation state that
+the inventory row expects; visual appearance alone cannot prove the backing
+value or submitted payload. Where specified, check that a submission without
+edits sends a payload that agrees with the displayed defaults.
+
+Add `visual` for user-visible results and `video` for sequences according to
+`reference/criteria.md`; do not remove a required level merely because
+evidence is inconvenient.
 
 Reject fixtures or setup hooks that assign the expected value directly to the
 control/store before the application initializes it. A server fixture may
@@ -135,7 +138,7 @@ only says the new element is missing does not show the default assertion works.
 When permitted by `reference/falsification.md`, mutate an eligible changed
 product file to remove/change the default, overwrite a valid zero/false value,
 invert the initial disabled state, break precedence or omit the reset.
-Keep the test, fixtures and API intact, and inspect the failing assertion.
+Inspect the failing assertion; do not change the test, fixtures or API.
 
 Use the same test identity/level and the existing base/mutant recorder rules.
 If the base passes an unchanged default and no eligible changed product file
@@ -144,13 +147,12 @@ files or manufacture a base failure to make coverage look complete.
 
 ## Record coverage and its limits
 
-Record each initial-state expectation using existing `statement`, `source`,
-`levels`, `expected`, `checks` and `observations`, and name missing coverage or
-unknown requirements in `limitations`/`decisions`. Keep the inventory as scratch
-PLAN notes; do not add fields to the record or an extra report output. Every
+Keep the inventory as scratch PLAN notes. Every
 applicable row must map to a criterion or a stated unresolved source/scope
-decision. Read the existing tests only after this inventory so their assertions
-cannot silently define the scope.
+decision. Record each initial-state expectation using existing `statement`,
+`source`, `levels`, `expected`, `checks` and `observations`, and name missing
+coverage or unknown requirements in `limitations`/`decisions`; do not add
+fields to the record or an extra report output.
 
 UI initial/edited/reset time is independent of the revision comparison:
 observation `state: "before"` means `meta.base`, and `state: "after"` (the
@@ -161,7 +163,7 @@ and `observed`; compare the same checkpoint at base and head.
 Keep the existing evidence gates. Identical base/head pictures remain weak
 visual evidence even for an unchanged initial state; passing behaviour tests
 do not override that visual limit. Report the supported `Partial`/`Unverified`
-verdict and limitation where appropriate instead of changing the expectation,
-forcing a cosmetic difference or dropping the level. This inventory makes
-coverage gaps explicit; neither it nor the record gate automatically proves
-that every component or every possible initial state was exercised.
+verdict and limitation instead of changing the expectation, forcing a
+cosmetic difference or dropping the level. Neither the inventory nor the
+record gate automatically proves that every component or every possible
+initial state was exercised.

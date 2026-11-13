@@ -52,6 +52,14 @@ the old directory counts as evidence here.
 Owners: `meta` pins from `record.py init`; `runs` from `run_capture.py`;
 `artifacts` from the capture scripts; everything else from fragments.
 
+`record.py init` refuses an output directory inside the repository and a
+`--base` that resolves to the head commit. A capture whose record write fails
+removes the evidence files it copied. The dashboard's run table states why a
+run does not count.
+
+The record and dashboard use one shared lock and atomic writes. The internal
+`.verification.lock` is the only implicitly allowed hidden output.
+
 Capture, manual-media and keyframe batches allocate artifact IDs within their
 locked registration transaction. They reuse the maximum recorded ID but still
 check each candidate against orphan evidence filenames before creating a destination
@@ -156,13 +164,17 @@ an unreadable-record error; it cannot reach the dashboard as an unchecked value.
 | `missing` | Nothing cited, an unknown run or artifact, or the test is not in the cited run's results or matches more than one case there |
 
 A level takes `failed` if any item failed. Otherwise **all cited items** must be
-`ok`; a missing or weak item prevents that level from being `ok`. The computed
+`ok`. The computed
 verdict follows the table in `SKILL.md`. This deliberately replaces the former
 "any passing item" rule, which could hide missing checks or observations.
 An unknown cited run cannot hide a failure that the selector identifies uniquely
 across usable clean head runs of the same level. That check stays `failed`, and
 the diagnostic also names the unknown run; ambiguous or unusable results do not
 establish such a failure.
+
+A case that is skipped in another
+head run makes the check `weak`; only a failure or error there makes it
+`failed` — whether or not the cited run itself counts.
 
 The report counts each criterion's *effective* verdict: the computed one, or
 the declared one when it is more cautious (declared `Failed` always counts).
@@ -193,8 +205,9 @@ When a file repeats a case — Playwright writes it once per
 project — the case records `project` from its enclosing testsuite, and a check
 cites it as `chromium::cart.spec.ts::total`. A case that is unique in its file
 keeps its suite's hostname as `suite` instead (a blank hostname or `file` is
-not kept). The two directions are treated differently. A failure is never hidden by a guess about projects: a head run
-whose case of the same test failed fails the check unless that run names a
+not kept). The two directions are treated differently. A failure is never
+hidden by a guess about projects: a head run whose case of the same test
+failed fails the check unless that run names a
 different `project` explicitly (so a failing chromium-only or firefox-only rerun
 fails it). A pass or a counterexample must be the same project: an e2e check
 reads a `suite` as the project when the citation names it (`chromium::…`) or
@@ -240,11 +253,12 @@ replaces the list, so it repeats every recorded level and adds the new one.
 `limitations`, `decisions` and `next_steps` are append-only: a fragment adds
 entries that are not there yet and never removes one, so a corrected entry is
 a new one. A cited run or artifact ID nothing has recorded is merged with a
-warning and normally counts as missing evidence; a uniquely identified known
-head failure still takes precedence as described above. An observation must repeat
+warning and normally counts as missing evidence. An observation must repeat
 `expected` text from an earlier merge call, even if several fragments are
 supplied together. Start a new output directory to correct a planned
-expectation rather than rewriting the evidence contract. A cited check or
+expectation rather than rewriting the evidence contract.
+
+A cited check or
 observation whose evidence shows a failure cannot be dropped or edited by a
 later fragment — declare `Failed` instead. While any captured artifact is missing
 or changed, existing checks and observations cannot be removed or edited: the
@@ -253,13 +267,27 @@ changing those citations, or start a new output directory. Adding citations and
 appending explanations or limitations remain allowed. The same citation protection
 applies while a JUnit file identity cannot be established: an unknown path cannot
 exonerate a recorded failure. Restore its captured mapping, or recapture in a new
-output directory when the mapping was never recorded. A case that is skipped in another
-head run makes the check `weak`; only a failure or error there makes it
-`failed` — whether or not the cited run itself counts. A `base` run is
+output directory when the mapping was never recorded.
+
+Because none of this can be taken back, try a fragment first with
+`record.py merge <out> <fragment> --dry-run`: it is refused or accepted exactly
+as the merge would be and writes nothing. Both print the effect: each criterion
+the fragment names or whose effective verdict moves, as
+`AC-001 Unverified → Partial · unit ok · e2e missing (no evidence cited)`,
+then the record's gate violations (`contract_check.py --no-render` apart from
+the output set) with those it adds (`+`) and resolves (`−`). A new `statement`
+or `expected` text that the client summary would show with a local path, a
+cited test name, a run or artifact ID or the assessor is refused, since neither
+can be reworded once recorded; a leak in the mutable `meta.feature` is merged
+and listed as an added violation.
+
+A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied
 unchanged from `meta.head` (and the named overlay). A filtered copy must match
 head's stored bytes or the checkout conversion under head's pinned attributes,
-not base's different rules. A `mutant` run needs a change to tracked files, kept as its
+not base's different rules.
+
+A `mutant` run needs a change to tracked files, kept as its
 `mutation` diff, and counts as a counterexample only when its checkout was
 changed (`dirty`), its `mutation` artifact is its own and intact, and the diff
 changes no test code — nothing under a test directory (`tests/`, `spec/`,
@@ -308,6 +336,7 @@ scene-mode frames then omit `at_s`), and a contact sheet carries
 carries `derived_from` (its video), `cues_sha256` (the digest of the captions it
 speaks), `tts` and `voice`; it is never evidence. These preserve runtime checkout changes,
 media collection diagnostics, overlay hashes and original file locations.
+
 A case's absolute `file` attribute is compared relative to its recorded repository
 root (`cwd` for old records without `cwd_in_repo`), so the same test in the head
 checkout and a base worktree is one identity.
@@ -321,6 +350,7 @@ spellings are relative, a pass, a before result or a counterexample matches
 only from a run at the same `cwd_in_repo` (records from before that field
 compare as they always did); a failure, a skip or a second case of that name
 in a head run is still found from any of them.
+
 Absolute paths lexically inside the recorded checkout root are made relative
 without consulting the filesystem. Other absolute spellings, such as a symlinked
 checkout or `/var` versus `/private/var` on macOS, are resolved once during
@@ -340,23 +370,6 @@ a new output directory. Re-evaluation never reconstructs a missing mapping from
 the current filesystem or rewrites the original JUnit. Use the updated capture,
 gate and renderer together: older evaluators do not understand this optional
 mapping and cannot provide its protection.
-Because none of this can be taken back, try a fragment first with
-`record.py merge <out> <fragment> --dry-run`: it is refused or accepted exactly
-as the merge would be and writes nothing. Both print the effect: each criterion
-the fragment names or whose effective verdict moves, as
-`AC-001 Unverified → Partial · unit ok · e2e missing (no evidence cited)`,
-then the record's gate violations (`contract_check.py --no-render` apart from
-the output set) with those it adds (`+`) and resolves (`−`). A new `statement`
-or `expected` text that the client summary would show with a local path, a
-cited test name, a run or artifact ID or the assessor is refused, since neither
-can be reworded once recorded; a leak in the mutable `meta.feature` is merged
-and listed as an added violation.
-`record.py init` refuses an output directory inside the repository and a
-`--base` that resolves to the head commit. A capture whose record write fails
-removes the evidence files it copied. The dashboard's run table states why a
-run does not count.
-The record and dashboard use one shared lock and atomic writes. The internal
-`.verification.lock` is the only implicitly allowed hidden output.
 
 ## Resolving violations
 

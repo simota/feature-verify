@@ -2,12 +2,22 @@
 
 対象は `simota/verify-scan`、変更前の基準 commit は
 `c77ee69e431ee540e6d453e26ffbfc88ccccd2d9` です。
-**採用した本体の変更は1件です。** unit/e2e capture が、テストコマンドの終了を
+採用した本体の変更は1件です。unit/e2e capture が、テストコマンドの終了を
 `Popen.wait(timeout)` のポーリング（sleep が 0.5 ms から 50 ms まで倍々に伸びる）ではなく、
 Linux の pidfd を `poll(2)` で待ち、終了の瞬間に検知するようにしました。
 タイムアウト・終了コード・プロセスグループの停止・ロックの扱いは変えていません。
 
 ## A. 最適化サマリー
+
+### 採用した変更
+
+`skills/verify-scan/scripts/run_capture.py` に `wait_bounded` を追加し、`execute` の usage なしの経路（unit/e2e/output）から呼びます。
+
+- `os.pidfd_open` がある（Linux 5.3 以降、Python 3.9 以降）とき、子の pidfd を `select.poll` で `ceil(timeout × 1000)` ms まで待ちます。
+  子はまだ reap されていないため PID は再利用されません。読める状態になれば `process.wait(timeout=残り時間)` で即座に回収します。
+- `pidfd_open` が無い・失敗する（macOS、古いカーネル、seccomp）場合、または timeout が `None`・負・NaN・無限大・約 24.8 日超
+  （`poll(2)` の C int ミリ秒に収まらない）の場合は、従来どおり `Popen.wait(timeout)` を使います。
+- perf run の経路（`wait_with_usage`、`os.wait4` のスレッド）は変更していません。
 
 ### 調査した範囲とボトルネック
 
@@ -19,22 +29,12 @@ render は 0.039 秒、validate_record は 0.033 秒で、今回の入力では�
 
 | 候補 | 判断 |
 |---|---|
-| execute の終了待ち（ポーリング） | **採用。** pidfd + poll で終了の瞬間に戻る。下記の測定で wall は全分位で短縮、CPU・メモリは同等以下。 |
-| 同じ待ちをスレッドの `Popen.wait()` で行う案 | **不採用。** wall は同様に短縮したが、recorder CPU が 1 呼出しあたり約 0.3 ms、peak RSS が約 250 KB 増えた。 |
-| `git_env` の環境変数走査（git 呼出しごと） | **不採用。** 1 回 15〜63 µs で、git 子プロセス 1 回（約 2〜3 ms）の 3% 未満。結果を保持すると `os.environ` の変更が届かなくなる。 |
-| `dirty_reason` / `tracked_diff` の git 呼出し統合 | **保留。** 実行前後の観測時点を変えるため、証拠の鮮度・TOCTOU の保証に影響し得る。 |
+| execute の終了待ち（ポーリング） | 採用。pidfd + poll で終了の瞬間に戻る。下記の測定で wall は全分位で短縮、CPU・メモリは同等以下。 |
+| 同じ待ちをスレッドの `Popen.wait()` で行う案 | 不採用。wall は同様に短縮したが、recorder CPU が 1 呼出しあたり約 0.3 ms、peak RSS が約 250 KB 増えた。 |
+| `git_env` の環境変数走査（git 呼出しごと） | 不採用。1 回 15〜63 µs で、git 子プロセス 1 回（約 2〜3 ms）の 3% 未満。結果を保持すると `os.environ` の変更が届かなくなる。 |
+| `dirty_reason` / `tracked_diff` の git 呼出し統合 | 保留。実行前後の観測時点を変えるため、証拠の鮮度・TOCTOU の保証に影響し得る。 |
 | `subprocess.run(timeout=...)`（ffmpeg・ps など） | 変更なし。パイプが閉じた後の wait だけがポーリングで、遅れは 1 ms 程度。 |
 | 前回までの記録（`docs/performance-20261104.md`、`docs/performance-20261105.md`）の候補 | 再計上せず、今回は再検討していない。 |
-
-### 採用した変更
-
-`skills/verify-scan/scripts/run_capture.py` に `wait_bounded` を追加し、`execute` の usage なしの経路（unit/e2e/output）から呼びます。
-
-- `os.pidfd_open` がある（Linux 5.3 以降、Python 3.9 以降）とき、子の pidfd を `select.poll` で `ceil(timeout × 1000)` ms まで待ちます。
-  子はまだ reap されていないため PID は再利用されません。読める状態になれば `process.wait(timeout=残り時間)` で即座に回収します。
-- `pidfd_open` が無い・失敗する（macOS、古いカーネル、seccomp）場合、または timeout が `None`・負・NaN・無限大・約 24.8 日超
-  （`poll(2)` の C int ミリ秒に収まらない）の場合は、従来どおり `Popen.wait(timeout)` を使います。
-- perf run の経路（`wait_with_usage`、`os.wait4` のスレッド）は変更していません。
 
 ## B. 変更ファイル
 
@@ -49,6 +49,7 @@ render は 0.039 秒、validate_record は 0.033 秒で、今回の入力では�
 
 同一マシン（Linux 6.18、Python 3.13.18）で、基準 commit の worktree と変更後を交互に実行しました。
 OS のファイルキャッシュは消していません。bootstrap は 5,000 回の再抽出です。
+測定の途中、作業ツリーに `__pycache__` が残っていた回があり、その回の capture・demo の結果は破棄して取り直しました。下表は取り直した値です。
 
 ### capture 全体（scripts/benchmark_capture.py、1,000 case・64 checkpoint、ABBA 6 ブロック × 15 標本 = 各 180 標本）
 
@@ -104,8 +105,6 @@ capture 全体の CPU はブロック間の揺れが大きく（ブロックご�
 `/proc/self/smaps` で見ると、増えたのは Python 実行ファイル自身のコードページ（file-backed、
 ページキャッシュと共有されるクリーンページ）で、`RssAnon` は変わりません（+4 KB 以内）。
 2 回目以降は増えません。capture 全体と demo の peak RSS は上表のとおり同等です。
-
-測定の途中、作業ツリーに `__pycache__` が残っていた回があり、その回の capture・demo の結果は破棄して取り直しました。上表は取り直した値です。
 
 ## D. 品質保証
 
