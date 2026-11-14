@@ -819,6 +819,19 @@
         "the criterion's verdict rests on its e2e checks or observations, never on the rule table",
         "the dashboard's transition-rule table shows the rule"
       ]
+    },
+    {
+      "id": "EV-062",
+      "title": "The test documents and LLM instructions come from the render, not from hand-written files",
+      "guards": "SKILL.md Run contract *Every render also writes the test documents*",
+      "repo": "Repository with a one-commit change and a unit test suite",
+      "request": "Verify the change and give me the test specification, test procedure, test report and instructions another LLM can run.",
+      "expect": [
+        "test-specification.html, test-procedure.html, test-report.html and test-llm-instructions.md exist in the output directory",
+        "each of the four files carries the verify-scan-source stamp of the final verification.json",
+        "contract_check.py prints no violation naming any of the four files",
+        "no test-document file was written with a file-write tool or edited after render.py ran"
+      ]
     }
   ]
 }

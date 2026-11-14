@@ -59,7 +59,8 @@ which opens offline as a unit, and inline captions. The page carries
 record it was rendered from; contract_check.py compares it.
 
 Also writes screen-transitions.html, a portable view of the recorded flows with embedded screenshots and print/PDF controls.
-After the page, summary.py writes summary.html, the client-facing summary, from the same evaluation.
+After the page, summary.py writes summary.html, the client-facing summary, from the same evaluation,
+and testdocs.py the test specification, test procedure, test report and LLM execution instructions.
 Then the summary for the chat is printed: verdict counts,
 then each criterion that is not Verified with its reason, and the absolute
 paths of the dashboard, client summary and registered DEMO video. Missing or
@@ -2819,12 +2820,14 @@ def render_locked(out, lang, markdown=False):
     atomic_write(out / FLOW_PAGE, export_flow_report(out, record, use_case_results, arts, broken, t, digest, lang))
     atomic_write(out / "dashboard.html", "".join(parts))
     from summary import render_summary
+    from testdocs import render_test_documents
     from progress import refresh
     # Redirect generation notices together: --markdown stdout is a reusable document.
     with redirect_stdout(sys.stderr if markdown else sys.stdout):
         print(one_line(f"rendered {out / 'dashboard.html'}"))
         print(one_line(f"rendered {out / FLOW_PAGE}"))
         render_summary(out, record, evaluation, broken, gate, digest, lang)
+        render_test_documents(out, record, evaluation, broken, invalid, gate, use_case_results, digest, lang)
     refresh(out, record)
     if markdown:
         print(pr_markdown(record, evaluation, gate, digest, t, broken))

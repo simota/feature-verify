@@ -6,7 +6,8 @@
 Checks what can be checked mechanically, not whether the feature is good:
 
 - the output set is verification.json, evidence/, dashboard.html and summary.html,
-  with optional screen-transitions.html, progress.html and .progress/ (plus each
+  with optional screen-transitions.html, test-specification.html, test-procedure.html,
+  test-report.html, test-llm-instructions.md, progress.html and .progress/ (plus each
   --allow NAME); --no-render,
   for JUDGE, accepts missing or stale rendered pages and skips their stamp check
 - every artifact is still the bytes that were captured (SHA-256)
@@ -50,6 +51,7 @@ from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LE
 
 PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
+TEST_DOCS = ("test-specification.html", "test-procedure.html", "test-report.html", "test-llm-instructions.md")  # testdocs.py; optional, stamped when present
 PROGRESS = ("progress.html", ".progress")   # progress.py's page and its live markers: shown, never evidence
 STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
 
@@ -64,9 +66,9 @@ def violations(out, allow, render, seen=None):
 def violations_locked(out, allow, render, seen=None):
     raw = (out / RECORD).read_bytes() if seen is not None else None
     record = load(out)
-    pages = (*PAGES, FLOW_PAGE)
+    pages = (*PAGES, FLOW_PAGE, *TEST_DOCS)
     expected = {RECORD, "evidence", *pages, *PROGRESS} | set(allow)
-    optional = {FLOW_PAGE, *PROGRESS, *allow} | (set() if render else set(PAGES))
+    optional = {FLOW_PAGE, *TEST_DOCS, *PROGRESS, *allow} | (set() if render else set(PAGES))
     present = {p.name for p in out.iterdir() if p.name != LOCK}
     for name in sorted(present - expected):
         yield f"unexpected output {name}; the output set is fixed (use --allow NAME if it was asked for)"
