@@ -287,5 +287,26 @@ class SummaryTables(unittest.TestCase):
                         self.assertEqual(values[t["state"]], t["status_names"]["ok"])
 
 
+class PathSpellings(unittest.TestCase):
+    """macOS reaches /var and /tmp through /private: the record keeps one spelling, the text may use the other."""
+
+    def leaks(self, repo, statement):
+        record = {"meta": {"repo": repo}, "runs": [], "artifacts": [],
+                  "criteria": [{"id": "AC-001", "statement": statement}]}
+        return list(contract_check.summary_leaks(record))
+
+    def test_a_path_is_found_in_either_spelling(self):
+        for repo, written in (("/private/var/folders/x/app", "/var/folders/x/app"),
+                              ("/var/folders/x/app", "/private/var/folders/x/app"),
+                              ("/private/tmp/app", "/tmp/app")):
+            with self.subTest(repo=repo, written=written):
+                found = self.leaks(repo, f"The total in {written}/src/cart.py is shown")
+                self.assertTrue(any("expose a local path in AC-001 statement" in v for v in found), found)
+
+    def test_other_paths_get_no_alias(self):
+        self.assertEqual(contract_check.path_spellings("/home/me/app"), ("/home/me/app",))
+        self.assertEqual(contract_check.path_spellings("/variable/app"), ("/variable/app",))
+
+
 if __name__ == "__main__":
     unittest.main()

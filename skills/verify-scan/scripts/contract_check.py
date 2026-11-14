@@ -246,13 +246,29 @@ LEAK_FUTILE = 4
 LEAK_MARKS = ("::", "/", "\\", ".")
 
 
+# macOS reaches /var, /tmp and /etc through /private: the record keeps the resolved spelling, while
+# text written by hand usually has the short one, so each known path is searched in both.
+PRIVATE_ALIASES = ("/var/", "/tmp/", "/etc/")
+
+
+def path_spellings(path):
+    """PATH and, under one of macOS's /private aliases, its other spelling."""
+    for alias in PRIVATE_ALIASES:
+        if path.startswith("/private" + alias):
+            return (path, path[len("/private"):])
+        if path.startswith(alias):
+            return (path, "/private" + path)
+    return (path,)
+
+
 def leak_terms(record):
     """(string, what it is) for each string the record knows that summary.html must not show: the local
-    paths (the repository, a run's working directory, a capture's source), cited test names and the
-    assessor."""
+    paths (the repository, a run's working directory, a capture's source) in each spelling, cited test
+    names and the assessor."""
     meta = record["meta"]
     paths = {meta.get("repo", "")} | {r.get("cwd", "") for r in record.get("runs", [])} \
         | {a.get("source", "") for a in record.get("artifacts", [])}
+    paths = {spelling for p in paths for spelling in path_spellings(p)}
     known = [(p, "a local path") for p in sorted(paths) if len(p) > 1 and ("/" in p or "\\" in p)]
     known += [(c["test"], "a test name") for crit in record.get("criteria", []) for c in crit.get("checks", [])
               if c.get("test") and any(mark in c["test"] for mark in ("::", "/", "."))]
