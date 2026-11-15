@@ -81,6 +81,13 @@ class Mermaid(unittest.TestCase):
         self.assertEqual(statechart.mm('a: b\n"c" %%{x}; _y'), "a#58; b #34;c#34; #37;#37;#123;x#125;#59; #95;y")
         self.assertEqual(statechart.mm("注文確定"), "注文確定")
         self.assertEqual(statechart.mm(" \t"), "#32;")
+        # Mermaid reads `direction LR` anywhere in a state body as a direction statement.
+        self.assertEqual(statechart.mm("Set direction  lr"), "Set direction#32;lr")
+        self.assertEqual(statechart.mm("Direction TB"), "Direction#32;TB")
+        self.assertEqual(statechart.mm("direction left"), "direction left")
+        # Mermaid picks the C4 diagram type for these words anywhere in the text.
+        self.assertEqual(statechart.mm("C4Container x"), "C#52;Container x")
+        self.assertEqual(statechart.mm("C4 model"), "C4 model")
         steps = [{"system": "shop", "screen": "x", "title": "}\nstate evil {", "action": {"kind": "click", "label": "--> [*]"}},
                  {"system": "shop", "screen": "y", "title": "Y"}]
         text = statechart.mermaid(statechart.chart(steps), SYSTEMS)

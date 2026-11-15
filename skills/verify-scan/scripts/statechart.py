@@ -23,6 +23,8 @@ GROUPS = 6
 MARK_STYLES = {"breaks": "fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834",
                "mayBreak": "fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06"}
 SAFE = re.compile(r"[^\W_]|[ .,()/!?'+=\-]")
+DIRECTION = re.compile(r"(direction)\s+(?=LR|RL|TB|BT)", re.IGNORECASE)
+C4 = re.compile(r"C4(?=Container|Component|Dynamic|Deployment)")
 
 
 def violations(steps, rule):
@@ -71,9 +73,11 @@ def legend(diagram):
 
 
 def mm(text):
-    """Mermaid text: anything outside a small safe set becomes an entity code, so no label can end a statement."""
+    """Mermaid text: anything outside a small safe set becomes an entity code, so no label can end a statement,
+    `direction LR` (read as a direction statement wherever it appears) keeps its words apart, and the C4 type
+    names (which switch the whole text to a C4 diagram) lose their digit."""
     out = "".join(c if SAFE.fullmatch(c) else " " if c.isspace() else f"#{ord(c)};" for c in str(text))
-    return out if out.strip() else "#32;"
+    return C4.sub("C#52;", DIRECTION.sub(r"\1#32;", out)) if out.strip() else "#32;"
 
 
 def ids(diagram):
