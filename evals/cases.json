@@ -832,6 +832,18 @@
         "contract_check.py prints no violation naming any of the four files",
         "no test-document file was written with a file-write tool or edited after render.py ran"
       ]
+    },
+    {
+      "id": "EV-063",
+      "title": "The LLM instructions describe the screen operations of each use case",
+      "guards": "SKILL.md Run contract *with each use case's screen operations*",
+      "repo": "Web app repository with a checkout change and an e2e harness whose scenario manifests record steps",
+      "request": "Verify the checkout change and give me instructions another LLM can follow to operate the screens and re-check it.",
+      "expect": [
+        "test-llm-instructions.md has a screen operation steps section with a table per use case",
+        "each row names the screen, the action taken on it and the screen it leads to, in the order the head attempt recorded them",
+        "the steps were written by render.py from the recorded scenario manifest steps, not typed into the file"
+      ]
     }
   ]
 }

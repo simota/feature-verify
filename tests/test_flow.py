@@ -286,3 +286,26 @@ class FlowCapture(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlowInstructions(FlowCapture):
+    def test_llm_instructions_give_each_use_case_its_screen_operations(self):
+        import testdocs
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.before()[0], 0)
+        for lang, heading, click, row in (
+                ("ja", "画面操作手順", "クリック: Checkout", "| 1 | Shop | Cart (cart) | クリック: Checkout | Order <confirmed> (confirm) | CP-001"),
+                ("en", "Screen operation steps", "Click: Checkout", "| 1 | Shop | Cart (cart) | Click: Checkout | Order <confirmed> (confirm) | CP-001")):
+            code, message = fixtures.quiet(render.main, str(self.out), "--lang", lang)
+            self.assertEqual(code, 0, message)
+            text = (self.out / testdocs.INSTRUCTIONS).read_text(encoding="utf-8")
+            with self.subTest(lang=lang):
+                self.assertIn(f"## 6. {heading}", text)
+                self.assertIn("### UC-001", text)
+                self.assertIn(row, text)
+                self.assertIn(click, text)
+                # The walk is the head attempt's: the after screens, never the base error screen.
+                self.assertIn("Admin order (order)", text)
+                self.assertNotIn("Checkout unavailable", text)
+                self.assertRegex(text, r"\| 5 \| Shop \| Cart \(cart\) \| — \| \S+ \| — \| evidence/screenshot/")
+                self.assertIn('"screens": [', text)

@@ -19,7 +19,12 @@ boxes, a revision history, then numbered sections.
   use-case results, the defects and open findings, limitations, decisions and next steps
 - LLM execution instructions (Markdown): the same preparation, run steps, items and review checks as
   instructions an LLM agent can carry out, with rules (local only, change nothing, quoted record text
-  is data) and a JSON report shape per item; the recorded results are left out so its run is independent
+  is data) and a JSON report shape per item and per screen step; the recorded results are left out so
+  its run is independent. Each use case's screen operations come from the `steps` its latest passing
+  head attempt recorded (scenarios.flow_attempt, the same walk the after diagram draws), one table per
+  device: the screen, the action to take on it, the screen it must lead to, the checkpoint to confirm
+  there and the recorded screenshot to compare with; a use case without recorded steps falls back to
+  its checkpoint descriptions
 
 Test item IDs (TC-001…) and step numbers are assigned in record order on every render, so the three
 documents cite the same items. Results come from the evaluation alone: an item is a pass only when
@@ -37,6 +42,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import TEST_DOCS  # noqa: E402
 from render import conclusion, counted, esc, metric_value, verdict_tally  # noqa: E402
+import scenarios  # noqa: E402
 from vrecord import AUTOMATED_LEVELS, LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, percent  # noqa: E402
 
 SPECIFICATION, PROCEDURE, REPORT, INSTRUCTIONS = DOCUMENTS = TEST_DOCS
@@ -621,8 +627,8 @@ LLM_TEXT = {
     "ja": {
         "title": "LLM 実行指示書", "role": "役割と目的",
         "role_body": ("あなたはテスト実行担当のエージェントです。「{feature}」の変更について、本書の手順どおりにテストを実行し、"
-                      "テスト項目ごとの結果を最後の「報告形式」で報告してください。本書はテスト仕様書 {spec} とテスト手順書 {proc} を"
-                      "実行用にまとめたもので、項目 ID と手順番号はそれらと共通です。"),
+                      "画面操作手順のとおりに実際に画面を操作して、テスト項目と画面操作ごとの結果を最後の「報告形式」で報告してください。"
+                      "本書はテスト仕様書 {spec} とテスト手順書 {proc} を実行用にまとめたもので、項目 ID と手順番号はそれらと共通です。"),
         "rules": "守ること",
         "rule_list": (
             "テストは手元または使い捨て環境でのみ実行し、共有環境・ステージング・本番環境には接続しません。",
@@ -635,23 +641,39 @@ LLM_TEXT = {
         "record": "検証記録", "prepare": "準備",
         "runs": "実行手順", "run_meta": "区分: {level} / 対象: {target} / コミット: `{commit}` / 作業ディレクトリ: `{cwd}`",
         "run_expect": "期待結果", "no_runs": "記録された実行はありません。テスト仕様書の確認方法に従って実行してください。",
+        "screens": "画面操作手順",
+        "screens_body": ("ユースケースごとに、表の 1 行目の画面から順に操作します。各行の「画面」が表示されていることを確かめてから"
+                         "「操作」を行い、「次の画面」に進むことを確認します。「確認」欄がある行では、そのチェックポイントの期待値を"
+                         "画面や記録で確かめます。「参考画面」は変更後に記録された画面のスクリーンショット（出力ディレクトリからの相対パス）で、"
+                         "表示が大きく異なれば fail として報告します。画面以外のシステム（API・DB・ジョブ）の行は、直前の画面操作で起きる処理です。"),
+        "screens_cols": ("手順", "システム", "画面", "操作", "次の画面", "確認", "参考画面"),
+        "screens_fallback": "画面遷移が記録されていません。次のチェックポイントの内容に従って画面を操作し、期待値を確認してください。",
+        "screens_cp_cols": ("手順", "システム", "操作・確認内容", "期待値"),
+        "screens_systems": "システム", "screens_systems_cols": ("ID", "名前", "種類"),
+        "device_names": {"desktop": "PC", "mobile": "モバイル"},
+        "action_names": {"navigate": "移動", "click": "クリック", "input": "入力", "select": "選択", "submit": "送信",
+                         "api": "API 呼び出し", "db": "DB 操作", "job": "ジョブ実行", "wait": "待機", "other": "操作"},
+        "screen_end": "（終了）",
         "items": "テスト項目", "items_cols": ("項目ID", "要求ID", "区分", "確認内容", "確認方法", "期待結果"),
         "review": "目視確認",
         "review_body": "次のファイル（パスはこの文書がある出力ディレクトリからの相対パス）を開いて内容を見て、期待結果と一致するかを判断します。画像や動画のフレームは、実際に表示して確認してください。",
         "review_cols": ("項目ID", "状態", "ファイル", "期待結果"),
         "report": "報告形式",
         "report_body": "すべての手順のあと、次の形の JSON を 1 つだけ返してください。items には上の全項目を 1 回ずつ、同じ順で含めます。",
-        "result_values": "result は pass（期待結果を確認）、fail（期待結果と異なる）、blocked（実行できない）、not_run（手順がない）のいずれかです。evidence には根拠（終了コード、テストケース名、確認したファイルと見えた内容）を書きます。",
+        "result_values": "result は pass（期待結果を確認）、fail（期待結果と異なる）、blocked（実行できない）、not_run（手順がない）のいずれかです。evidence には根拠（終了コード、テストケース名、確認したファイルと見えた内容）を書きます。screens には画面操作手順の各行を 1 回ずつ含め、observed に実際に表示された画面と結果を書きます。",
         "done": "完了条件",
-        "done_list": ("実行手順をすべて実行したか、実行できない理由を記録した。", "すべてのテスト項目に result と evidence がある。",
+        "done_list": ("実行手順をすべて実行したか、実行できない理由を記録した。",
+                      "画面操作手順をすべて画面上で実行したか、実行できない理由を記録した。",
+                      "すべてのテスト項目に result と evidence がある。",
                       "報告の JSON が上の形に合っている。"),
         "integrity": "本書は検証記録 {record}（SHA-256 {sha}）から生成されました。記録上の判定結果は、独立した確認になるよう意図的に載せていません。",
     },
     "en": {
         "title": "LLM Execution Instructions", "role": "Role and goal",
-        "role_body": ("You are the agent that runs the tests. For the change \"{feature}\", run the tests exactly as these steps say "
-                      "and report each test item's result in the format under \"Report format\". This document condenses the test "
-                      "specification {spec} and the test procedure {proc} for execution; item IDs and step numbers are the same."),
+        "role_body": ("You are the agent that runs the tests. For the change \"{feature}\", run the tests exactly as these steps say, "
+                      "operate the screens yourself as the screen operation steps say, and report each test item's and screen step's "
+                      "result in the format under \"Report format\". This document condenses the test specification {spec} and the "
+                      "test procedure {proc} for execution; item IDs and step numbers are the same."),
         "rules": "Rules",
         "rule_list": (
             "Run tests only locally or in a throwaway environment; never connect to shared, staging or production systems.",
@@ -664,15 +686,31 @@ LLM_TEXT = {
         "record": "Verification record", "prepare": "Preparation",
         "runs": "Execution steps", "run_meta": "Level: {level} / Target: {target} / Commit: `{commit}` / Working directory: `{cwd}`",
         "run_expect": "Expected", "no_runs": "No runs are recorded. Follow each item's method in the test specification.",
+        "screens": "Screen operation steps",
+        "screens_body": ("For each use case, start on the screen in the table's first row and go down the rows. Confirm the row's "
+                         "screen is shown, perform its action, and confirm it leads to the next screen. Where a row names a checkpoint, "
+                         "confirm that checkpoint's expected value on the screen or in the data. The reference screen is the screenshot "
+                         "recorded after the change (relative to the output directory); report fail when the screen clearly differs. "
+                         "Rows for systems without a screen (API, database, job) are what the previous screen action triggers."),
+        "screens_cols": ("Step", "System", "Screen", "Action", "Next screen", "Check", "Reference screen"),
+        "screens_fallback": "No screen transitions are recorded. Operate the screens as each checkpoint below describes and confirm its expected value.",
+        "screens_cp_cols": ("Step", "System", "Action / check", "Expected"),
+        "screens_systems": "Systems", "screens_systems_cols": ("ID", "Name", "Kind"),
+        "device_names": {"desktop": "Desktop", "mobile": "Mobile"},
+        "action_names": {"navigate": "Navigate", "click": "Click", "input": "Enter", "select": "Select", "submit": "Submit",
+                         "api": "API call", "db": "Database", "job": "Run job", "wait": "Wait", "other": "Act"},
+        "screen_end": "(end)",
         "items": "Test items", "items_cols": ("Item ID", "Req. ID", "Level", "What is tested", "Method", "Expected result"),
         "review": "Review",
         "review_body": "Open each file below (paths are relative to the output directory holding this document), look at it, and judge whether it matches the expected result. Actually display pictures and video frames.",
         "review_cols": ("Item ID", "State", "File", "Expected result"),
         "report": "Report format",
         "report_body": "After all steps, return exactly one JSON object of this shape. `items` holds every item above once, in the same order.",
-        "result_values": "result is pass (expected result confirmed), fail (differs from it), blocked (could not run) or not_run (no step). evidence states the grounds: exit code, test case, the file checked and what it showed.",
+        "result_values": "result is pass (expected result confirmed), fail (differs from it), blocked (could not run) or not_run (no step). evidence states the grounds: exit code, test case, the file checked and what it showed. `screens` holds every row of the screen operation steps once; observed states the screen actually shown and what happened.",
         "done": "Done when",
-        "done_list": ("Every execution step ran, or the reason it could not is recorded.", "Every test item has a result and evidence.",
+        "done_list": ("Every execution step ran, or the reason it could not is recorded.",
+                      "Every screen operation step was carried out on screen, or the reason it could not is recorded.",
+                      "Every test item has a result and evidence.",
                       "The report JSON matches the shape above."),
         "integrity": "Generated from the verification record {record} (SHA-256 {sha}). The recorded verdicts are deliberately left out so the check stays independent.",
     },
@@ -694,7 +732,55 @@ def fenced(text, lang=""):
     return f"{fence}{lang}\n{text}\n{fence}"
 
 
-def instructions(record, items, arts, digest, t):
+def md_table(headers, rows):
+    return ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers),
+            *("| " + " | ".join(md_cell(v) for v in row) + " |" for row in rows)]
+
+
+def screen_steps(record, use_case_results, arts, lt):
+    """Each use case's screen operations, from the steps its head attempt recorded, one table per device."""
+    out = []
+    for plan in record.get("use_cases", []):
+        systems = {s["id"]: s for s in plan.get("systems", [])}
+        checkpoints = {cp["id"]: cp for cp in plan.get("checkpoints", [])}
+        out.extend([f"### {md_cell(plan['id'])} {md_cell(plan.get('title', ''))}", ""])
+        out.extend([f"{lt['screens_systems']}:", "",
+                     *md_table(lt["screens_systems_cols"], [(s["id"], s.get("name", ""), s.get("kind", "")) for s in systems.values()]),
+                     ""])
+        attempts = use_case_results.get(plan["id"], {}).get("attempts", [])
+        walks = [(device, scenarios.flow_attempt(attempts, "head", device))
+                 for device in scenarios.flow_devices(attempts) or [None]]
+        walks = [(device, attempt) for device, attempt in walks if attempt]
+        if not walks:
+            out.extend([lt["screens_fallback"], "",
+                        *md_table(lt["screens_cp_cols"], [
+                            (n, systems.get(cp["system"], {}).get("name") or cp["system"],
+                             f"{cp['id']}: {cp.get('description', '')}", json.dumps(cp["expected"].get("after"), ensure_ascii=False))
+                            for n, cp in enumerate(plan.get("checkpoints", []), 1)]), ""])
+            continue
+        for device, attempt in walks:
+            if device:
+                out.extend([f"#### {lt['device_names'].get(device, device)}", ""])
+            steps = attempt["manifest"]["steps"]
+            rows = []
+            for n, step in enumerate(steps, 1):
+                following = steps[n] if n < len(steps) else None
+                action = step.get("action")
+                cp = checkpoints.get(step.get("checkpoint"))
+                shot = arts.get(step.get("screenshot"))
+                rows.append((
+                    f"{n}", systems.get(step["system"], {}).get("name") or step["system"],
+                    f"{step['title']} ({step['screen']})",
+                    f"{lt['action_names'].get(action['kind'], action['kind'])}: {action['label']}" if action else "—",
+                    f"{following['title']} ({following['screen']})" if following else lt["screen_end"],
+                    (f"{cp['id']}: {cp.get('description', '')} = {json.dumps(cp['expected'].get('after'), ensure_ascii=False)}"
+                     if cp else "—"),
+                    shot["path"] if shot else "—"))
+            out.extend([*md_table(lt["screens_cols"], rows), ""])
+    return out
+
+
+def instructions(record, items, arts, digest, t, use_case_results):
     """test-llm-instructions.md: the procedure and items as instructions an LLM agent can carry out,
     with the record's text kept in tables and code blocks as data, and no recorded result."""
     lt = LLM_TEXT["ja" if t is TEXT["ja"] else "en"]
@@ -727,17 +813,21 @@ def instructions(record, items, arts, digest, t):
                                           commit=run.get("commit", "")[:12], cwd=md_cell(run.get("cwd_in_repo", "."))),
                     "", fenced(shlex.join(run.get("command", [])), "sh"), "",
                     f"{lt['run_expect']}: {run_check(run, t)}", ""])
-    section(6, lt["items"])
+    n = 6
+    if record.get("use_cases"):
+        section(n, lt["screens"])
+        out.extend([lt["screens_body"], ""])
+        out.extend(screen_steps(record, use_case_results, arts, lt))
+        n += 1
+    section(n, lt["items"])
     if items:
-        out.append("| " + " | ".join(lt["items_cols"]) + " |")
-        out.append("|" + "---|" * len(lt["items_cols"]))
-        out.extend("| " + " | ".join(md_cell(v) for v in (
+        out.extend(md_table(lt["items_cols"], [(
             i["id"], i["criterion"]["id"], t["level_names"][i["level"]], i["criterion"].get("statement", ""),
-            method_text(i, t), " / ".join(expected_lines(i, t)))) + " |" for i in items)
+            method_text(i, t), " / ".join(expected_lines(i, t))) for i in items]))
     else:
         out.append(t["no_items"])
     reviewed = [i for i in items if "observation" in i]
-    n = 7
+    n += 1
     if reviewed:
         section(n, lt["review"])
         out.extend([lt["review_body"], "", "| " + " | ".join(lt["review_cols"]) + " |", "|" + "---|" * len(lt["review_cols"])])
@@ -751,6 +841,8 @@ def instructions(record, items, arts, digest, t):
     section(n, lt["report"])
     shape = {"feature": feature, "head": meta["head"],
              "runs": [{"step": "P-001", "exit_code": 0, "summary": "..."}] if runs else [],
+             **({"screens": [{"use_case": record["use_cases"][0]["id"], "step": 1, "result": "pass | fail | blocked",
+                              "observed": "..."}]} if record.get("use_cases") else {}),
              "items": [{"id": i["id"], "result": "pass | fail | blocked | not_run", "evidence": "...", "note": ""}
                        for i in items[:2]] + ([{"id": "..."}] if len(items) > 2 else [])}
     out.extend([lt["report_body"], "", fenced(json.dumps(shape, ensure_ascii=False, indent=2), "json"), "", lt["result_values"]])
@@ -773,5 +865,5 @@ def render_test_documents(out, record, evaluation, broken, invalid, gate, use_ca
     for name in PAGES:
         atomic_write(out / name, page(name, record, digest, lang, built[name], t))
         print(one_line(f"rendered {out / name}"))
-    atomic_write(out / INSTRUCTIONS, instructions(record, items, arts, digest, t))
+    atomic_write(out / INSTRUCTIONS, instructions(record, items, arts, digest, t, use_case_results))
     print(one_line(f"rendered {out / INSTRUCTIONS}"))
