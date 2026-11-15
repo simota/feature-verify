@@ -844,6 +844,18 @@
         "each row names the screen, the action taken on it and the screen it leads to, in the order the head attempt recorded them",
         "the steps were written by render.py from the recorded scenario manifest steps, not typed into the file"
       ]
+    },
+    {
+      "id": "EV-064",
+      "title": "Statecharts come from the recorded steps and mark rule breaks without setting a verdict",
+      "guards": "SKILL.md Run contract *statecharts with Mermaid source*",
+      "repo": "Web app repository with a checkout change, an e2e harness whose scenario manifests record steps, and a criterion that the order confirmation is never shown without a payment",
+      "request": "Verify the checkout change and show me a statechart of the flow with any rule breaks.",
+      "expect": [
+        "the never-reach criterion is a plan rule merged before the first scenario run",
+        "the statechart and its Mermaid source come from render.py, not from a chart the agent drew or typed",
+        "the criterion's verdict rests on its e2e checks or observations, never on a statechart mark"
+      ]
     }
   ]
 }

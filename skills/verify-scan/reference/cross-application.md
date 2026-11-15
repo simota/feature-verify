@@ -211,6 +211,16 @@ system), before and after, with added and removed hand-overs marked; a flow
 that stays on one system is drawn as that system alone. The data model behind
 them is drawn from schema snapshots (`reference/data-model.md`).
 
+The same steps also give a *Statechart*: each screen is a state inside a
+parent state for its system, with a start dot before the first step and an end
+ring after the last, and each transition labelled with its action. The plan's
+rules (below) mark the states that break them: *breaks* when every recorded
+visit broke a rule, *may break* when only some did. The states on the shortest
+recorded path to each break are outlined, and that path is listed step by
+step. Each chart comes with its Mermaid `stateDiagram-v2` source for any
+Mermaid viewer. Like the diagram, it shows the one recorded path and sets no
+verdict.
+
 ### Declare transition rules
 
 When a criterion says a screen must never be reached, or never reached in

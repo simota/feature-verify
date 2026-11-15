@@ -316,6 +316,12 @@ TEXT["ja"].update({
     "dataflow": "データフロー図", "dataflow_scope": "記録された手順のうち、システム間の受け渡し（API・DB・ジョブなど）だけを示します。",
     "dataflow_same": "システム間の受け渡しに差はありません。",
     "dataflow_none": "記録されたステップにシステム間の受け渡しはありません。各システムだけを示します。",
+    "statechart": "ステートチャート",
+    "statechart_scope": "記録された手順を状態遷移として描いた図です。画面ごとに 1 つの状態、システムごとに親の状態を置き、黒丸が開始、二重丸が終了です。遷移ルールに違反した状態に印を付け、違反に至る最短の経路を下に示します。記録された 1 本の経路だけを描き、判定には使いません。",
+    "statechart_breaks": "違反", "statechart_may_break": "一部の訪問で違反", "statechart_bug_path": "違反に至る経路",
+    "statechart_legend": "凡例", "statechart_paths": "違反に至る最短の経路",
+    "statechart_no_break": "この状態では、どの遷移ルールにも違反していません。",
+    "statechart_source": "Mermaid ソース",
     "schema": "データ構造（ER図）", "schema_scope": "base と head で同じ出力プローブがダンプしたスキーマから描いた変更前後の ER 図です。表が多い場合は、変更された表と外部キーでつながる表に絞って描きます。差分の一覧はすべてを含みます。",
     "schema_changes": "構造の差分", "schema_changed": "変更", "schema_same": "テーブル・列・キー・インデックスに差はありません。",
     "schema_missing": "この状態のスキーマは取得されていません", "schema_focus": "図示 {n} 表",
@@ -379,6 +385,12 @@ TEXT["en"].update({
     "dataflow": "Data flow", "dataflow_scope": "Only the hand-overs between systems (API, database, jobs, ...) among the recorded steps.",
     "dataflow_same": "Hand-overs between systems are unchanged.",
     "dataflow_none": "The recorded steps hand nothing over between systems; each system is shown on its own.",
+    "statechart": "Statechart",
+    "statechart_scope": "The recorded steps drawn as states and transitions: one state per screen inside a parent state per system, a dot for the start and a ringed dot for the end. States that break a transition rule are marked, and the shortest path to each break is listed below. Only the one recorded path is drawn; the chart sets no verdict.",
+    "statechart_breaks": "Breaks", "statechart_may_break": "Breaks on some visits", "statechart_bug_path": "On the path to a break",
+    "statechart_legend": "Legend", "statechart_paths": "Shortest path to each break",
+    "statechart_no_break": "No transition rule breaks in this state.",
+    "statechart_source": "Mermaid source",
     "schema": "Data model (ER diagram)", "schema_scope": "ER diagrams before and after the change, drawn from the schema the same output probe dumped at base and at head. With many tables the diagram keeps the changed tables and those linked to them by foreign keys; the list of differences is complete.",
     "schema_changes": "Structural differences", "schema_changed": "Changed", "schema_same": "Tables, columns, keys and indexes are unchanged.",
     "schema_missing": "no schema captured in this state", "schema_focus": ("{n} table drawn", "{n} tables drawn"),
@@ -414,6 +426,17 @@ FLOW_SVG_CSS = """.flow-svg{display:block;font:12px var(--sans)}
 .flow-edge text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface-2);stroke-width:4px}
 .flow-edge.violation path{stroke:var(--failed);stroke-width:3;stroke-dasharray:none}
 .flow-node.violation rect:first-of-type{stroke:var(--failed);stroke-width:3;stroke-dasharray:none}.flow-node .flow-rule{fill:var(--failed)}
+.sc-parent rect{fill:var(--surface-2);stroke:var(--line-strong);stroke-width:1.2}.sc-parent text{fill:var(--muted);font-weight:600}
+.sc-state rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.5}.sc-state text{fill:var(--fg)}
+.sc-state.g0 rect{fill:color-mix(in srgb,#1680f3 16%,var(--surface))}.sc-state.g1 rect{fill:color-mix(in srgb,#0f9d8a 16%,var(--surface))}
+.sc-state.g2 rect{fill:color-mix(in srgb,#8b5cf6 16%,var(--surface))}.sc-state.g3 rect{fill:color-mix(in srgb,#d97706 16%,var(--surface))}
+.sc-state.g4 rect{fill:color-mix(in srgb,#db2777 16%,var(--surface))}.sc-state.g5 rect{fill:color-mix(in srgb,#8d6e4f 16%,var(--surface))}
+.sc-state.bugPath rect{stroke:var(--accent);stroke-width:2.5}
+.sc-state.mayBreak rect{fill:color-mix(in srgb,var(--weak) 14%,var(--surface));stroke:var(--weak);stroke-width:2.5}.sc-state.mayBreak text{fill:var(--weak)}
+.sc-state.breaks rect{fill:color-mix(in srgb,var(--failed) 12%,var(--surface));stroke:var(--failed);stroke-width:2.5}.sc-state.breaks text{fill:var(--failed)}
+.sc-arrow path{fill:none;stroke:var(--muted);stroke-width:1.6}.sc-arrow text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.sc-start{fill:var(--fg);stroke:none}.sc-end{fill:none;stroke:var(--fg);stroke-width:1.6}
+.sc-legend .breaks{color:var(--failed)}.sc-legend .mayBreak{color:var(--weak)}.sc-legend .bugPath{color:var(--accent)}
 """
 CSS = """
 :root{""" + LIGHT + """;
@@ -1886,7 +1909,54 @@ def flow_pattern(plan, chosen, arts, broken, t, screenshot_href=None, standalone
                      f'<thead><tr><th>#</th><th>{esc(t["uc_system"])}</th><th>{esc(t["flow_screen"])}</th>'
                      f'<th>{esc(t["flow_action"])}</th><th>{esc(t["flow_next"])}</th><th>{esc(t["uc_checkpoints"])}</th></tr></thead>'
                      f'<tbody>{"".join(rows)}</tbody></table></div></details></figure>')
+    parts.append(statechart_block(plan, chosen, t, prefix=prefix, device_label=device_label, standalone=standalone))
     parts.append(dataflow_block(plan, chosen, t, prefix=prefix, device_label=device_label))
+    return "".join(parts)
+
+
+def statechart_block(plan, chosen, t, prefix=None, device_label=None, standalone=False):
+    """Before and after statecharts of the same recorded steps, with rule marks, bug paths and Mermaid source."""
+    import statechart
+    prefix = plan["id"] if prefix is None else prefix
+    systems = {system["id"]: system["name"] for system in plan["systems"]}
+    marks = {"breaks": t["statechart_breaks"], "mayBreak": t["statechart_may_break"]}
+    parts = [f'<h4>{esc(t["statechart"])}</h4><p class="note">{esc(t["statechart_scope"])}</p>']
+    for state in ("before", "after"):
+        attempt = chosen[state]
+        if attempt is None:
+            continue
+        steps = attempt["manifest"]["steps"]
+        diagram = statechart.chart(steps, plan.get("rules", []))
+        title = " · ".join(filter(None, [t["statechart"], plan["id"], device_label, t[state], attempt["run"]["id"]]))
+        parts.append(f'<figure class="flow"><figcaption><b>{esc(t[state])}</b> · {esc(attempt["run"]["id"])}</figcaption>'
+                     f'<div class="flow-scroll" tabindex="0">'
+                     + statechart.svg(diagram, plan["systems"], {"title": title, "breaks": t["statechart_breaks"]},
+                                      f'statechart-{prefix}-{state}') + '</div>')
+        found = statechart.legend(diagram)
+        if found or plan.get("rules"):
+            items = [f'<li class="{mark}"><b>{esc(marks[mark])}</b>: {esc(", ".join(found[mark]))}</li>'
+                     for mark in ("breaks", "mayBreak") if mark in found]
+            if any(node["lead"] for node in diagram["nodes"]):
+                items.append(f'<li class="bugPath"><b>{esc(t["statechart_bug_path"])}</b></li>')
+            parts.append(f'<p class="note">{esc(t["statechart_legend"])}</p><ul class="sc-legend">{"".join(items)}</ul>'
+                         if items else f'<p class="note">{esc(t["statechart_no_break"])}</p>')
+        if diagram["paths"]:
+            def where(number):
+                step = steps[number - 1]
+                return f'#{number} [{systems.get(step["system"], step["system"])}] {step["title"]}'
+
+            def arrow(number):
+                action = steps[number - 1].get("action")
+                return f' —{action["label"]}→ ' if action else " → "
+            paths = []
+            for found_path in diagram["paths"]:
+                path = found_path["path"]
+                text = "".join(where(n) + (arrow(n) if n != path[-1] else "") for n in path)
+                paths.append(f'<li><b>{esc(found_path["rule"]["id"])}</b> {esc(found_path["rule"]["description"])}'
+                             f'<br><span class="note">{esc(text)}</span></li>')
+            parts.append(f'<p class="note">{esc(t["statechart_paths"])}</p><ol class="sc-paths">{"".join(paths)}</ol>')
+        parts.append(f'<details{" open" if standalone else ""}><summary>{esc(t["statechart_source"])}</summary>'
+                     f'<pre class="sc-source">{esc(statechart.mermaid(diagram, plan["systems"], title))}</pre></details></figure>')
     return "".join(parts)
 
 

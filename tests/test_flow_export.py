@@ -251,7 +251,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
                 page = self.page(lang)
                 doc = self.assert_portable(page)
                 self.assertEqual(doc.tagged("html")[0]["attrs"].get("lang"), lang)
-                self.assertEqual(len(doc.with_class("flow-svg")), 4)
+                self.assertEqual(len(doc.with_class("flow-svg")), 6)  # screen transitions, statecharts, data flow
                 self.assertEqual(len(doc.with_class("flow-steps")), 2)
                 self.assertEqual(len(doc.tagged("image")), 4)  # base cart/error, head cart/confirm
                 for node in doc.tagged("image"):
@@ -306,7 +306,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
                 with mock.patch.object(render, "MAX_FLOW_EMBED_BYTES", 0):
                     limited = self.assert_portable(self.page(lang))
                 self.assertEqual(limited.tagged("image"), [])
-                self.assertEqual(len(limited.with_class("flow-svg")), 4)
+                self.assertEqual(len(limited.with_class("flow-svg")), 6)
                 self.assertEqual(["".join(node["text"]) for node in limited.with_class("flow-steps")], original_tables)
                 text = "".join(limited.tagged("body")[0]["text"])
                 self.assertIn(render.TEXT[lang]["flow_export_limited"], text)
@@ -378,7 +378,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
                     self.assertNotIn(other + " cart", text)
                     descendants = doc.descendants(panel)
                     diagrams = [node for node in descendants if node["tag"] == "svg"]
-                    self.assertEqual(len(diagrams), 4, "each device needs before/after screen and data-flow diagrams")
+                    self.assertEqual(len(diagrams), 6, "each device needs before/after screen, statechart and data-flow diagrams")
                     self.assertFalse(any("flow-changes" in node["attrs"].get("class", "").split()
                                          for node in descendants), "different devices must not create false change lists")
                     dataflows = [node for node in diagrams if "dataflow" in node["attrs"].get("class", "").split()]
@@ -431,7 +431,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
         for ident in ("RUN-001", "RUN-010", "RUN-011", "RUN-021"):
             self.assertNotIn(ident, text)
         descendants = doc.descendants(mobile)
-        self.assertEqual(sum(node["tag"] == "svg" for node in descendants), 2)
+        self.assertEqual(sum(node["tag"] == "svg" for node in descendants), 3)
         self.assertFalse(any("flow-changes" in node["attrs"].get("class", "").split() for node in descendants))
 
     def test_unspecified_records_remain_their_own_pattern_when_devices_are_mixed(self):
