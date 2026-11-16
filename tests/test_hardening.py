@@ -682,6 +682,12 @@ class EvidenceGate(unittest.TestCase):
         code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
         self.assertEqual(code, 1, text)
         self.assertIn("AC-001 is Verified without a falsified check", text)
+        for bare in (["AC-001"], ["- **AC-001**: "], ["AC-001 —"], ["AC-002: the other criterion", "AC-001"]):
+            self.data["limitations"] = bare
+            vrecord.save(self.out, self.data)
+            code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")
+            self.assertEqual(code, 1, (bare, text))
+            self.assertIn("AC-001 is Verified without a falsified check", text)
         self.data["limitations"] = ["AC-001: no base run - the test predates the feature"]
         vrecord.save(self.out, self.data)
         code, text = fixtures.quiet(contract_check.main, str(self.out), "--no-render")

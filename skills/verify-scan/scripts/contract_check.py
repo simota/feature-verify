@@ -150,7 +150,7 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         yield "no acceptance criteria recorded"
     # An entry names the criteria it starts with (`AC-003 (Partial): …`, `AC-002, AC-004: …`): an ID
     # quoted later in an entry, as in issue text, does not tell a reader that criterion has a gap.
-    leading = set()
+    leading, reasoned = set(), set()
     ident = r"AC-[0-9]+(?![0-9])"
     # A later ID may be emphasised like the first (`**[AC-002]**`, `` `AC-002` ``), but a parenthesis or
     # bracket before it must close right after it: in `AC-001 (AC-002 in the issue is another
@@ -161,7 +161,10 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         # A list bullet (-, *, •, +, ・, 1. or 1)) or emphasis may come first; IDs may be joined as lists or ranges (AC-001〜AC-003
         # names its two ends).
         head = re.match(rf"\s*(?:(?:[-*•+・]|[0-9]+[.)])\s*)?([\[`*(]*{ident}[\]`*)]*(?:{later})*)", entry)
-        leading.update(re.findall(r"AC-[0-9]+", head.group(1)) if head else ())
+        ids = re.findall(r"AC-[0-9]+", head.group(1)) if head else ()
+        leading.update(ids)
+        if re.search(r"\w", entry[head.end():] if head else ""):
+            reasoned.update(ids)
 
     def named(cid):
         return cid in leading
@@ -196,7 +199,7 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         # without one is allowed only when a human can see that it was not falsified.
         # A perf level is its own before and after (base against head); it has no test to falsify.
         if (evaluation[cid]["effective"] == "Verified" and set(AUTOMATED_LEVELS) & set(c.get("levels", []))
-                and not any(ch.get("proof") for ch in c.get("checks", [])) and not named(cid)):
+                and not any(ch.get("proof") for ch in c.get("checks", [])) and cid not in reasoned):
             yield (f"{cid} is Verified without a falsified check; mark its key test proof "
                    "(reference/falsification.md) or name it in limitations with why")
         if PERF_LEVEL in c.get("levels", []) and not c.get("budget"):
