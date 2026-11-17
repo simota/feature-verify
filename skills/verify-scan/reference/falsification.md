@@ -179,6 +179,13 @@ Read it before relying on the proof; when the message shows the wrong cause,
 name the check in `decisions` and falsify it again. The display never changes
 a level.
 
+A property-based test used as proof runs with the seed pinned at head
+(`reference/unit-tests.md` §Property-based tests), and its counterexample run
+uses that same seed. Its failure message should name the shrunk input: read it
+as the reason, and when that input does not exercise the feature (it trips a
+validation the base also has), the run is not proof. A red that appears only
+under some seeds is luck, not a counterexample.
+
 Not every check needs proof: one proven test per criterion is enough. A level
 whose checks carry no `proof` can still be `ok`, but `contract_check.py`
 refuses a `Verified` criterion with no `proof` check that is not named in

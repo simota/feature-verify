@@ -22,6 +22,30 @@ style. A new test changes the tree: commit it with the requester's go-ahead and
 start over in a new output directory with `record.py init --head <that commit>`
 (`SKILL.md`, *Test changes*); runs from an uncommitted tree never count.
 
+## Property-based tests
+
+A test that generates its inputs (Hypothesis, fast-check, proptest, jqwik, …)
+is one JUnit case however many inputs it drew. It is evidence for a criterion
+only when every captured run of it draws the same inputs, and those inputs
+reach the case the criterion names:
+
+- **Pin the seed in the captured command**, through the library's seed option
+  or the test's own environment variable, identically at head, base and
+  mutant. Unpinned, a base failure may be a different draw rather than the
+  missing feature, and two passing head runs may never have met the same input
+- **Keep the run clean.** A saved-example store the library writes beside the
+  tests (Hypothesis's `.hypothesis/`) is an untracked file unless the
+  repository's own `.gitignore` ignores it, and it replays earlier failures
+  into later runs: disable it for the capture, or name the limitation
+- **Read the generator against the criterion.** A boundary the criterion names
+  (exactly 10,000, the empty list) that the generator's range or filter cannot
+  produce, or produces only by chance, is not covered: an explicit example in
+  the test covers it, otherwise it is a gap. A generator whose filter refuses
+  most draws, as the library's statistics show, checks little
+- **Reject** a property whose reference is computed by the code under test,
+  and a filter or assumption that excludes a known counterexample without a
+  clause of the contract that excludes that input
+
 ## Initial values and component state
 
 For UI criteria, map the cases in `reference/ui-state.md` to tests of the
