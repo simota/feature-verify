@@ -6,9 +6,9 @@
 エージェントの「テストが通りました」「画面を確認しました」という申告は証拠に
 しない。判定は記録された証拠からスクリプトが計算し、申告はそれより強くできない。
 
-## security-scan から引き継いだ構成
+## 静的スキャン型スキルから引き継いだ構成
 
-| security-scan | feature-verify | 理由 |
+| 静的スキャン型スキル | feature-verify | 理由 |
 |---|---|---|
 | `findings.json` が唯一の出典 | `verification.json` が唯一の出典 | レポートと判定が同じ記録から出る |
 | `evidence_capture.py` がコミットを固定 | `record.py init` が `head`/`base` を固定 | 未固定の作業ツリーへの判定は判定ではない |
@@ -99,7 +99,7 @@ NotApplicable は申告のみで、rationale が必須、failed があれば Fai
 
 - ピクセル差分によるビジュアル回帰（ベースライン管理が別問題のため。必要なら e2e テスト内の
   `toHaveScreenshot` を unit/e2e チェックとして引用する）
-- PDF レポート（scan-report-kit の vendoring は、需要が出たら security-scan と同じ方式で追加）
+- PDF レポート（PDF 描画キットの vendoring は、需要が出たら静的スキャン型スキルと同じ方式で追加）
 - 共有・ステージング環境での実行（ローカルか使い捨て環境のみ）
 
 ## スキル文面の評価
