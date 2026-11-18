@@ -137,7 +137,7 @@ def measure(module, data, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts",
+                        / "skills" / "feature-verify" / "scripts",
                         help="skill scripts from the revision to measure")
     parser.add_argument("--sizes", nargs="+", choices=tuple(SIZES), default=list(SIZES))
     parser.add_argument("--samples", type=positive, default=31)

@@ -1,4 +1,4 @@
-# verify-scan
+# feature-verify
 
 An agent skill that answers **"is this feature actually verified?"** with
 evidence a reader can check: acceptance criteria derived from the request,
@@ -42,18 +42,18 @@ takes precedence over `PROJECT`; both overrides ignore `AGENT`. Use the same
 override with `status` or `unlink`. Existing directories and links to another
 checkout are preserved.
 
-Then invoke `verify-scan` (or `/verify-scan`).
+Then invoke `feature-verify` (or `/feature-verify`).
 
 ## Scripts
 
 Run from the source repository's root (the skill itself cites them as `scripts/...`):
 
 ```sh
-S=skills/verify-scan/scripts
+S=skills/feature-verify/scripts
 python3 $S/record.py init out --feature "cart total" --repo ../app --head HEAD --base main --require-use-cases
 # Merge criteria and immutable use_cases plans before scenario capture (see cross-application.md).
 python3 $S/run_capture.py out --level unit --label head --junit .pytest-out/junit.xml -- pytest --junitxml=.pytest-out/junit.xml  # a path ../app ignores
-# e2e: see skills/verify-scan/reference/e2e.md (overlay config, --reporter=junit, --retries=0, ignored paths)
+# e2e: see skills/feature-verify/reference/e2e.md (overlay config, --reporter=junit, --retries=0, ignored paths)
 python3 $S/keyframes.py out ART-012 --scene 0.02  # or --every 0.5; adds a contact sheet
 python3 $S/record.py merge out scratch/frag-001.json --dry-run  # refused or accepted as a merge would be; writes nothing
 python3 $S/record.py merge out scratch/frag-001.json
@@ -65,7 +65,7 @@ python3 $S/run_capture.py out --level e2e --label head --junit playwright-report
 python3 $S/demo_video.py out                          # client-ready demo with subtitles
 python3 $S/render.py out
 python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadable input
-python3 $S/contract_check.py out --json > gate.json  # the same result as one verify-scan-gate/1 object, for CI
+python3 $S/contract_check.py out --json > gate.json  # the same result as one feature-verify-gate/1 object, for CI
 ```
 
 | Script | Owns |
@@ -81,10 +81,10 @@ python3 $S/contract_check.py out --json > gate.json  # the same result as one ve
 | `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head) within the same recorded device, drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems, and checks the plan's `never reach` rules against each recorded path, drawing a violation's path in red (presentation only); the gate requires steps in every recorded device's base and passing head attempt |
 | `statechart.py` | Statecharts of the same recorded steps for `render.py`: a state per screen inside a parent state per system, start and end pseudo-states, transitions labelled with their actions, `breaks`/`mayBreak` marks from the plan's rules, the states on the shortest path to each break and that path step by step, drawn as inline SVG and written as Mermaid `stateDiagram-v2` source (presentation only) |
-| `erd.py` | ER diagrams for `render.py`: schema snapshots (`verify-scan-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
+| `erd.py` | ER diagrams for `render.py`: schema snapshots (`feature-verify-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
 | `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; under each picture and in the evidence index, the test that attached it and its status, with a flag on an observation whose picture a test the criterion does not cite attached; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. Generates `screen-transitions.html` with embedded screen-transition diagrams and full steps for HTML export and printing/PDF. Also writes the test specification, test procedure and test report (`test-specification.html`, `test-procedure.html`, `test-report.html`) in a conventional, print-ready format, and `test-llm-instructions.md` for an LLM agent to re-run the same steps, operate each use case's screens in the recorded order and report each item and screen step as JSON, through `testdocs.py`. The chat summary uses the selected language and lists the dashboard, summary and DEMO video's full absolute paths, with an explicit status when the DEMO is unavailable; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` |
-| `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows. `--json` prints the result as one `verify-scan-gate/1` object (pass/fail, the judged record's SHA-256, every criterion's declared, computed and effective verdict with its level statuses, and the violations) for CI or a reviewer's tooling |
+| `contract_check.py` | The gate: integrity, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output, each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows. `--json` prints the result as one `feature-verify-gate/1` object (pass/fail, the judged record's SHA-256, every criterion's declared, computed and effective verdict with its level statuses, and the violations) for CI or a reviewer's tooling |
 
 The conclusion is limited to the declared acceptance criteria and recorded builds.
 When every criterion is out of scope, the reports say so without claiming that a
@@ -163,7 +163,7 @@ across pages.
 
 The skill initializes with `--require-use-cases`; old records and direct CLI
 calls without that option remain readable. See
-`skills/verify-scan/reference/cross-application.md` for plan/manifest examples,
+`skills/feature-verify/reference/cross-application.md` for plan/manifest examples,
 separate customer/admin contexts, read-only DB assertions, failure recording
 and commands.
 
@@ -268,7 +268,7 @@ an acceptance criterion before reading tests. The checklist covers:
 Tests must assert the actual initial state before interaction can repair it;
 a filled form, a placeholder or a screenshot taken only after submission does
 not prove defaults. Missing assertions and unspecified defaults remain explicit
-gaps or decisions. See `skills/verify-scan/reference/ui-state.md` for the workflow.
+gaps or decisions. See `skills/feature-verify/reference/ui-state.md` for the workflow.
 
 The gate does not check this coverage; the agent derives and reviews it. Initial UI time is separate from before/after revisions;
 unchanged base/head screenshots still have the existing visual-evidence limit.
@@ -277,14 +277,14 @@ unchanged base/head screenshots still have the existing visual-evidence limit.
 
 Separate clones and Git worktrees can run verification concurrently, including
 directories with the same name or at the same commit. Each `run_capture.py`
-invocation provides a unique `VERIFY_SCAN_NAMESPACE`, `COMPOSE_PROJECT_NAME`,
+invocation provides a unique `FEATURE_VERIFY_NAMESPACE`, `COMPOSE_PROJECT_NAME`,
 temporary workspace and browser-profile directory to its command. Request
 ports with repeatable options such as `--port web --port api`; the child then
-receives `VERIFY_SCAN_PORT_WEB` / `VERIFY_SCAN_URL_WEB` and the equivalent API
-variables. Allocations are leased across verify-scan processes on the host
+receives `FEATURE_VERIFY_PORT_WEB` / `FEATURE_VERIFY_URL_WEB` and the equivalent API
+variables. Allocations are leased across feature-verify processes on the host
 until the capture ends, independently of each checkout's `TMPDIR`.
 
-If the default `/tmp` storage is unavailable, set `VERIFY_SCAN_STATE_DIR` to
+If the default `/tmp` storage is unavailable, set `FEATURE_VERIFY_STATE_DIR` to
 an existing writable directory outside all checkouts. Every concurrent capture
 on the same host/user must use the same setting: it is the common parent for
 runtime directories and the port-lease registry, not a per-checkout directory.
@@ -305,7 +305,7 @@ one capture share its environment, while successive captures get fresh ones.
 Runtime temp/profile directories are removed afterward, so evidence still goes
 to the checkout's ignored paths before the recorder copies it into the report.
 
-See `skills/verify-scan/reference/parallel-execution.md` for the environment
+See `skills/feature-verify/reference/parallel-execution.md` for the environment
 variables, Playwright wiring, Compose/data isolation and teardown workflow.
 
 ## Evidence integrity and limits
@@ -378,7 +378,7 @@ The operating system's file cache is not cleared. These are synthetic
 workloads, not estimates of application test, browser, or video-encoding time.
 
 To compare revisions, pass
-`--scripts /absolute/path/to/checkout/skills/verify-scan/scripts` for each, keep
+`--scripts /absolute/path/to/checkout/skills/feature-verify/scripts` for each, keep
 the machine as well as `--cases`, `--checks`, and `--samples` identical, and
 check that both `evaluation_digest` and `image_diff_digest` match.
 
@@ -398,10 +398,10 @@ revisions so the captured files, commits, timestamps and input record are identi
 ```sh
 python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
   --cases 3000 --checks 50 --samples 7 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/cases-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/cases-before.json
 python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
   --cases 3000 --checks 50 --samples 7 \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/cases-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/cases-after.json
 ```
 
 Run the same new benchmark script sequentially for both revisions without other
@@ -424,9 +424,9 @@ hashing and rendering.
 
 ```sh
 python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/perf-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/perf-before.json
 python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/perf-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/perf-after.json
 ```
 
 Compare each scenario's input and result digests. `--runs` sets the number of head runs and the number of base runs in the main
@@ -453,9 +453,9 @@ To compare revisions against exactly the same evidence, keep the same absolute
 
 ```sh
 python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/before.json
 python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/after.json
 ```
 
 The first command creates the fixture; later commands reuse it without changing
@@ -476,9 +476,9 @@ To include test execution and evidence capture, run
 
 ```sh
 python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/before.json
 python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/after.json
 ```
 
 Use the same new benchmark script for both revisions. The timed operation includes
@@ -501,8 +501,8 @@ one 0.3 s timeout. The command's own run time is inside every sample, so only
 the difference between revisions is the recorder's overhead.
 
 ```sh
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/verify-scan/scripts
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/verify-scan/scripts
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/feature-verify/scripts
+python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/feature-verify/scripts
 ```
 
 On Linux the capture waits on a pidfd, which becomes readable the moment the
@@ -520,9 +520,9 @@ they exclude fixture setup, record locking/saving, cleanup and integrity asserti
 
 ```sh
 python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/registration-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/registration-before.json
 python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/registration-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/registration-after.json
 ```
 
 Compare `input_digest` and `artifacts_digest`. The result digest covers artifact IDs, paths, kinds,
@@ -549,9 +549,9 @@ digest checks are outside the measured sections.
 
 ```sh
 python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/copies-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/copies-before.json
 python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/copies-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/copies-after.json
 ```
 
 Keep `--files` and `--samples` identical and compare each fixture's
@@ -575,9 +575,9 @@ equivalence checks.
 
 ```sh
 python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/report-images-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/report-images-before.json
 python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/report-images-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/report-images-after.json
 ```
 
 Run the same new script sequentially with identical workload options and the same
@@ -622,9 +622,9 @@ Use the same script for both revisions:
 
 ```sh
 python3 scripts/benchmark_images.py \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/images-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/images-before.json
 python3 scripts/benchmark_images.py \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/images-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/images-after.json
 ```
 
 Keep `--width`, `--height` and `--samples` identical and compare each case's
@@ -650,9 +650,9 @@ original fixture bytes, and cold and warm HTML fragments must be identical.
 
 ```sh
 python3 scripts/benchmark_png_filters.py \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts > /absolute/path/to/filters-before.json
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/filters-before.json
 python3 scripts/benchmark_png_filters.py \
-  --scripts /absolute/path/to/updated/skills/verify-scan/scripts > /absolute/path/to/filters-after.json
+  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/filters-after.json
 ```
 
 Keep `--width`, `--height`, `--samples`, `--patterns` and `--filters` identical
@@ -675,9 +675,9 @@ alone; fixture construction and input/output digest checks are outside the timer
 
 ```sh
 python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/base/skills/verify-scan/scripts
+  --scripts /absolute/path/to/base/skills/feature-verify/scripts
 python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/head/skills/verify-scan/scripts
+  --scripts /absolute/path/to/head/skills/feature-verify/scripts
 ```
 
 Compare `input_digest` and `video_tracks_digest`. Caption indexes live

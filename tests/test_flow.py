@@ -273,7 +273,7 @@ class FlowCapture(unittest.TestCase):
                       "its scenario manifest", violations)
         self.assertFalse(any("steps in any head" in v for v in violations))
         self.assertIn("no schema snapshot of database db; dump its schema at head and base with an output probe "
-                      "(verify-scan-schema/1) for the ER diagrams", violations)
+                      "(feature-verify-schema/1) for the ER diagrams", violations)
         self.assertEqual(self.before()[0], 0)
         self.assertFalse(any("screen-transition steps" in v for v in gate()))
 

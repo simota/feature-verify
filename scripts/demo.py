@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a complete verify-scan output from a throwaway app, then gate it: `make demo`.
+"""Build a complete feature-verify output from a throwaway app, then gate it: `make demo`.
 
     python3 scripts/demo.py [--lang ja|en]
 

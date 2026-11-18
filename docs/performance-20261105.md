@@ -1,6 +1,6 @@
 # パフォーマンス最適化・検証記録（2026-11-05）
 
-対象は `simota/verify-scan`、変更前の基準 commit は
+対象は `simota/feature-verify`、変更前の基準 commit は
 `5cec93494c7482534a653c7e9b42648641e87c7b` です。
 **本体高速化の最終採用は0件です。** JSON 比較、JUnit、PNG 合成、ERD の4候補を実装して
 正確性と性能を比較しましたが、要求された重要指標の非劣化を確認できた候補はありませんでした。
@@ -369,7 +369,7 @@ clone転送量、suite時間、運用コストを減らしたという成果に�
 - [集計JSON](performance-20261105.json)：各測定とQAの参照、source SHA、制約、採否。
 - [証拠ZIP](performance-20261105-evidence.zip)：全raw、回帰・測定ハーネス、候補source、SHA-256付きinventory。展開後はREADME.mdから確認してください。
   3,391,062 bytes、331 entries。ZIP全体SHA-256: `b100704592332b25b60bca5195ac980ba38b4d49eaa90befb8fc26ea2bb3af2e`。
-- [基準commit](https://github.com/simota/verify-scan/commit/5cec93494c7482534a653c7e9b42648641e87c7b)、[最終コードのCI](https://github.com/simota/verify-scan/actions/runs/41884479933)、[Draft PR #70](https://github.com/simota/verify-scan/pull/70)。
+- [基準commit](https://github.com/simota/feature-verify/commit/5cec93494c7482534a653c7e9b42648641e87c7b)、[最終コードのCI](https://github.com/simota/feature-verify/actions/runs/41884479933)、[Draft PR #70](https://github.com/simota/feature-verify/pull/70)。
 
 例として、リポジトリrootで証拠ZIPをaudit-evidenceへ展開した場合、撤回したJSON候補のhelperを再実行するコマンドは次の通りです。
 これは候補を配布コードへ適用する操作ではありません。
@@ -377,8 +377,8 @@ clone転送量、suite時間、運用コストを減らしたという成果に�
 ```sh
 python3 -m zipfile -e docs/performance-20261105-evidence.zip audit-evidence
 PYTHONHASHSEED=0 python3 scripts/benchmark_review.py \
-  --baseline audit-evidence/verify-scan-baseline/skills/verify-scan/scripts/review_text.py \
-  --candidate audit-evidence/candidate-json-only/skills/verify-scan/scripts/review_text.py \
+  --baseline audit-evidence/feature-verify-baseline/skills/feature-verify/scripts/review_text.py \
+  --candidate audit-evidence/candidate-json-only/skills/feature-verify/scripts/review_text.py \
   --samples 501 --cpu min --output audit-evidence/review-reproduction.json
 ```
 

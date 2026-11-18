@@ -51,7 +51,7 @@ DEMO_SUITE = textwrap.dedent('''\
     if mode == "reordered":
         first, second = use_cases[0]["checkpoints"][:2]
         first["id"], second["id"] = second["id"], first["id"]
-    manifest = {"run_token": "old-token" if mode == "wrong-token" else os.environ["VERIFY_SCAN_RUN_TOKEN"],
+    manifest = {"run_token": "old-token" if mode == "wrong-token" else os.environ["FEATURE_VERIFY_RUN_TOKEN"],
                 "video": "out/demo.webm", "use_cases": use_cases}
     (result / "demo.json").write_text(json.dumps(manifest))
 ''')

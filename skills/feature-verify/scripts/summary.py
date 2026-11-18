@@ -23,7 +23,7 @@ Why a criterion falls short is built from the level states alone, never from the
 or the record's limitations: those name test cases, runs and commands. The page leaves out what is
 internal to the verification: local paths, commands, logs, test names, run IDs, the assessor and the
 text of gate violations. It has no script, loads nothing, and carries the same
-<meta name="verify-scan-source"> stamp as the dashboard; contract_check.py compares it.
+<meta name="feature-verify-source"> stamp as the dashboard; contract_check.py compares it.
 """
 from pathlib import Path
 import base64
@@ -479,7 +479,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
-        f'<meta name="verify-scan-source" content="sha256:{digest}">',
+        f'<meta name="feature-verify-source" content="sha256:{digest}">',
         f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body>',
         f'<a class="skip" href="#summary-main">{esc(t["skip"])}</a><main id="summary-main" tabindex="-1">',
         f'<header class="doc-head"><div><p class="kind">{esc(t["title"])}</p><h1>{esc(feature or t["title"])}</h1></div>'

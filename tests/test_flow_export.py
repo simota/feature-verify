@@ -238,7 +238,7 @@ class StandaloneTransitions(ImageFixture, unittest.TestCase):
         self.assertEqual(directives["script-src"], [allowed_script])
         self.assertEqual(directives["default-src"], ["'none'"])
         stamp = next(node["attrs"]["content"] for node in doc.tagged("meta")
-                     if node["attrs"].get("name") == "verify-scan-source")
+                     if node["attrs"].get("name") == "feature-verify-source")
         self.assertEqual(stamp, "sha256:" + self.digest)
         for svg in re.findall(r"<svg\b.*?</svg>", page, flags=re.DOTALL):
             ET.fromstring(svg)  # self-contained SVG markup must remain well-formed after embedding image data

@@ -26,7 +26,7 @@ SCENARIO_SUITE = textwrap.dedent('''\
         "<testsuites><testsuite name='journey'><testcase classname='journey' name='order'>"
         + body + "</testcase></testsuite></testsuites>")
     actual = {"state": "missing" if before else "pending", "same_order": True}
-    correlation = "order-" + os.environ["VERIFY_SCAN_RUN_TOKEN"][:12]
+    correlation = "order-" + os.environ["FEATURE_VERIFY_RUN_TOKEN"][:12]
     if mode != "stale-attachment":
         (result / "db.json").write_text(json.dumps({"correlation_id": correlation, "actual": actual}))
     for name in ("shop", "admin"):
@@ -50,8 +50,8 @@ SCENARIO_SUITE = textwrap.dedent('''\
         (result / "db.json").symlink_to("db.json" if mode == "symlink-loop" else Path("../outside.json").resolve())
     if mode == "not-video":
         checkpoints[0]["video"]["path"] = "out/db.json"
-    manifest = {"use_case": os.environ["VERIFY_SCAN_USE_CASE"],
-                "run_token": "old-token" if mode == "wrong-token" else os.environ["VERIFY_SCAN_RUN_TOKEN"],
+    manifest = {"use_case": os.environ["FEATURE_VERIFY_USE_CASE"],
+                "run_token": "old-token" if mode == "wrong-token" else os.environ["FEATURE_VERIFY_RUN_TOKEN"],
                 "correlation_id": correlation,
                 "systems": {"shop": "v0" if before else "v1", "db": "v0" if before else "v1",
                             "admin": "v0" if before else "v1"},

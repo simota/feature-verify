@@ -31,7 +31,7 @@ documents cite the same items. Results come from the evaluation alone: an item i
 its evidence is `ok`. These are internal documents: unlike summary.html they name tests, runs,
 commands and evidence IDs, so the reader can trace every line back to the record. Record text is
 only ever HTML-escaped (in the Markdown, kept inside table cells and code blocks it cannot close). Each
-page has no script, loads nothing, and carries the same <meta name="verify-scan-source"> stamp as the
+page has no script, loads nothing, and carries the same <meta name="feature-verify-source"> stamp as the
 dashboard (the Markdown in an HTML comment); contract_check.py compares it.
 """
 from pathlib import Path
@@ -410,7 +410,7 @@ def page(name, record, digest, lang, sections, t):
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
-        f'<meta name="verify-scan-source" content="sha256:{digest}">',
+        f'<meta name="feature-verify-source" content="sha256:{digest}">',
         f'<title>{esc(title)}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body><main>',
         cover, history, toc, body,
         f'<footer><b>{esc(t["integrity"])}</b><br>{esc(t["integrity_body"].format(record=RECORD, sha=digest))}</footer>',
@@ -786,7 +786,7 @@ def instructions(record, items, arts, digest, t, use_case_results):
     lt = LLM_TEXT["ja" if t is TEXT["ja"] else "en"]
     meta = record["meta"]
     feature = meta.get("feature", "")
-    out = [f"<!-- <meta name=\"verify-scan-source\" content=\"sha256:{digest}\"> -->",
+    out = [f"<!-- <meta name=\"feature-verify-source\" content=\"sha256:{digest}\"> -->",
            f"# {lt['title']}: {md_cell(feature)}"]
 
     def section(n, heading):

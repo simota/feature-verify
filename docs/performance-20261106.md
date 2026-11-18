@@ -1,6 +1,6 @@
 # パフォーマンス最適化・検証記録（2026-11-06）
 
-対象は `simota/verify-scan`、変更前の基準 commit は
+対象は `simota/feature-verify`、変更前の基準 commit は
 `c77ee69e431ee540e6d453e26ffbfc88ccccd2d9` です。
 採用した本体の変更は1件です。unit/e2e capture が、テストコマンドの終了を
 `Popen.wait(timeout)` のポーリング（sleep が 0.5 ms から 50 ms まで倍々に伸びる）ではなく、
@@ -11,7 +11,7 @@ Linux の pidfd を `poll(2)` で待ち、終了の瞬間に検知するよう�
 
 ### 採用した変更
 
-`skills/verify-scan/scripts/run_capture.py` に `wait_bounded` を追加し、`execute` の usage なしの経路（unit/e2e/output）から呼びます。
+`skills/feature-verify/scripts/run_capture.py` に `wait_bounded` を追加し、`execute` の usage なしの経路（unit/e2e/output）から呼びます。
 
 - `os.pidfd_open` がある（Linux 5.3 以降、Python 3.9 以降）とき、子の pidfd を `select.poll` で `ceil(timeout × 1000)` ms まで待ちます。
   子はまだ reap されていないため PID は再利用されません。読める状態になれば `process.wait(timeout=残り時間)` で即座に回収します。
@@ -40,7 +40,7 @@ render は 0.039 秒、validate_record は 0.033 秒で、今回の入力では�
 
 | ファイル | 内容・目的 | 互換性 | 検証 |
 |---|---|---|---|
-| `skills/verify-scan/scripts/run_capture.py` | 上記 `wait_bounded` と `POLL_LIMIT_S` | 戻り値 `(exit code, False)` / `(None, True)`、timeout の下限、停止処理は同じ | 全テスト、3.9/3.13、下記ベンチマーク |
+| `skills/feature-verify/scripts/run_capture.py` | 上記 `wait_bounded` と `POLL_LIMIT_S` | 戻り値 `(exit code, False)` / `(None, True)`、timeout の下限、停止処理は同じ | 全テスト、3.9/3.13、下記ベンチマーク |
 | `tests/test_capture_wait.py` | 回帰 6 件：終了コード（0・3・SIGTERM）、timeout の境界、終了済み子と timeout 0、pidfd 不可時（ENOSYS・EPERM）、poll が受けない timeout の fallback | テストのみ | 追加分も含め全件成功 |
 | scripts/benchmark_wait.py | execute の終了検知の wall・P50/P95/P99・recorder CPU・peak RSS | 通常経路に処理を追加しない | base/新の両方で実行 |
 | `README.md` | benchmark_wait の使い方と待ちの仕組み | 文書のみ | doc 参照チェック成功 |

@@ -176,7 +176,7 @@ def benchmark(directory, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts", help="skill scripts from the revision to measure")
+                        / "skills" / "feature-verify" / "scripts", help="skill scripts from the revision to measure")
     parser.add_argument("--fixture", type=Path, help="absolute directory to create once and reuse across revisions")
     parser.add_argument("--criteria", type=positive, default=12)
     parser.add_argument("--width", type=positive, default=1280)
@@ -190,21 +190,21 @@ def main():
         parser.error("--fixture must be an absolute path")
     sys.path.insert(0, str(args.scripts.resolve()))
     context = (contextlib.nullcontext(str(args.fixture)) if args.fixture is not None else
-               tempfile.TemporaryDirectory(prefix="verify-scan-report-images-"))
+               tempfile.TemporaryDirectory(prefix="feature-verify-report-images-"))
     with context as directory:
         directory = Path(directory).resolve()
         directory.mkdir(parents=True, exist_ok=True)
         state = directory / "state"
         state.mkdir(mode=0o700, exist_ok=True)
-        previous_state = os.environ.get("VERIFY_SCAN_STATE_DIR")
-        os.environ["VERIFY_SCAN_STATE_DIR"] = str(state)
+        previous_state = os.environ.get("FEATURE_VERIFY_STATE_DIR")
+        os.environ["FEATURE_VERIFY_STATE_DIR"] = str(state)
         try:
             benchmark(directory, args)
         finally:
             if previous_state is None:
-                os.environ.pop("VERIFY_SCAN_STATE_DIR", None)
+                os.environ.pop("FEATURE_VERIFY_STATE_DIR", None)
             else:
-                os.environ["VERIFY_SCAN_STATE_DIR"] = previous_state
+                os.environ["FEATURE_VERIFY_STATE_DIR"] = previous_state
 
 
 if __name__ == "__main__":

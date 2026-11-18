@@ -118,7 +118,7 @@ def benchmark(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts",
+                        / "skills" / "feature-verify" / "scripts",
                         help="skill scripts from the revision to measure")
     parser.add_argument("--checks", type=positive, default=50,
                         help="checks per timed same-host evaluation; guard scenarios use at most 10")

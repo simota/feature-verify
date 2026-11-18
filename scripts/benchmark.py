@@ -108,7 +108,7 @@ def positive(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts",
+                        / "skills" / "feature-verify" / "scripts",
                         help="skill scripts from the revision to measure")
     parser.add_argument("--cases", type=positive, default=1000)
     parser.add_argument("--checks", type=positive, default=50)
@@ -120,13 +120,13 @@ def main():
     import imagediff
     import vrecord
 
-    with tempfile.TemporaryDirectory(prefix="verify-scan-benchmark-") as temp:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-benchmark-") as temp:
         directory = Path(temp)
-        previous_state = os.environ.get("VERIFY_SCAN_STATE_DIR")
+        previous_state = os.environ.get("FEATURE_VERIFY_STATE_DIR")
         # Keep recorder locks inside this benchmark's temporary directory.
         state = directory / "state"
         state.mkdir(mode=0o700)
-        os.environ["VERIFY_SCAN_STATE_DIR"] = str(state)
+        os.environ["FEATURE_VERIFY_STATE_DIR"] = str(state)
         try:
             out, data = evidence(directory, args.cases, args.checks)
             evaluation_time, result = measure(lambda: vrecord.evaluate_all(out, data), args.samples)
@@ -176,9 +176,9 @@ def main():
             }, indent=2))
         finally:
             if previous_state is None:
-                os.environ.pop("VERIFY_SCAN_STATE_DIR", None)
+                os.environ.pop("FEATURE_VERIFY_STATE_DIR", None)
             else:
-                os.environ["VERIFY_SCAN_STATE_DIR"] = previous_state
+                os.environ["FEATURE_VERIFY_STATE_DIR"] = previous_state
 
 
 if __name__ == "__main__":

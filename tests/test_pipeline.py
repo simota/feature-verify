@@ -18,7 +18,7 @@ import textwrap
 import time
 import unittest
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "verify-scan" / "scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "feature-verify" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import artifact_capture  # noqa: E402

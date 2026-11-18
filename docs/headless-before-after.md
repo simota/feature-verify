@@ -1,6 +1,6 @@
 # 画面のない機能の before / after と性能 — 設計
 
-状態: 実装済み。対象は API・バッチ・CLI など画面を持たない機能。手順は `skills/verify-scan/reference/perf.md`。
+状態: 実装済み。対象は API・バッチ・CLI など画面を持たない機能。手順は `skills/feature-verify/reference/perf.md`。
 
 ## 決定事項（依頼者確認済み）
 
@@ -13,7 +13,7 @@
 
 ## 既存の形に合わせる点
 
-before は `meta.base`、after は `meta.head` で、`STATES` と `state: "before"` をそのまま使う（`skills/verify-scan/scripts/vrecord.py`）。
+before は `meta.base`、after は `meta.head` で、`STATES` と `state: "before"` をそのまま使う（`skills/feature-verify/scripts/vrecord.py`）。
 実行はすべて `run_capture.py` 経由で、記録はスクリプトだけが書き、エージェントが数値を打ち込むことはない。
 期待値（`expected`）と同様に、性能予算（`budget`）は PLAN で、最初の計測より前にマージし、以後は変更しない。
 判定は `vrecord.evaluate_all` が計算し、`contract_check.py` と `render.py` が同じ結果を使う。

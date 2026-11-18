@@ -5,7 +5,7 @@
 
 Checks backticked `reference/...` and `scripts/...` paths (resolved against the
 skill; `scripts/ci/...` against the repository), backticked repository paths
-such as `skills/verify-scan/...`, `docs/...` and `tests/...`, and relative
+such as `skills/feature-verify/...`, `docs/...` and `tests/...`, and relative
 Markdown links, in every Markdown document. Fenced commands in the skill's own
 documents run from the installed skill directory, so they may not use a
 repository-root path or write under /tmp/.
@@ -15,10 +15,10 @@ import re
 import sys
 
 REPO = Path(__file__).resolve().parents[2]
-SKILL = REPO / "skills" / "verify-scan"
+SKILL = REPO / "skills" / "feature-verify"
 DOCS = sorted({*REPO.glob("*.md"), *REPO.glob("docs/*.md"), *REPO.glob("evals/*.md"), *SKILL.glob("*.md"), *SKILL.glob("reference/*.md")})
 SKILL_REF = re.compile(r"`((?:reference|scripts)/[A-Za-z][A-Za-z0-9._/-]*)`")
-REPO_REF = re.compile(r"`((?:skills/verify-scan|docs|evals|tests|scripts/ci)/[A-Za-z0-9._/-]*[A-Za-z0-9_-])`")
+REPO_REF = re.compile(r"`((?:skills/feature-verify|docs|evals|tests|scripts/ci)/[A-Za-z0-9._/-]*[A-Za-z0-9_-])`")
 LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 
 
@@ -41,7 +41,7 @@ def problems():
             for number, line in enumerate(text.splitlines(), 1):
                 if line.startswith("```"):
                     fence = not fence
-                elif fence and ("skills/verify-scan/" in line or "/tmp/" in line):
+                elif fence and ("skills/feature-verify/" in line or "/tmp/" in line):
                     yield f"{rel}:{number} uses a repository-root or /tmp/ path in a skill command"
 
 

@@ -20,7 +20,7 @@ already exists outside the checkouts:
 
 ```sh
 scan_parent=/absolute/path/outside-checkouts
-scan_scratch=$(mktemp -d "$scan_parent/verify-scan.XXXXXXXX")
+scan_scratch=$(mktemp -d "$scan_parent/feature-verify.XXXXXXXX")
 scan_out="$scan_scratch/report"
 python3 <skill>/scripts/record.py init "$scan_out" --repo <repo> --head <head> --base <base> --feature "<feature>" --require-use-cases --lang en --assessor "<host> (<model>)"
 git -C <repo> worktree add --detach "$scan_scratch/base" <base>
@@ -46,15 +46,15 @@ these variables to the command and its children:
 
 | Variable | Use |
 |---|---|
-| `VERIFY_SCAN_NAMESPACE` | Unique identifier for this capture: canonical checkout identity plus random suffix; use it in DB/schema, cache, queue and fixture names |
-| `VERIFY_SCAN_CHECKOUT_ID` | Identity derived from the canonical checkout path; distinct for separate clones/worktrees, even with the same directory name |
+| `FEATURE_VERIFY_NAMESPACE` | Unique identifier for this capture: canonical checkout identity plus random suffix; use it in DB/schema, cache, queue and fixture names |
+| `FEATURE_VERIFY_CHECKOUT_ID` | Identity derived from the canonical checkout path; distinct for separate clones/worktrees, even with the same directory name |
 | `COMPOSE_PROJECT_NAME` | This capture's namespace, separating ordinary Compose containers, networks and named volumes |
-| `VERIFY_SCAN_RUNTIME_DIR` | Private temporary workspace for runtime files |
+| `FEATURE_VERIFY_RUNTIME_DIR` | Private temporary workspace for runtime files |
 | `TMPDIR`, `TMP`, `TEMP` | Private temporary directory inside that workspace |
-| `VERIFY_SCAN_BROWSER_PROFILE_DIR` | Private directory to pass explicitly to a persistent browser context, if one is needed |
-| `VERIFY_SCAN_HOST` | `127.0.0.1`, the interface used for allocated ports |
-| `VERIFY_SCAN_PORT_WEB` | Local port requested with `--port web`; repeat the option for other services |
-| `VERIFY_SCAN_URL_WEB` | `http://127.0.0.1:<allocated port>` for that service |
+| `FEATURE_VERIFY_BROWSER_PROFILE_DIR` | Private directory to pass explicitly to a persistent browser context, if one is needed |
+| `FEATURE_VERIFY_HOST` | `127.0.0.1`, the interface used for allocated ports |
+| `FEATURE_VERIFY_PORT_WEB` | Local port requested with `--port web`; repeat the option for other services |
+| `FEATURE_VERIFY_URL_WEB` | `http://127.0.0.1:<allocated port>` for that service |
 
 These values exist **inside the captured command**, not in the calling shell.
 Read them in the runner/config/fixture, or expand them in a shell launched after
@@ -67,8 +67,8 @@ browser setup using the same rules; they do not inherit this environment.
 Port names start with an ASCII letter and contain at most 32 ASCII letters,
 digits or underscores. They are normalized to uppercase; duplicate names after
 normalization are refused. For example, `--port web --port api` supplies both
-`VERIFY_SCAN_PORT_WEB` / `VERIFY_SCAN_URL_WEB` and
-`VERIFY_SCAN_PORT_API` / `VERIFY_SCAN_URL_API`.
+`FEATURE_VERIFY_PORT_WEB` / `FEATURE_VERIFY_URL_WEB` and
+`FEATURE_VERIFY_PORT_API` / `FEATURE_VERIFY_URL_API`.
 
 Every capture gets fresh names and runtime directories, even when it uses the
 same checkout and report as the preceding run; perf warmups and measured
@@ -85,7 +85,7 @@ run's `environment` metadata records the assigned namespace and ports for
 diagnosis, not proof that the application used them.
 
 The default runtime and lease-registry parent is `/tmp`. When that location is
-unavailable, set `VERIFY_SCAN_STATE_DIR` in the calling environment to an
+unavailable, set `FEATURE_VERIFY_STATE_DIR` in the calling environment to an
 existing writable directory outside all checkouts. Every concurrent capture
 on the same host and user must use the same parent, including captures launched
 from different shells or clones. A per-run or per-checkout setting would split
@@ -101,8 +101,8 @@ starts Vite, the Playwright overlay can use its strict-port option:
 import base from './playwright.config';
 import { defineConfig } from '@playwright/test';
 
-const port = process.env.VERIFY_SCAN_PORT_WEB;
-const url = process.env.VERIFY_SCAN_URL_WEB;
+const port = process.env.FEATURE_VERIFY_PORT_WEB;
+const url = process.env.FEATURE_VERIFY_URL_WEB;
 if (!port || !url) throw new Error('Run with run_capture.py --port web');
 
 export default defineConfig(base, {
@@ -145,7 +145,7 @@ requires changing tracked application code, configuration, tests or fixtures,
 follow the skill's existing change-authorization rules; without authorization,
 report the blocked level and the required setup as a limitation.
 
-Create the test database/schema and fixture data under `VERIFY_SCAN_NAMESPACE`,
+Create the test database/schema and fixture data under `FEATURE_VERIFY_NAMESPACE`,
 and point both the application and the assertion/probe connection at it. Apply
 the namespace to Redis keys, queues and other mutable services too. Never reuse
 a shared development database just because its process is local.
@@ -159,7 +159,7 @@ with per-capture resources. Publish only the ports requested by `--port`, on
 the capture's private Compose network needs no published host port.
 
 Use separate browser contexts for roles; pass
-`VERIFY_SCAN_BROWSER_PROFILE_DIR` when a persistent profile is needed, with
+`FEATURE_VERIFY_BROWSER_PROFILE_DIR` when a persistent profile is needed, with
 role/worker subdirectories for concurrent contexts. Do not point it at the
 user's normal browser profile.
 
@@ -171,12 +171,12 @@ stops the command's process group on timeout/interruption, but cannot clean up a
 detached Docker service or a database automatically. Do not leave detached
 services behind, use broad `pkill`, stop other projects or prune shared volumes.
 
-A process outside verify-scan can claim a port between allocation and server
+A process outside feature-verify can claim a port between allocation and server
 startup. Treat such a bind failure as a failed run; never reuse the other
 server or silently fall back to a fixed URL. Investigate the recorded failure
 and follow the fresh output-directory rule in `reference/e2e.md`.
 
-Ports are checked for availability and leased across cooperating verify-scan
+Ports are checked for availability and leased across cooperating feature-verify
 processes for the capture's lifetime, using a shared per-user host registry
 independent of checkout and `TMPDIR`. The lease files remain in place after
 unlocking; do not delete the registry while captures run. The direct command

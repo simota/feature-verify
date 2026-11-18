@@ -36,7 +36,7 @@ cases = "".join(
     for i in range(case_count))
 (out / "junit.xml").write_text("<testsuites><testsuite name='suite'>" + cases
                                + "</testsuite></testsuites>", encoding="utf-8")
-token = os.environ["VERIFY_SCAN_RUN_TOKEN"]
+token = os.environ["FEATURE_VERIFY_RUN_TOKEN"]
 correlation = "entity-" + token
 checkpoints = []
 for i in range(checkpoint_count):
@@ -45,7 +45,7 @@ for i in range(checkpoint_count):
     path.write_text(json.dumps({"correlation_id": correlation, "actual": actual}), encoding="utf-8")
     checkpoints.append({"id": f"CP-{i + 1:03d}", "correlation_id": correlation,
                         "actual": actual, "evidence": [path.as_posix()]})
-manifest = {"use_case": os.environ["VERIFY_SCAN_USE_CASE"], "run_token": token,
+manifest = {"use_case": os.environ["FEATURE_VERIFY_USE_CASE"], "run_token": token,
             "correlation_id": correlation, "systems": {"api": "v0" if before else "v1"},
             "checkpoints": checkpoints,
             "steps": [{"system": "api", "screen": "checks", "title": "Check the API",
@@ -68,7 +68,7 @@ def fingerprint(value):
 
 def schema_fixture(count):
     names = [f"c{i:02d}" for i in range(20)]
-    return {"format": "verify-scan-schema/1", "system": "bench_db", "tables": [
+    return {"format": "feature-verify-schema/1", "system": "bench_db", "tables": [
         {"name": f"t{i:03d}", "columns": [{"name": name, "type": "integer"} for name in names],
          "foreign_keys": [{"columns": [name],
                            "references": {"table": f"t{(i + 1) % count:03d}", "columns": [name]}}
@@ -215,7 +215,7 @@ def benchmark(directory, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts", help="skill scripts from the revision to measure")
+                        / "skills" / "feature-verify" / "scripts", help="skill scripts from the revision to measure")
     parser.add_argument("--fixture", type=Path, help="absolute directory to create once and reuse across revisions")
     parser.add_argument("--cases", type=positive, default=1000)
     parser.add_argument("--checkpoints", type=positive, default=50)
@@ -230,21 +230,21 @@ def main():
         parser.error("--fixture must be an absolute path")
     sys.path.insert(0, str(args.scripts.resolve()))
     context = (contextlib.nullcontext(str(args.fixture)) if args.fixture is not None else
-               tempfile.TemporaryDirectory(prefix="verify-scan-scenarios-"))
+               tempfile.TemporaryDirectory(prefix="feature-verify-scenarios-"))
     with context as directory:
         directory = Path(directory).resolve()
         directory.mkdir(parents=True, exist_ok=True)
         state = directory / "state"
         state.mkdir(mode=0o700, exist_ok=True)
-        previous_state = os.environ.get("VERIFY_SCAN_STATE_DIR")
-        os.environ["VERIFY_SCAN_STATE_DIR"] = str(state)
+        previous_state = os.environ.get("FEATURE_VERIFY_STATE_DIR")
+        os.environ["FEATURE_VERIFY_STATE_DIR"] = str(state)
         try:
             benchmark(directory, args)
         finally:
             if previous_state is None:
-                os.environ.pop("VERIFY_SCAN_STATE_DIR", None)
+                os.environ.pop("FEATURE_VERIFY_STATE_DIR", None)
             else:
-                os.environ["VERIFY_SCAN_STATE_DIR"] = previous_state
+                os.environ["FEATURE_VERIFY_STATE_DIR"] = previous_state
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 
-SCRIPTS = Path("skills/verify-scan/scripts")
+SCRIPTS = Path("skills/feature-verify/scripts")
 sys.path.insert(0, str(SCRIPTS))
 
 

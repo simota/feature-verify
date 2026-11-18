@@ -113,7 +113,7 @@ def cold_difference(out, name, width, height, samples):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--width", type=positive, default=1280)
     parser.add_argument("--height", type=positive, default=720)
     parser.add_argument("--samples", type=positive, default=5)
@@ -123,7 +123,7 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, str(args.scripts.resolve()))
     results = {}
-    with tempfile.TemporaryDirectory(prefix="verify-scan-png-filters-") as temp:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-png-filters-") as temp:
         out = Path(temp).resolve()
         for pattern in args.patterns:
             before, after, changed = pictures(args.width, args.height, pattern)

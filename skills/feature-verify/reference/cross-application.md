@@ -108,7 +108,7 @@ and declared verdicts as specified in `reference/record-schema.md`.
 
 Run a selected use case once per capture invocation. The test command writes
 its JUnit, recordings, result JSON and attachments to repository-ignored paths
-under its working directory. The recorder creates `VERIFY_SCAN_RUN_TOKEN`
+under its working directory. The recorder creates `FEATURE_VERIFY_RUN_TOKEN`
 before starting the command; copy its value into the manifest. Never invent or
 reuse a token, write result JSON after capture, or register an earlier run's
 recordings as the current scenario.
@@ -133,7 +133,7 @@ The harness writes this shape; it is not an agent-authored result fragment:
 ```json
 {
   "use_case": "UC-001",
-  "run_token": "<VERIFY_SCAN_RUN_TOKEN from this process>",
+  "run_token": "<FEATURE_VERIFY_RUN_TOKEN from this process>",
   "correlation_id": "order-test-123",
   "systems": {"shop": "shop-B", "orders": "schema-7", "admin": "admin-B"},
   "checkpoints": [
@@ -354,7 +354,7 @@ import * as fs from 'node:fs/promises';
 test('checkout crosses apps', async ({ browser }) => {
   await fs.mkdir('test-results', { recursive: true });
   const manifest = {
-    use_case: 'UC-001', run_token: process.env.VERIFY_SCAN_RUN_TOKEN,
+    use_case: 'UC-001', run_token: process.env.FEATURE_VERIFY_RUN_TOKEN,
     correlation_id: await allocateTestOrderId(),
     systems: await inspectRunningBuilds(), checkpoints: [],
   };
@@ -622,12 +622,12 @@ data rules as the attempts, with a fresh entity per use case, and keep pacing
 natural: wait for what a viewer must see (a toast, a status change) rather than
 sleeping.
 
-The harness writes this shape; the recorder issues `VERIFY_SCAN_RUN_TOKEN`
-and sets `VERIFY_SCAN_DEMO=1`:
+The harness writes this shape; the recorder issues `FEATURE_VERIFY_RUN_TOKEN`
+and sets `FEATURE_VERIFY_DEMO=1`:
 
 ```json
 {
-  "run_token": "<VERIFY_SCAN_RUN_TOKEN from this process>",
+  "run_token": "<FEATURE_VERIFY_RUN_TOKEN from this process>",
   "video": "test-results/demo/screen.mp4",
   "use_cases": [
     {"use_case": "UC-001", "correlation_id": "order-demo-1", "systems": {"shop": "shop-B", "orders": "schema-7", "admin": "admin-B"},

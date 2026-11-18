@@ -11,7 +11,7 @@
 ## 0. 対象と前提
 
 - 対象コミット（改善前）: `5cec934`（main と同一、作業ツリーはクリーン）
-- 技術: Python 3.9+ 標準ライブラリのみの CLI スクリプト群 21 本（`skills/verify-scan/scripts/`）。
+- 技術: Python 3.9+ 標準ライブラリのみの CLI スクリプト群 21 本（`skills/feature-verify/scripts/`）。
   UI は `render.py` が生成する `dashboard.html`（エージェント／レビュアー向け、ライト・ダーク・
   自動テーマ、日英）と `summary.py` が生成する `summary.html`（顧客向け、ライト固定・印刷前提）
 - フロントエンドが存在するため 4 領域すべてを対象とし、重みは既定の各 0.25 で固定する
@@ -179,9 +179,9 @@ E3（実測、または独立した複数の根拠）。E0 の項目は採点せ
 
 | コミット | 変更ファイル | 内容 | 対象指標 | 検証 |
 |---|---|---|---|---|
-| `d345c6c` | `skills/verify-scan/scripts/render.py`, `tests/test_report_layout.py` | 「変更後」ラベルを `--cite-ink`（ライト #0550ae）に。変更箇所マーカーの直書き 6 箇所を `--change`/`--change-ink` トークンへ（ダークの文字色 #ff6eb4）。「経由」注記と同じセルのリンクに下線。並べ替えボタンを最小 24×24px に。720px 以下のヘッダーボタンを均等グリッドに | V1 V2 V4 V5 V6 U6 | axe 違反 0、新テスト 3 件（旧 CSS で失敗し新 CSS で成功することを確認）、スクリーンショット目視 |
+| `d345c6c` | `skills/feature-verify/scripts/render.py`, `tests/test_report_layout.py` | 「変更後」ラベルを `--cite-ink`（ライト #0550ae）に。変更箇所マーカーの直書き 6 箇所を `--change`/`--change-ink` トークンへ（ダークの文字色 #ff6eb4）。「経由」注記と同じセルのリンクに下線。並べ替えボタンを最小 24×24px に。720px 以下のヘッダーボタンを均等グリッドに | V1 V2 V4 V5 V6 U6 | axe 違反 0、新テスト 3 件（旧 CSS で失敗し新 CSS で成功することを確認）、スクリーンショット目視 |
 | `edc6ef6` | `vrecord.py`, `scenarios.py`, `render.py`, `tests/test_render_indexes.py`, `tests/test_scenario_index.py` | 3 モジュール共有の `_case_selectors` を公開名 `case_selectors` に（動作変更なし） | D2 | 関連テスト・全体テスト |
-| `9eca3c8` | `skills/verify-scan/scripts/summary.py` | 顧客向け summary の色リテラル 19 個を `:root` のトークンへ（値は同一） | V2 | 2 言語 × 1280/375px × screen/print の 8 構成で全ページのスクリーンショットがバイト単位で一致 |
+| `9eca3c8` | `skills/feature-verify/scripts/summary.py` | 顧客向け summary の色リテラル 19 個を `:root` のトークンへ（値は同一） | V2 | 2 言語 × 1280/375px × screen/print の 8 構成で全ページのスクリーンショットがバイト単位で一致 |
 
 公開契約（CLI 引数・終了コード・`verification.json` の形・ページの CSP とスクリプトハッシュ・HTML マークアップ）は変えていない。
 埋め込みスクリプト `SCRIPT` を変えていないので、CSP のハッシュも同じ。

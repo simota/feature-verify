@@ -111,13 +111,13 @@ def benchmark(directory, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--artifacts", type=positive, default=2000)
     parser.add_argument("--existing", type=nonnegative, default=0)
     parser.add_argument("--samples", type=positive, default=5)
     args = parser.parse_args()
     sys.path.insert(0, str(args.scripts.resolve()))
-    with tempfile.TemporaryDirectory(prefix="verify-scan-registration-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-registration-") as temporary:
         benchmark(Path(temporary), args)
 
 

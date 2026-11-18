@@ -1,4 +1,4 @@
-# verify-scan 設計
+# feature-verify 設計
 
 ## 目的
 
@@ -8,7 +8,7 @@
 
 ## security-scan から引き継いだ構成
 
-| security-scan | verify-scan | 理由 |
+| security-scan | feature-verify | 理由 |
 |---|---|---|
 | `findings.json` が唯一の出典 | `verification.json` が唯一の出典 | レポートと判定が同じ記録から出る |
 | `evidence_capture.py` がコミットを固定 | `record.py init` が `head`/`base` を固定 | 未固定の作業ツリーへの判定は判定ではない |

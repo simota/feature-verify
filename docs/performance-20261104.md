@@ -1,6 +1,6 @@
 # パフォーマンス最適化・検証記録（2026-11-04）
 
-対象は `simota/verify-scan`、変更前の commit は
+対象は `simota/feature-verify`、変更前の commit は
 `aab81071b09d9ef88fba3d6ebd80fddbb8359a46` です。
 既存の証拠検査、判定条件、出力品質を維持しながら、添付整理、デモ字幕の後続時刻探索、
 データフロー図の辺の分類を改善しました。PNG と JUnit、文字折り返しの候補は、
@@ -92,9 +92,9 @@ iterator は旧処理へ戻します。通常の JSON が生成する辺を対�
 
 | ファイル | 変更内容 | 改善目的 | 互換性への影響 | 検証 |
 |---|---|---|---|---|
-| `skills/verify-scan/scripts/run_capture.py` | 添付の一括整理と単件経路 | 重複走査・一時Pathを削減 | 字句パス、順序、後勝ち、kind更新を維持 | 添付13回帰・captureのdigest照合 |
-| `skills/verify-scan/scripts/demo_video.py` | 字幕の後続時刻cursor、異常入力fallback | 後続timelineのコピー・走査を削減 | 字幕本文・時刻・例外順を照合。品質設定は変更なし | 字幕12回帰・最終101組・cues/ASS/VTT照合 |
-| `skills/verify-scan/scripts/flow.py` | 通常の辺を一回でforward/backwardへ分類 | 二次的な所属判定を削減 | 順序・座標・重複・対象のiterator/辞書サブクラスを維持 | 図7回帰・SVG比較・最終101組 |
+| `skills/feature-verify/scripts/run_capture.py` | 添付の一括整理と単件経路 | 重複走査・一時Pathを削減 | 字句パス、順序、後勝ち、kind更新を維持 | 添付13回帰・captureのdigest照合 |
+| `skills/feature-verify/scripts/demo_video.py` | 字幕の後続時刻cursor、異常入力fallback | 後続timelineのコピー・走査を削減 | 字幕本文・時刻・例外順を照合。品質設定は変更なし | 字幕12回帰・最終101組・cues/ASS/VTT照合 |
+| `skills/feature-verify/scripts/flow.py` | 通常の辺を一回でforward/backwardへ分類 | 二次的な所属判定を削減 | 順序・座標・重複・対象のiterator/辞書サブクラスを維持 | 図7回帰・SVG比較・最終101組 |
 | `tests/test_capture_attachments.py` | 13回帰を追加 | パス・小入力・重複・線形の作業上限を固定 | 本体のAPI変更なし | 個別回帰と最終全suiteの対象 |
 | `tests/test_demo_cue_timeline.py` | 12回帰を追加 | 同時刻・降順・欠損・辞書サブクラスを固定 | 本体のAPI変更なし | 個別回帰と最終全suiteの対象 |
 | `tests/test_flow_partition.py` | 7回帰を追加 | 群内順序・座標・iterator・独自等値比較を固定 | 本体のAPI変更なし | 個別回帰と最終全suiteの対象 |
@@ -345,7 +345,7 @@ CPU使用率（CPU時間とは別）、実ネットワーク/DB負荷、並列th
 skipを成功数に加えていません。最終make checkは、既存のassertion・検査条件を維持して実行しています。
 
 初回の未設定実行は共有一時領域の制約で失敗したため、書込み可能な TMPDIR と
-VERIFY_SCAN_STATE_DIR を使用する、既存の対応済み設定で正式ベースラインを取り直しました。
+FEATURE_VERIFY_STATE_DIR を使用する、既存の対応済み設定で正式ベースラインを取り直しました。
 テストや assertion を弱めた対応ではありません。前後で同じ設定を使用しています。
 
 | 検証 | 結果・範囲 |

@@ -1,6 +1,6 @@
-# verify-scan — install helpers
+# feature-verify — install helpers
 #
-#   make link      symlink skills/verify-scan into every installed host's skills dir
+#   make link      symlink skills/feature-verify into every installed host's skills dir
 #   make unlink    remove those symlinks
 #   make status    show what is installed, per host
 #   make check     run the tests, then verify the skill is self-contained and consistent
@@ -13,7 +13,7 @@
 #   make link PROJECT=/path/to/repo    # that project's .claude/skills instead
 #   make link SKILLS_DIR=/some/path    # one literal path; AGENT unused
 
-NAME    := verify-scan
+NAME    := feature-verify
 # Pass paths as literal shell arguments, including spaces and single quotes.
 shell_quote = '$(subst ','"'"',$(1))'
 # The directory holding this Makefile, via the shell: make's own path functions split on spaces.
@@ -79,7 +79,7 @@ link: ## symlink the skill into every installed host's skills dir
 	  echo "linked   $$d -> $$skill"; n=$$((n+1)); \
 	done; \
 	if [ $$n -eq 0 ]; then echo "nothing linked - no skills directory found for: $$where" >&2; exit 1; fi; \
-	echo "invoke it with:  verify-scan   (or /verify-scan in a slash-command harness)"
+	echo "invoke it with:  feature-verify   (or /feature-verify in a slash-command harness)"
 
 unlink: ## remove the symlinks this Makefile created
 	@skill=$(call shell_quote,$(SKILL)); set -- $(QTARGETS); \

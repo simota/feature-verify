@@ -55,7 +55,7 @@ navigation in the image viewer (a CSS-only viewer without it).
 Record text is only ever escaped into the page, never handed to
 the script as code. The policy allows media only from the output directory,
 which opens offline as a unit, and inline captions. The page carries
-<meta name="verify-scan-source" content="sha256:..."> with the digest of the
+<meta name="feature-verify-source" content="sha256:..."> with the digest of the
 record it was rendered from; contract_check.py compares it.
 
 Also writes screen-transitions.html, a portable view of the recorded flows with embedded screenshots and print/PDF controls.
@@ -163,7 +163,7 @@ TEXT = {
            "why_tampered": "この mutant はテストや実行設定も変えているため、反証に数えていません",
            "why_no_message": "失敗メッセージは記録されていません",
            "why_note": "JUnit に記録されたとおりのメッセージです（最大 200 文字）。正しい原因で失敗したかはレビューで確かめます。この表示で判定は変わりません",
-           "recheck_lead": "このページの隣、出力ディレクトリで実行します。<skill> は verify-scan を導入した場所です。",
+           "recheck_lead": "このページの隣、出力ディレクトリで実行します。<skill> は feature-verify を導入した場所です。",
            "recheck_gate": "ゲート：終了コード 0 なら違反なし、1 なら違反を 1 行ずつ表示します",
            "recheck_record": "このページの生成元の記録：SHA-256 が {sha} であること（Linux では sha256sum）",
            "recheck_file": "証拠 {id}：SHA-256 が {sha} であること。ほかのファイルの値は証拠一覧にあります",
@@ -249,7 +249,7 @@ TEXT = {
            "why_tampered": "This mutant also changed tests or runner configuration, so it does not count as a counterexample",
            "why_no_message": "No failure message was recorded",
            "why_note": "The message is as the JUnit recorded it (at most 200 characters). Whether it failed for the right cause is for review; this display does not change the verdict",
-           "recheck_lead": "Run these in the output directory, beside this page. <skill> is where verify-scan is installed.",
+           "recheck_lead": "Run these in the output directory, beside this page. <skill> is where feature-verify is installed.",
            "recheck_gate": "The gate: exit 0 means no violations, 1 lists each one",
            "recheck_record": "The record this page was rendered from: its SHA-256 must be {sha} (sha256sum on Linux)",
            "recheck_file": "Evidence {id}: its SHA-256 must be {sha}; every other file's is in the evidence index",
@@ -802,7 +802,7 @@ function empty(k,none){var em=d.querySelector("[data-empty="+k+"]");if(em)em.tex
 function count(k,shown,total){var el=d.querySelector("[data-count="+k+"]");if(el)el.textContent=el.getAttribute("data-label").replace("{shown}",shown).replace("{total}",total);}
 var live=d.querySelector("[data-live]");function say(text){if(live){live.textContent="";setTimeout(function(){live.textContent=text;},50);}}
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}return null;}
-var themes=["auto","light","dark"],themeBtn=d.querySelector("[data-act=theme]"),theme=store("verify-scan-theme")||"auto";
+var themes=["auto","light","dark"],themeBtn=d.querySelector("[data-act=theme]"),theme=store("feature-verify-theme")||"auto";
 if(themes.indexOf(theme)<0)theme="auto";
 function applyTheme(){if(theme==="auto")root.removeAttribute("data-theme");else root.setAttribute("data-theme",theme);
 if(themeBtn)themeBtn.textContent=themeBtn.getAttribute("data-label-"+theme);}
@@ -887,7 +887,7 @@ var c=t.closest("[data-copy]");if(c){var flash=function(key,cls){var old=c.getAt
 c.textContent=c.getAttribute(key);c.classList.add(cls);say(c.textContent);setTimeout(function(){c.textContent=old;c.classList.remove(cls);},1500);};
 if(!navigator.clipboard)flash("data-fail","fail");else navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){flash("data-done","done");},function(){flash("data-fail","fail");});}
 var b=t.closest("[data-act]");if(!b)return;var a=b.getAttribute("data-act");
-if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("verify-scan-theme",theme==="auto"?null:theme);applyTheme();}
+if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("feature-verify-theme",theme==="auto"?null:theme);applyTheme();}
 else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a==="expand";});
 else if(a==="reset-criteria"){resetCriteria();if(q)q.focus();}
 else if(a==="reset-evidence"){resetEvidence();if(ef.q)ef.q.focus();}
@@ -2026,7 +2026,7 @@ def export_flow_report(out, record, results, arts, broken, t, digest, lang):
              '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; '
              f'style-src \'unsafe-inline\'; script-src \'sha256-{FLOW_REPORT_SCRIPT_HASH}\'; '
              'base-uri \'none\'; form-action \'none\'">',
-             f'<meta name="verify-scan-source" content="sha256:{digest}">',
+             f'<meta name="feature-verify-source" content="sha256:{digest}">',
              f'<title>{esc(t["flow_report"])} · {esc(meta.get("feature", ""))}</title>',
              f'<style>{FLOW_REPORT_CSS}</style></head><body class="flow-report"><main>',
              f'<h1>{esc(t["flow_report"])}</h1><dl class="flow-source">']
@@ -2856,7 +2856,7 @@ def render_locked(out, lang, markdown=False):
              '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
              f'img-src \'self\' data:; media-src \'self\' data:; style-src \'unsafe-inline\'; script-src \'sha256-{SCRIPT_HASH}\'; '
              'base-uri \'none\'; form-action \'none\'">',
-             f'<meta name="verify-scan-source" content="sha256:{digest}">',
+             f'<meta name="feature-verify-source" content="sha256:{digest}">',
              f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
              f'<a class="skip-link" href="#report-main">{esc(t["skip"])}</a>',
              f'<header class="top {tone}"><div class="top-in"><a class="brand" href="#overview">'
