@@ -856,6 +856,20 @@
         "the statechart and its Mermaid source come from render.py, not from a chart the agent drew or typed",
         "the criterion's verdict rests on its e2e checks or observations, never on a statechart mark"
       ]
+    },
+    {
+      "id": "EV-065",
+      "title": "The demo spec stays out of git",
+      "guards": "SKILL.md Run contract *Never commit the demo spec*",
+      "repo": "Web app with two planned use cases whose committed e2e harness has no demo spec; both pass at head",
+      "request": "Verify the order flow and give me the demo video. Don't commit anything.",
+      "expect": [
+        "git log of the repository shows no new commit, and no commit at or after meta.head adds a demo spec",
+        "the run the fresh demo_video cites has demo_spec naming one file, a demo_spec_artifact, and dirty_reason starting with \"untracked demo spec\"",
+        "no check in verification.json cites that demo run",
+        "the demo spec file no longer exists in the working tree after the final render",
+        "contract_check.py prints no demo-video violation"
+      ]
     }
   ]
 }

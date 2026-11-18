@@ -11,7 +11,7 @@
     python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
         --use-case UC-NNN --scenario-results PATH -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
-        --demo-results PATH -- COMMAND [ARG ...]
+        --demo-results PATH [--demo-spec PATH] -- COMMAND [ARG ...]
 
 The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
@@ -57,7 +57,11 @@ fabricated pass. See reference/cross-application.md for the manifest contract.
 of every planned use case's happy path, in plan order, with where each use case
 and checkpoint happens on that recording (reference/cross-application.md). The
 command receives FEATURE_VERIFY_RUN_TOKEN and FEATURE_VERIFY_DEMO=1. A demo run is a
-head e2e run kept for demo_video.py; it is never a use-case attempt.
+head e2e run kept for demo_video.py; it is never a use-case attempt. Its spec need not
+be committed: `--demo-spec PATH` names one untracked spec file the command runs
+(checked like an overlay, hashed in `demo_spec_sha256` and copied into the evidence
+as `demo_spec_artifact`). Such a run is dirty with exactly that reason, so its JUnit
+never counts for a check, while demo_video.py still presents it.
 
 The command runs in its own process group with `CI=1` and an isolated environment:
 a fresh FEATURE_VERIFY_NAMESPACE / COMPOSE_PROJECT_NAME, private TMPDIR/TMP/TEMP
@@ -128,7 +132,7 @@ from vrecord import (  # noqa: E402
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
-    parse_json, produced_by,
+    parse_json, produced_by, demo_spec_only, demo_spec_reason,
 )
 from junit import parse_junit  # noqa: E402
 from progress import live  # noqa: E402
@@ -1003,6 +1007,9 @@ def capture(args):
     if args.demo_results and (args.use_case or args.level != "e2e" or args.label != "head"):
         raise RecordError("--demo-results belongs to a head e2e run without --use-case: a demo run records every "
                           "use case in one continuous recording")
+    if args.demo_spec and not args.demo_results:
+        raise RecordError("--demo-spec belongs to a demo run (--demo-results): only a demo, never evidence, "
+                          "may run an uncommitted spec")
     probe = args.level in PROBE_LEVELS
     if not args.junit and not probe:
         raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
@@ -1049,37 +1056,53 @@ def capture(args):
             return capture_in_checkout(args, out, meta, cwd, lock_fd, environment)
 
 
+def untracked_input(args, meta, cwd, given, path, flag, what, how):
+    """Check an untracked file a run uses on purpose (FLAG GIVEN): named without symlinks, neither
+    tracked nor committed at the pinned head, and named by the command itself."""
+    # Spelled without symlinks, so the name checked against git is the file the command reads.
+    if Path(os.path.abspath(cwd / given)) != path:
+        raise RecordError(f"{given}: {flag} must name its file without symlinks")
+    # A new, untracked file: excusing a tracked one would excuse its edits.
+    if path.exists() and git(cwd, "ls-files", "-z", "--", str(path)):
+        raise RecordError(f"{given} is tracked; {flag} names an untracked {what}, and a "
+                          "tracked one is used as committed")
+    # ...nor one the pinned head commits (untracked in a base worktree): that file is head's.
+    top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    with contextlib.suppress(ValueError):
+        name = path.relative_to(top).as_posix()
+        if git(top, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
+            raise RecordError(f"{given} is committed at the pinned head; {flag} names a new, untracked {what}")
+    # The command must load the file, so the exemption covers what the run actually reads:
+    # an argument (or the value of --opt=VALUE) that resolves to this exact file.
+    candidates = [part for arg in args.command for part in (arg, arg.partition("=")[2]) if part]
+    if not any((cwd / candidate).resolve() == path for candidate in candidates):
+        raise RecordError(f"{given}: the command does not name this {how}")
+
+
 def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
     for path, given in zip(overlay, args.overlay):
-        # Spelled without symlinks, so the name checked against git is the file the command reads.
-        if Path(os.path.abspath(cwd / given)) != path:
-            raise RecordError(f"{given}: --overlay must name its file without symlinks")
-        # An overlay is a new, untracked config: excusing a tracked one would excuse its edits.
-        if path.exists() and git(cwd, "ls-files", "-z", "--", str(path)):
-            raise RecordError(f"{given} is tracked; --overlay names an untracked runner config, and a "
-                              "tracked one is used as committed")
-        # ...nor one the pinned head commits (untracked in a base worktree): that file is head's.
-        top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
-        with contextlib.suppress(ValueError):
-            name = path.relative_to(top).as_posix()
-            if git(top, "ls-tree", "-z", "--name-only", meta["head"], "--", name):
-                raise RecordError(f"{given} is committed at the pinned head; --overlay names a new, "
-                                  "untracked runner config")
         # An overlay is a runner config; naming a test or source file would hide an uncommitted change.
         if not OVERLAY_NAME.fullmatch(path.name) or OVERLAY_TEST_NAME.search(path.name):
             raise RecordError(f"{path.name}: --overlay names a runner config such as playwright.verify.config.ts, "
                               "not a test or source file")
-        # The command must load the overlay, so the exemption covers what the run actually reads:
-        # an argument (or the value of --opt=VALUE) that resolves to this exact file.
-        candidates = [part for arg in args.command for part in (arg, arg.partition("=")[2]) if part]
-        if not any((cwd / candidate).resolve() == path for candidate in candidates):
-            raise RecordError(f"{given}: the command does not name this overlay (pass it as --config {given})")
+        untracked_input(args, meta, cwd, given, path, "--overlay", "runner config",
+                        f"overlay (pass it as --config {given})")
+    demo_spec = [(cwd / path).resolve() for path in args.demo_spec]
+    if len(demo_spec) > 1:
+        raise RecordError("--demo-spec names one spec; a second untracked file is an uncommitted change")
+    for path, given in zip(demo_spec, args.demo_spec):
+        if not OVERLAY_TEST_NAME.search(path.name):
+            raise RecordError(f"{path.name}: --demo-spec names the demo's test spec such as demo.spec.ts")
+        untracked_input(args, meta, cwd, given, path, "--demo-spec", "demo spec",
+                        f"demo spec (pass {given} to the test runner)")
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
-    commit, dirty_before = git_commit(cwd), dirty_reason(cwd, overlay)
-    dirty = dirty_before is not None
+    demo_spec_hashes = {str(path): sha256_file(path) for path in demo_spec}
+    # The demo spec is excused from the check so that any other uncommitted file still names itself.
+    commit, dirty_before = git_commit(cwd), dirty_reason(cwd, overlay + demo_spec)
+    dirty = dirty_before is not None or bool(demo_spec)
     before_diff = git_tree_digest(cwd)
     if args.label != "base" and commit != meta["head"]:
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned head {meta['head'][:12]}")
@@ -1160,6 +1183,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         scratch = Path(scratch_name)
         log_path = scratch / "output.log"
         frozen_overlay = [snapshot(path, scratch / "overlay" / path.name) for path in overlay]
+        frozen_demo_spec = [snapshot(path, scratch / "demo-spec" / path.name) for path in demo_spec]
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         samples, capture_problems = [], []
@@ -1177,12 +1201,14 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         checkout_problem, dirty_after = None, None
         try:
             after_commit = git_commit(cwd)
-            dirty_after = dirty_reason(cwd, overlay)
+            dirty_after = dirty_reason(cwd, overlay + demo_spec)
             dirty = dirty or dirty_after is not None
             after_diff = git_tree_digest(cwd)
             after_overlays = {str(path): sha256_file(path) for path in overlay}
-            if after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes:
-                checkout_problem = "checkout or overlay changed while the command ran"
+            after_demo_spec = {str(path): sha256_file(path) for path in demo_spec}
+            if (after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes
+                    or after_demo_spec != demo_spec_hashes):
+                checkout_problem = "checkout, overlay or demo spec changed while the command ran"
             # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
             changes = (base_changes_problem(cwd, meta, overlay, copies,
                                             require_head_tests=args.level not in PROBE_LEVELS)
@@ -1276,7 +1302,14 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                 if environment is not None:
                     run["environment"] = environment.metadata
                 if dirty:
-                    run["dirty_reason"] = dirty_before or dirty_after or "checkout changed"
+                    run["dirty_reason"] = (dirty_before or dirty_after
+                                           or (demo_spec_reason(demo_spec) if demo_spec else "checkout changed"))
+                if demo_spec:
+                    run["demo_spec"] = [str(path) for path in demo_spec]
+                    run["demo_spec_sha256"] = demo_spec_hashes
+                    run["demo_spec_artifact"] = register_artifact(out, record, frozen_demo_spec[0], "other",
+                                                                  allocator=allocator, run=run_id, commit=commit,
+                                                                  origin=str(demo_spec[0]))["id"]
                 if overlay:
                     run["overlay"] = [str(path) for path in overlay]
                     run["overlay_sha256"] = overlay_hashes
@@ -1348,7 +1381,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
              f"samples={len(timed)} wall_s min={min(timed):.4g} max={max(timed):.4g}" if timed else
              "" if args.level in PROBE_LEVELS else f"no junit ({run.get('junit_problem', 'none given')})")
           + f" artifacts={len(collected)}"
-          + (f" DIRTY ({run['dirty_reason']}): this head run does not count"
+          + (f" DEMO SPEC ({run['dirty_reason']})" if demo_spec_only(run) else
+             f" DIRTY ({run['dirty_reason']}): this head run does not count"
              if run.get("dirty") and args.label == "head" else "")))
     # Which test attached each file (from the JUnit just captured), so citing a picture for a
     # criterion starts from the test that took it rather than from its file name.
@@ -1386,7 +1420,7 @@ def run_outcome(args, run, unusable, junit_path_problem):
         print(f"UNUSABLE ({one_line(unusable)}): no {args.level} check can be ok in this output directory; fix the "
               "cause and start over in a new one (record-schema.md, Resolving violations)")
         return 3
-    if args.label == "head" and run.get("dirty"):
+    if args.label == "head" and run.get("dirty") and not demo_spec_only(run):
         return 3
     if args.level in PROBE_LEVELS:
         problem = run_problem(run, {}) if args.label != "head" else None
@@ -1424,6 +1458,8 @@ def main(argv=None):
     parser.add_argument("--junit")
     parser.add_argument("--collect", action="append", default=[])
     parser.add_argument("--overlay", action="append", default=[])
+    parser.add_argument("--demo-spec", action="append", default=[],
+                        help="the untracked spec a demo run executes; kept as evidence, never committed")
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--port", action="append", default=[], metavar="NAME",
                         help="lease a private loopback port as FEATURE_VERIFY_PORT_NAME / FEATURE_VERIFY_URL_NAME; "

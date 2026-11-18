@@ -196,6 +196,63 @@ class DemoVideo(unittest.TestCase):
         self.assertEqual([c["use_case"] for c in demo["chapters"]], ["UC-001", "UC-002"])
         self.assertEqual(len(demo["runs"]), 1)
 
+    def spec_run(self, spec="demo.spec.py", extra=(), names_spec=True):
+        (self.repo / "demo.spec.py").write_text(DEMO_SUITE)
+        args = [str(self.out), "--level", "e2e", "--label", "head", "--junit", "out/junit.xml",
+                "--collect", "out", "--demo-results", "out/demo.json", "--demo-spec", spec, *extra]
+        command = [sys.executable, "demo.spec.py" if names_spec else str(self.tmp / "demo_suite.py")]
+        (self.tmp / "demo_suite.py").write_text(DEMO_SUITE)
+        with mock.patch.dict(os.environ, {"DEMO_MODE": "normal", "DEMO_CASES": "UC-001"}):
+            return fixtures.quiet(fixtures.run_capture.main, *args, "--", *command)
+
+    def test_an_untracked_demo_spec_is_presented_but_never_counts_as_evidence(self):
+        code, message = self.spec_run()
+        self.assertEqual(code, 0, message)
+        self.assertIn("DEMO SPEC", message)
+        record = vrecord.load(self.out)
+        run = record["runs"][-1]
+        self.assertTrue(run["dirty"])
+        self.assertTrue(vrecord.demo_spec_only(run))
+        self.assertEqual(vrecord.clean_head_runs({run["id"]: run}, "e2e", record["meta"]), [])
+        spec = {a["id"]: a for a in record["artifacts"]}[run["demo_spec_artifact"]]
+        self.assertEqual((self.out / spec["path"]).read_text(), DEMO_SUITE)
+        self.assertEqual(self.generate()[0], 0)
+        demo = vrecord.load(self.out)["artifacts"][-1]
+        self.assertIn(run["demo_spec_artifact"], demo["sources"])
+        self.assertFalse(any("demo" in v for v in gate(self.out)))
+        fixtures.quiet(render.main, str(self.out))
+        self.assertIn("demo spec", (self.out / "dashboard.html").read_text())
+        # The copy of the spec is part of what the demo shows: altering it makes the demo unpresentable.
+        (self.out / spec["path"]).write_text("changed")
+        self.assertTrue(any("demo run cannot be presented" in v for v in gate(self.out)))
+
+    def test_a_demo_spec_excuses_no_other_uncommitted_file(self):
+        (self.repo / "extra.txt").write_text("not committed\n")
+        code, message = self.spec_run()
+        self.assertEqual(code, 3, message)
+        run = vrecord.load(self.out)["runs"][-1]
+        self.assertIn("extra.txt", run["dirty_reason"])
+        self.assertFalse(vrecord.demo_spec_only(run))
+        code, message = self.generate()
+        self.assertEqual(code, 1, message)
+        self.assertIn("not at the clean pinned head", message)
+
+    def test_a_demo_spec_is_one_untracked_spec_the_demo_command_runs(self):
+        for spec, extra, names_spec, expected in (
+                ("demo.spec.py", (), False, "does not name this demo spec"),
+                ("scenario_suite.py", (), True, "names the demo's test spec"),
+                ("demo.spec.py", ("--demo-spec", "other.spec.py"), True, "names one spec")):
+            with self.subTest(expected=expected):
+                code, message = self.spec_run(spec, extra, names_spec)
+                self.assertEqual(code, 1, message)
+                self.assertIn(expected, message)
+        (self.repo / "demo.spec.py").write_text(DEMO_SUITE)
+        code, message = fixtures.quiet(fixtures.run_capture.main, str(self.out), "--level", "e2e", "--label", "head",
+                                       "--junit", "out/junit.xml", "--demo-spec", "demo.spec.py", "--",
+                                       sys.executable, "demo.spec.py")
+        self.assertEqual(code, 1, message)
+        self.assertIn("--demo-spec belongs to a demo run", message)
+
     def test_a_demo_run_is_never_a_use_case_attempt(self):
         self.assertEqual(self.demo_run()[0], 0)
         record = vrecord.load(self.out)

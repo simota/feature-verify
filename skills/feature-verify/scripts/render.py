@@ -113,7 +113,7 @@ TEXT = {
            "narration_stale": "この音声は今の観察と異なる字幕から作られています。narrate.py を実行し直してください",
            "tally": "{verdict} {count} 件 / 全 {total} 件",
            "junit": "{passed}/{tests} 件成功・失敗 {failing}・スキップ {skipped}",
-           "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "manual": "手動", "preview": "プレビュー",
+           "dirty": "未コミットの変更あり", "overlay": "オーバーレイ", "demo_spec": "デモ用spec", "manual": "手動", "preview": "プレビュー",
            "dirty_run": "{id} は変更のある作業ツリーで実行されました。dirty なヘッド実行は数えません",
            "command": "コマンド", "cwd": "作業ディレクトリ", "note": "メモ",
            "counter": "反証用の変更あり",
@@ -192,7 +192,7 @@ TEXT = {
            "via": "via", "tally": "{verdict} {count} of {total}",
            "junit": "{passed}/{tests} passed, {failing} failing, {skipped} skipped", "dirty": "dirty",
            "dirty_run": "{id} ran on a changed checkout; a dirty head run never counts",
-           "overlay": "overlay", "manual": "manual", "preview": "Preview", "command": "Command",
+           "overlay": "overlay", "demo_spec": "demo spec", "manual": "manual", "preview": "Preview", "command": "Command",
            "cwd": "Working directory", "note": "Note", "counter": "counterexample, changed on purpose",
            "conclusion": "Conclusion", "good": "No problems found", "warn": "Needs attention: not fully verified",
            "bad": "Problems found",
@@ -2325,6 +2325,9 @@ def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
         overlays = "".join(f'<br><span class="note">{esc(t["overlay"])} {link(usable(run.get("overlay_artifact")), Path(o).name)} '
                            f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
                            for o in run.get("overlay", []))
+        overlays += "".join(f'<br><span class="note">{esc(t["demo_spec"])} {link(usable(run.get("demo_spec_artifact")), Path(o).name)} '
+                            f'sha256:{esc(str((run.get("demo_spec_sha256") or {}).get(o, ""))[:12])}</span>'
+                            for o in run.get("demo_spec", []))
         if run.get("mutation"):
             overlays += f'<br><span class="note">{link(usable(run["mutation"]), "mutation.diff")}</span>'
         if run.get("dirty_reason"):

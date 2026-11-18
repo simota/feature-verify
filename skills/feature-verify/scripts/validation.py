@@ -316,7 +316,8 @@ def validate_record(record):
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
                 f"{run['id']}: invalid exit_code")
-        for key in ("log", "junit_artifact", "junit_paths_artifact", "overlay_artifact", "mutation", "samples_artifact"):
+        for key in ("log", "junit_artifact", "junit_paths_artifact", "overlay_artifact", "mutation", "samples_artifact",
+                    "demo_spec_artifact"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
         if "junit_paths_artifact" in run:
@@ -342,6 +343,14 @@ def validate_record(record):
             object_value(run["overlay_sha256"], f"{run['id']}.overlay_sha256")
             for value in run["overlay_sha256"].values():
                 text(value, f"{run['id']}.overlay_sha256")
+        if "demo_spec" in run:
+            string_list(run["demo_spec"], f"{run['id']}.demo_spec")
+            require("demo" in run and len(run["demo_spec"]) == 1 and "demo_spec_artifact" in run,
+                    f"{run['id']}: a demo spec belongs to a demo run, once, with its captured copy")
+        if "demo_spec_sha256" in run:
+            object_value(run["demo_spec_sha256"], f"{run['id']}.demo_spec_sha256")
+            for value in run["demo_spec_sha256"].values():
+                text(value, f"{run['id']}.demo_spec_sha256")
     paths = set()
     for artifact in record["artifacts"]:
         require(artifact.get("kind") in ARTIFACT_KINDS, f"{artifact['id']}: invalid artifact kind")

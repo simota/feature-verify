@@ -564,11 +564,23 @@ the use-case attempts: one harness spec walks every use case's happy path in
 plan order, in one session, while the whole screen is recorded.
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results/demo --demo-results test-results/demo/demo.json -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test demo.spec.ts --project=chromium --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --junit playwright-report/junit.xml --collect test-results/demo --demo-results test-results/demo/demo.json --demo-spec e2e/demo.spec.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test e2e/demo.spec.ts --project=chromium --reporter=junit --retries=0
 python3 <skill>/scripts/demo_video.py <out>
 python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
+
+The demo spec exists only to make the video: never commit it. Write it as an
+untracked file where the runner finds it (here `e2e/demo.spec.ts`, inside the
+harness's `testDir`), name it with `--demo-spec` and pass the same path to the
+runner, and delete it after `demo_video.py` has run. `run_capture.py` accepts
+one such spec per demo run: an untracked file named like a spec, never tracked
+or committed at the pinned head, unchanged while the command runs. It records
+the spec's hash in `demo_spec_sha256` and a copy as `demo_spec_artifact`, which
+the demo's sources and freshness include. The run is marked dirty with exactly
+that reason, so its JUnit never counts for a check; any other uncommitted file
+(a helper the spec imports, an edited test) names itself instead and
+`demo_video.py` refuses the run. Import only committed helpers from the spec.
 
 Record the screen, not a page. Applications and roles keep their isolated
 browser contexts (each in its own headed window); the recording sees every
@@ -643,8 +655,8 @@ and sets `FEATURE_VERIFY_DEMO=1`:
 Every planned use case appears once, in plan order, with every planned
 checkpoint in order; times only move forward and each checkpoint lies inside
 its use case. The recording must be a fresh file inside a `--collect`
-directory. A demo run counts as a head e2e run for its JUnit, but it is never
-a use-case attempt and does not replace the two passing attempts per use case.
+directory. A demo run without `--demo-spec` counts as a head e2e run for its JUnit; with
+one it counts for none. Either way it is never a use-case attempt and does not replace the two passing attempts per use case.
 
 `demo_video.py` presents the latest demo run only when it is clean, at the
 pinned head, its tests all passed, its systems are the planned after

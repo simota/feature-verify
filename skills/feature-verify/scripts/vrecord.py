@@ -464,6 +464,18 @@ def git_dirty(repo, allow=()):
     return dirty_reason(repo, allow) is not None
 
 
+def demo_spec_reason(paths):
+    """The dirty reason of a demo run whose only uncommitted file is its own untracked demo spec."""
+    return (f"untracked demo spec {', '.join(Path(p).name for p in paths)}: the demo run presents the feature "
+            "and never counts as head evidence")
+
+
+def demo_spec_only(run):
+    """True when a run is dirty only because of the untracked demo spec named with --demo-spec."""
+    return bool(run.get("dirty") and run.get("demo_spec") and "demo" in run
+                and run.get("dirty_reason") == demo_spec_reason(run["demo_spec"]))
+
+
 def tracked_diff(repo, prefix=""):
     """Every tracked change relative to HEAD as a binary diff, including the files changed inside
     checked-out submodules (their paths prefixed with the submodule's). Each submodule is diffed on

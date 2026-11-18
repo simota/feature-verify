@@ -9,7 +9,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-from vrecord import (COMPARISON_LABELS, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems, case_selectors,
+from vrecord import (COMPARISON_LABELS, demo_spec_only, HEAD_FAILING, MIN_E2E_REPEATS, RecordError, artifact_problems, case_selectors,
                      finite_number, find_case, parse_json, run_evidence_problems, run_problem,
                      safe_artifact_path)
 
@@ -811,7 +811,8 @@ def demo_run_problems(record, run, broken, invalid=None):
     plans = record.get("use_cases", [])
     if run.get("level") != "e2e" or run.get("label") != "head":
         problems.append("a demo run is a head e2e run")
-    if run.get("commit") != record["meta"].get("head") or run.get("dirty"):
+    # An untracked demo spec (--demo-spec) is the one uncommitted file a demo may run.
+    if run.get("commit") != record["meta"].get("head") or (run.get("dirty") and not demo_spec_only(run)):
         problems.append("the demo run is not at the clean pinned head revision")
     usable = (invalid or {}).get(run["id"]) or run_problem(run, broken)
     if usable:
@@ -833,6 +834,13 @@ def demo_run_problems(record, run, broken, invalid=None):
         problem = _owned(arts.get(aid), run, broken, kinds, collected=key == "video")
         if problem:
             problems.append(f"{key}: {problem}")
+    if run.get("demo_spec"):
+        spec = arts.get(run.get("demo_spec_artifact"))
+        problem = _owned(spec, run, broken, ("other",))
+        if not problem and spec["sha256"] != run.get("demo_spec_sha256", {}).get(run["demo_spec"][0]):
+            problem = f"{spec['id']} is not the demo spec the run hashed"
+        if problem:
+            problems.append(f"demo_spec_artifact: {problem}")
     duration = arts.get(manifest["video"], {}).get("video_duration_s")
     for case, plan in zip(manifest["use_cases"], plans):
         uid = plan["id"]
@@ -861,7 +869,8 @@ def demo_input_digest(record, run):
     """Freshness of the demo: the recorded run and every hashed input its picture and captions show."""
     arts = {a["id"]: a for a in record["artifacts"]}
     demo = run["demo"]
-    files = [demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"]]
+    files = [demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"],
+             *([run["demo_spec_artifact"]] if run.get("demo_spec_artifact") else [])]
     plans = record.get("use_cases", [])
     return digest({"demo": run["id"], "files": [[aid, arts[aid]["sha256"]] for aid in files],
                    "plans": plans_digest(plans), "lang": record["meta"].get("lang", "ja"),
@@ -873,7 +882,8 @@ def demo_input_digest(record, run):
 
 def demo_sources(run):
     demo = run["demo"]
-    return sorted({demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"]})
+    return sorted({demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"],
+                   *([run["demo_spec_artifact"]] if run.get("demo_spec_artifact") else [])})
 
 
 def demo_status(out, record, results=None, evaluation=None, broken=None, invalid=None):

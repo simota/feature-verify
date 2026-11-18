@@ -325,7 +325,9 @@ hashes still cannot prove the workspace was not prepared to deceive (README,
 *Evidence integrity and limits*).
 
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
-`overlay_sha256`, `overlay_artifact` (a copy of the overlay), `junit_paths_artifact`
+`overlay_sha256`, `overlay_artifact` (a copy of the overlay), `demo_spec`,
+`demo_spec_sha256`, `demo_spec_artifact` (a demo run's untracked spec and its copy;
+the run is then dirty with that reason, `reference/cross-application.md`), `junit_paths_artifact`
 (the path-identity snapshot described below) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header (both or neither); keyframes
