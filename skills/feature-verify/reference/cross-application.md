@@ -573,14 +573,18 @@ python3 <skill>/scripts/contract_check.py <out>
 The demo spec exists only to make the video: never commit it. Write it as an
 untracked file where the runner finds it (here `e2e/demo.spec.ts`, inside the
 harness's `testDir`), name it with `--demo-spec` and pass the same path to the
-runner, and delete it after `demo_video.py` has run. `run_capture.py` accepts
-one such spec per demo run: an untracked file named like a spec, never tracked
-or committed at the pinned head, unchanged while the command runs. It records
-the spec's hash in `demo_spec_sha256` and a copy as `demo_spec_artifact`, which
-the demo's sources and freshness include. The run is marked dirty with exactly
-that reason, so its JUnit never counts for a check; any other uncommitted file
-(a helper the spec imports, an edited test) names itself instead and
-`demo_video.py` refuses the run. Import only committed helpers from the spec.
+runner, and delete it after `demo_video.py` has run. A helper written only for
+the demo (pacing, window placement, recorder start and stop) is report-only
+too: keep it untracked and name it with a further `--demo-spec` after the spec.
+Helpers the use-case attempts also use verify the feature, so they are
+committed with those tests. `run_capture.py` checks each demo file: untracked,
+never tracked or committed at the pinned head, named once, unchanged while the
+command runs; the first one is named like a spec and passed to the runner. It
+records their hashes in `demo_spec_sha256` and copies as `demo_spec_artifacts`,
+which the demo's sources and freshness include. The run is marked dirty with
+exactly that reason, so its JUnit never counts for a check; any other
+uncommitted file (an unnamed helper, an edited test) names itself instead and
+`demo_video.py` refuses the run.
 
 Record the screen, not a page. Applications and roles keep their isolated
 browser contexts (each in its own headed window); the recording sees every

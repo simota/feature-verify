@@ -214,11 +214,12 @@ class DemoVideo(unittest.TestCase):
         self.assertTrue(run["dirty"])
         self.assertTrue(vrecord.demo_spec_only(run))
         self.assertEqual(vrecord.clean_head_runs({run["id"]: run}, "e2e", record["meta"]), [])
-        spec = {a["id"]: a for a in record["artifacts"]}[run["demo_spec_artifact"]]
+        [spec_id] = run["demo_spec_artifacts"]
+        spec = {a["id"]: a for a in record["artifacts"]}[spec_id]
         self.assertEqual((self.out / spec["path"]).read_text(), DEMO_SUITE)
         self.assertEqual(self.generate()[0], 0)
         demo = vrecord.load(self.out)["artifacts"][-1]
-        self.assertIn(run["demo_spec_artifact"], demo["sources"])
+        self.assertIn(spec_id, demo["sources"])
         self.assertFalse(any("demo" in v for v in gate(self.out)))
         fixtures.quiet(render.main, str(self.out))
         self.assertIn("demo spec", (self.out / "dashboard.html").read_text())
@@ -237,11 +238,29 @@ class DemoVideo(unittest.TestCase):
         self.assertEqual(code, 1, message)
         self.assertIn("not at the clean pinned head", message)
 
+    def test_helpers_only_the_demo_uses_stay_uncommitted_when_named(self):
+        (self.repo / "demo_helpers.py").write_text("STEP = 'walk'\n")
+        code, message = self.spec_run(extra=("--demo-spec", "demo_helpers.py"))
+        self.assertEqual(code, 0, message)
+        record = vrecord.load(self.out)
+        run = record["runs"][-1]
+        self.assertTrue(vrecord.demo_spec_only(run))
+        self.assertEqual(len(run["demo_spec_artifacts"]), 2)
+        arts = {a["id"]: a for a in record["artifacts"]}
+        self.assertEqual((self.out / arts[run["demo_spec_artifacts"][1]]["path"]).read_text(), "STEP = 'walk'\n")
+        self.assertEqual(self.generate()[0], 0)
+        self.assertTrue(set(run["demo_spec_artifacts"]) <= set(vrecord.load(self.out)["artifacts"][-1]["sources"]))
+        # A helper left unnamed is any other uncommitted file: the demo is refused.
+        code, message = self.spec_run()
+        self.assertEqual(code, 3, message)
+        self.assertIn("demo_helpers.py", vrecord.load(self.out)["runs"][-1]["dirty_reason"])
+
     def test_a_demo_spec_is_one_untracked_spec_the_demo_command_runs(self):
         for spec, extra, names_spec, expected in (
                 ("demo.spec.py", (), False, "does not name this demo spec"),
                 ("scenario_suite.py", (), True, "names the demo's test spec"),
-                ("demo.spec.py", ("--demo-spec", "other.spec.py"), True, "names one spec")):
+                ("demo.spec.py", ("--demo-spec", "demo.spec.py"), True, "names each demo file once"),
+                ("demo.spec.py", ("--demo-spec", "missing_helper.py"), True, "names an existing file")):
             with self.subTest(expected=expected):
                 code, message = self.spec_run(spec, extra, names_spec)
                 self.assertEqual(code, 1, message)

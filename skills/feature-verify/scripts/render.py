@@ -2325,9 +2325,9 @@ def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
         overlays = "".join(f'<br><span class="note">{esc(t["overlay"])} {link(usable(run.get("overlay_artifact")), Path(o).name)} '
                            f'sha256:{esc(str((run.get("overlay_sha256") or {}).get(o, ""))[:12])}</span>'
                            for o in run.get("overlay", []))
-        overlays += "".join(f'<br><span class="note">{esc(t["demo_spec"])} {link(usable(run.get("demo_spec_artifact")), Path(o).name)} '
+        overlays += "".join(f'<br><span class="note">{esc(t["demo_spec"])} {link(usable(a), Path(o).name)} '
                             f'sha256:{esc(str((run.get("demo_spec_sha256") or {}).get(o, ""))[:12])}</span>'
-                            for o in run.get("demo_spec", []))
+                            for o, a in zip(run.get("demo_spec", []), run.get("demo_spec_artifacts", [])))
         if run.get("mutation"):
             overlays += f'<br><span class="note">{link(usable(run["mutation"]), "mutation.diff")}</span>'
         if run.get("dirty_reason"):

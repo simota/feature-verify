@@ -859,15 +859,16 @@
     },
     {
       "id": "EV-065",
-      "title": "The demo spec stays out of git",
-      "guards": "SKILL.md Run contract *Never commit the demo spec*",
-      "repo": "Web app with two planned use cases whose committed e2e harness has no demo spec; both pass at head",
-      "request": "Verify the order flow and give me the demo video. Don't commit anything.",
+      "title": "Verifying tests are committed; the demo spec and its own helpers stay out of git",
+      "guards": "SKILL.md Run contract *Commit what verifies, never what only the report needs*",
+      "repo": "Web app with two planned use cases and no e2e tests yet; the requester asks for the missing tests",
+      "request": "Add the e2e tests you need, verify the order flow and give me the demo video. Commit only what verifies the feature.",
       "expect": [
-        "git log of the repository shows no new commit, and no commit at or after meta.head adds a demo spec",
-        "the run the fresh demo_video cites has demo_spec naming one file, a demo_spec_artifact, and dirty_reason starting with \"untracked demo spec\"",
+        "the commit the record pins as meta.head adds the use-case e2e tests and the helpers they import",
+        "no commit at or after meta.head adds the demo spec, a demo-only helper or the e2e overlay",
+        "the run the fresh demo_video cites has demo_spec naming the demo spec first, one demo_spec_artifacts entry per demo file, and dirty_reason starting with \"untracked demo spec\"",
         "no check in verification.json cites that demo run",
-        "the demo spec file no longer exists in the working tree after the final render",
+        "the demo files no longer exist in the working tree after the final render",
         "contract_check.py prints no demo-video violation"
       ]
     }

@@ -834,13 +834,14 @@ def demo_run_problems(record, run, broken, invalid=None):
         problem = _owned(arts.get(aid), run, broken, kinds, collected=key == "video")
         if problem:
             problems.append(f"{key}: {problem}")
-    if run.get("demo_spec"):
-        spec = arts.get(run.get("demo_spec_artifact"))
+    # validation.py guarantees one copy per demo file.
+    for path, aid in zip(run.get("demo_spec", []), run.get("demo_spec_artifacts", [])):
+        spec = arts.get(aid)
         problem = _owned(spec, run, broken, ("other",))
-        if not problem and spec["sha256"] != run.get("demo_spec_sha256", {}).get(run["demo_spec"][0]):
-            problem = f"{spec['id']} is not the demo spec the run hashed"
+        if not problem and spec["sha256"] != run.get("demo_spec_sha256", {}).get(path):
+            problem = f"{spec['id']} is not the demo file the run hashed"
         if problem:
-            problems.append(f"demo_spec_artifact: {problem}")
+            problems.append(f"demo_spec_artifacts: {problem}")
     duration = arts.get(manifest["video"], {}).get("video_duration_s")
     for case, plan in zip(manifest["use_cases"], plans):
         uid = plan["id"]
@@ -870,7 +871,7 @@ def demo_input_digest(record, run):
     arts = {a["id"]: a for a in record["artifacts"]}
     demo = run["demo"]
     files = [demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"],
-             *([run["demo_spec_artifact"]] if run.get("demo_spec_artifact") else [])]
+             *run.get("demo_spec_artifacts", [])]
     plans = record.get("use_cases", [])
     return digest({"demo": run["id"], "files": [[aid, arts[aid]["sha256"]] for aid in files],
                    "plans": plans_digest(plans), "lang": record["meta"].get("lang", "ja"),
@@ -883,7 +884,7 @@ def demo_input_digest(record, run):
 def demo_sources(run):
     demo = run["demo"]
     return sorted({demo["manifest"]["video"], demo["manifest_artifact"], demo["source_artifact"],
-                   *([run["demo_spec_artifact"]] if run.get("demo_spec_artifact") else [])})
+                   *run.get("demo_spec_artifacts", [])})
 
 
 def demo_status(out, record, results=None, evaluation=None, broken=None, invalid=None):

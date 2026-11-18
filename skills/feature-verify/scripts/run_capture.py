@@ -58,9 +58,10 @@ of every planned use case's happy path, in plan order, with where each use case
 and checkpoint happens on that recording (reference/cross-application.md). The
 command receives FEATURE_VERIFY_RUN_TOKEN and FEATURE_VERIFY_DEMO=1. A demo run is a
 head e2e run kept for demo_video.py; it is never a use-case attempt. Its spec need not
-be committed: `--demo-spec PATH` names one untracked spec file the command runs
-(checked like an overlay, hashed in `demo_spec_sha256` and copied into the evidence
-as `demo_spec_artifact`). Such a run is dirty with exactly that reason, so its JUnit
+be committed: the first `--demo-spec PATH` names the untracked spec file the command
+runs, and each further one an untracked helper only the demo uses (checked like an
+overlay, hashed in `demo_spec_sha256` and copied into the evidence as
+`demo_spec_artifacts`). Such a run is dirty with exactly that reason, so its JUnit
 never counts for a check, while demo_video.py still presents it.
 
 The command runs in its own process group with `CI=1` and an isolated environment:
@@ -1056,9 +1057,9 @@ def capture(args):
             return capture_in_checkout(args, out, meta, cwd, lock_fd, environment)
 
 
-def untracked_input(args, meta, cwd, given, path, flag, what, how):
+def untracked_input(args, meta, cwd, given, path, flag, what, how=None):
     """Check an untracked file a run uses on purpose (FLAG GIVEN): named without symlinks, neither
-    tracked nor committed at the pinned head, and named by the command itself."""
+    tracked nor committed at the pinned head, and (with HOW) named by the command itself."""
     # Spelled without symlinks, so the name checked against git is the file the command reads.
     if Path(os.path.abspath(cwd / given)) != path:
         raise RecordError(f"{given}: {flag} must name its file without symlinks")
@@ -1074,6 +1075,8 @@ def untracked_input(args, meta, cwd, given, path, flag, what, how):
             raise RecordError(f"{given} is committed at the pinned head; {flag} names a new, untracked {what}")
     # The command must load the file, so the exemption covers what the run actually reads:
     # an argument (or the value of --opt=VALUE) that resolves to this exact file.
+    if how is None:
+        return
     candidates = [part for arg in args.command for part in (arg, arg.partition("=")[2]) if part]
     if not any((cwd / candidate).resolve() == path for candidate in candidates):
         raise RecordError(f"{given}: the command does not name this {how}")
@@ -1090,14 +1093,19 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                               "not a test or source file")
         untracked_input(args, meta, cwd, given, path, "--overlay", "runner config",
                         f"overlay (pass it as --config {given})")
+    # The first --demo-spec is the spec the command runs; any later one is a helper only it uses.
+    # They exist for the report alone, so they stay uncommitted; their run never counts as evidence.
     demo_spec = [(cwd / path).resolve() for path in args.demo_spec]
-    if len(demo_spec) > 1:
-        raise RecordError("--demo-spec names one spec; a second untracked file is an uncommitted change")
-    for path, given in zip(demo_spec, args.demo_spec):
-        if not OVERLAY_TEST_NAME.search(path.name):
-            raise RecordError(f"{path.name}: --demo-spec names the demo's test spec such as demo.spec.ts")
-        untracked_input(args, meta, cwd, given, path, "--demo-spec", "demo spec",
-                        f"demo spec (pass {given} to the test runner)")
+    if len(set(demo_spec)) != len(demo_spec):
+        raise RecordError("--demo-spec names each demo file once")
+    for index, (path, given) in enumerate(zip(demo_spec, args.demo_spec)):
+        if index == 0 and not OVERLAY_TEST_NAME.search(path.name):
+            raise RecordError(f"{path.name}: the first --demo-spec names the demo's test spec such as "
+                              "demo.spec.ts; its helpers follow")
+        if not path.is_file():
+            raise RecordError(f"{given}: --demo-spec names an existing file")
+        untracked_input(args, meta, cwd, given, path, "--demo-spec", "demo file",
+                        f"demo spec (pass {given} to the test runner)" if index == 0 else None)
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     demo_spec_hashes = {str(path): sha256_file(path) for path in demo_spec}
     # The demo spec is excused from the check so that any other uncommitted file still names itself.
@@ -1183,7 +1191,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         scratch = Path(scratch_name)
         log_path = scratch / "output.log"
         frozen_overlay = [snapshot(path, scratch / "overlay" / path.name) for path in overlay]
-        frozen_demo_spec = [snapshot(path, scratch / "demo-spec" / path.name) for path in demo_spec]
+        frozen_demo_spec = [snapshot(path, scratch / "demo-spec" / str(index) / path.name)
+                            for index, path in enumerate(demo_spec)]
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         samples, capture_problems = [], []
@@ -1307,9 +1316,10 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                 if demo_spec:
                     run["demo_spec"] = [str(path) for path in demo_spec]
                     run["demo_spec_sha256"] = demo_spec_hashes
-                    run["demo_spec_artifact"] = register_artifact(out, record, frozen_demo_spec[0], "other",
-                                                                  allocator=allocator, run=run_id, commit=commit,
-                                                                  origin=str(demo_spec[0]))["id"]
+                    run["demo_spec_artifacts"] = [
+                        register_artifact(out, record, frozen, "other", allocator=allocator, run=run_id,
+                                          commit=commit, origin=str(path))["id"]
+                        for path, frozen in zip(demo_spec, frozen_demo_spec)]
                 if overlay:
                     run["overlay"] = [str(path) for path in overlay]
                     run["overlay_sha256"] = overlay_hashes
@@ -1459,7 +1469,8 @@ def main(argv=None):
     parser.add_argument("--collect", action="append", default=[])
     parser.add_argument("--overlay", action="append", default=[])
     parser.add_argument("--demo-spec", action="append", default=[],
-                        help="the untracked spec a demo run executes; kept as evidence, never committed")
+                        help="the untracked spec a demo run executes, then any untracked helper only it uses; "
+                             "copied into the evidence, never committed")
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--port", action="append", default=[], metavar="NAME",
                         help="lease a private loopback port as FEATURE_VERIFY_PORT_NAME / FEATURE_VERIFY_URL_NAME; "
