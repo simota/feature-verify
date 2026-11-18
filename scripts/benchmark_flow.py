@@ -122,7 +122,7 @@ def measure(action, samples, batch, edge_count, node_count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--samples", type=positive, default=7)
     parser.add_argument("--batch", type=positive, default=1,
                         help="complete SVG renders per timing sample; the same batch is used for heap probes")

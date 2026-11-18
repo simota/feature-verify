@@ -122,7 +122,7 @@ def benchmark_fixture(directory, count, samples, reported):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts",
+                        / "skills" / "feature-verify" / "scripts",
                         help="skill scripts from the revision to measure")
     parser.add_argument("--files", type=positive, default=1000,
                         help="copied files in each of the two fixtures")
@@ -130,15 +130,15 @@ def main():
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(args.scripts.resolve()))
-    with tempfile.TemporaryDirectory(prefix="verify-scan-base-copies-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-base-copies-") as temporary:
         directory = Path(temporary).resolve()
-        previous_state = os.environ.get("VERIFY_SCAN_STATE_DIR")
+        previous_state = os.environ.get("FEATURE_VERIFY_STATE_DIR")
         previous_tempdir = tempfile.tempdir
         state = directory / "state"
         state.mkdir(mode=0o700)
         scratch = directory / "tmp"
         scratch.mkdir(mode=0o700)
-        os.environ["VERIFY_SCAN_STATE_DIR"] = str(state)
+        os.environ["FEATURE_VERIFY_STATE_DIR"] = str(state)
         tempfile.tempdir = str(scratch)
         try:
             results = {name: benchmark_fixture(directory / name, args.files, args.samples, reported)
@@ -146,9 +146,9 @@ def main():
         finally:
             tempfile.tempdir = previous_tempdir
             if previous_state is None:
-                os.environ.pop("VERIFY_SCAN_STATE_DIR", None)
+                os.environ.pop("FEATURE_VERIFY_STATE_DIR", None)
             else:
-                os.environ["VERIFY_SCAN_STATE_DIR"] = previous_state
+                os.environ["FEATURE_VERIFY_STATE_DIR"] = previous_state
     print(json.dumps({
         "synthetic": True, "python": platform.python_version(), "platform": platform.platform(),
         "git": subprocess.check_output(["git", "--version"], text=True).strip(),

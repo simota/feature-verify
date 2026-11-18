@@ -40,7 +40,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(self.fixture.merge_criterion()[0], 0)
         page = self.page()
         digest = hashlib.sha256((self.out / "verification.json").read_bytes()).hexdigest()
-        self.assertIn(f'<meta name="verify-scan-source" content="sha256:{digest}">', page)
+        self.assertIn(f'<meta name="feature-verify-source" content="sha256:{digest}">', page)
         self.assertIn("script-src 'none'", page)
         self.assertNotIn("<script", page)
         self.assertIn('<section class="concl good">', page)

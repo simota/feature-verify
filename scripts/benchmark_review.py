@@ -75,7 +75,7 @@ def main():
                         help="baseline review_text.py; its parent supplies shared dependencies")
     parser.add_argument("--candidate", type=Path,
                         default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts" / "review_text.py",
+                        / "skills" / "feature-verify" / "scripts" / "review_text.py",
                         help="candidate review_text.py (default: this checkout's skill module)")
     parser.add_argument("--samples", type=int, default=101,
                         help="alternating before/after pairs per workload (default: 101)")

@@ -30,7 +30,7 @@ class TestDocuments(unittest.TestCase):
             page = pages[name]
             with self.subTest(name=name):
                 self.assertIn(f"rendered {self.out / name}", output)
-                self.assertIn(f'<meta name="verify-scan-source" content="sha256:{digest}">', page)
+                self.assertIn(f'<meta name="feature-verify-source" content="sha256:{digest}">', page)
                 self.assertIn("script-src 'none'", page)
                 self.assertNotIn("<script", page)
                 for heading in ("改訂履歴", "承認欄", "文書番号", "目次"):
@@ -56,7 +56,7 @@ class TestDocuments(unittest.TestCase):
         text = pages[testdocs.INSTRUCTIONS]
         digest = hashlib.sha256((self.out / "verification.json").read_bytes()).hexdigest()
         self.assertIn(f"rendered {self.out / testdocs.INSTRUCTIONS}", output)
-        self.assertTrue(text.startswith(f'<!-- <meta name="verify-scan-source" content="sha256:{digest}"> -->\n# LLM 実行指示書'))
+        self.assertTrue(text.startswith(f'<!-- <meta name="feature-verify-source" content="sha256:{digest}"> -->\n# LLM 実行指示書'))
         self.assertIn("### P-001", text)
         self.assertIn("```sh\n", text)
         self.assertIn("| TC-001 | AC-001 | 単体テスト |", text)

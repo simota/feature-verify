@@ -53,9 +53,9 @@
 
 ### 1. 理由は構造化データから作り、エージェントが書いた補足文は使わない
 
-`verdict_reason()`（`skills/verify-scan/scripts/render.py`）は `evaluate_all` の
+`verdict_reason()`（`skills/feature-verify/scripts/render.py`）は `evaluate_all` の
 レベル注記をつなげるが、その注記は `"{test} failed in RUN-003"` のように
-テスト名と Run ID を含む（`skills/verify-scan/scripts/vrecord.py` の各 `return "weak", f"…"`）。
+テスト名と Run ID を含む（`skills/feature-verify/scripts/vrecord.py` の各 `return "weak", f"…"`）。
 また SKILL.md の Verdict 行は `limitations` の書式を `AC-003 (Partial): …; run: <command>`
 と定めており、コマンドが入るのが正常系。どちらも要件「テスト名・Run ID・コマンドを出さない」と衝突する。
 
@@ -106,7 +106,7 @@ CSP は `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-sr
 長い機能名・要求・観察文は枠内で折り返す。画面幅 600px 以下では表を基準・性能指標ごとの
 カードにし、各値に元の列見出しを表示する（変更前・変更後の中央値、変化率、許容幅など）。
 印刷時は通常の表形式を保つ。
-ダッシュボードと同じ `<meta name="verify-scan-source" content="sha256:…">` を持つ。
+ダッシュボードと同じ `<meta name="feature-verify-source" content="sha256:…">` を持つ。
 
 ### 5. コードの置き場所
 
@@ -136,10 +136,10 @@ HTML ソースには残る。別スクリプトで任意実行 — 「毎回生�
 | ファイル | 変更 |
 |---|---|
 | `summary.py`（新規） | 上記のページ生成 |
-| `skills/verify-scan/scripts/render.py` | 最後に `render_summary` 呼び出し、代表選びを共有。通常は標準出力に生成先を表示し、`--markdown` 時は生成ログを標準エラー出力に分離 |
-| `skills/verify-scan/scripts/contract_check.py` | 出力セットに `summary.html`、`--no-render` で任意扱い、スタンプ検査、漏洩検査 |
-| `skills/verify-scan/SKILL.md` | Outputs 行・REPORT 行・Outputs 表に `summary.html`（クライアント提出用、編集禁止） |
-| `skills/verify-scan/reference/record-schema.md` | ゲート項目に漏洩検査 |
+| `skills/feature-verify/scripts/render.py` | 最後に `render_summary` 呼び出し、代表選びを共有。通常は標準出力に生成先を表示し、`--markdown` 時は生成ログを標準エラー出力に分離 |
+| `skills/feature-verify/scripts/contract_check.py` | 出力セットに `summary.html`、`--no-render` で任意扱い、スタンプ検査、漏洩検査 |
+| `skills/feature-verify/SKILL.md` | Outputs 行・REPORT 行・Outputs 表に `summary.html`（クライアント提出用、編集禁止） |
+| `skills/feature-verify/reference/record-schema.md` | ゲート項目に漏洩検査 |
 | `README.md`、`docs/design.md` | スクリプト表と出力物の説明、スタンプ行 |
 | テスト | 新規 `test_summary.py`（内部情報が出ないこと、未完了表示、broken 画像、サイズ上限、ja/en キー一致、CSP にスクリプトなし）、`tests/test_hardening.py` などの出力セット期待値を更新 |
 | `evals/cases.json` | Outputs の指示が変わるので、それを守る eval ケースを追加・調整 |

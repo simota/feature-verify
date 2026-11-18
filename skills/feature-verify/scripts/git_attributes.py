@@ -19,16 +19,16 @@ class AttributeSnapshot:
         self.env["GIT_INDEX_FILE"] = str(self.directory / "index")
         # Git substitutes %f in filter commands before the shell reads their quotes. Keep the
         # original directory in an environment value, so even a directory named %f stays literal.
-        self.env["VERIFY_SCAN_FILTER_CWD"] = str(self.top)
+        self.env["FEATURE_VERIFY_FILTER_CWD"] = str(self.top)
         # Ordinary discovery leaves GIT_DIR unset at a .git directory, but exports it for a
         # linked or explicitly configured worktree. Preserve that distinction for filters.
         source_dir = git(self.top, "rev-parse", "--git-dir")
         explicit_worktree = git(self.top, "config", "--get-regexp", r"^core\.worktree$", ok_codes=(0, 1))
-        self.env["VERIFY_SCAN_FILTER_GIT_DIR"] = source_dir if source_dir != ".git" or explicit_worktree else ""
+        self.env["FEATURE_VERIFY_FILTER_GIT_DIR"] = source_dir if source_dir != ".git" or explicit_worktree else ""
         # Git 2.30 understands single-quoted key=value entries. Restore just the usual isolation
         # options: the snapshot's -c filter wrappers must not become a nested git's configuration.
         config_values = [GIT_ISOLATION[i + 1] for i, value in enumerate(GIT_ISOLATION) if value == "-c"]
-        self.env["VERIFY_SCAN_FILTER_CONFIG"] = " ".join("'" + value.replace("'", "'\\''") + "'"
+        self.env["FEATURE_VERIFY_FILTER_CONFIG"] = " ".join("'" + value.replace("'", "'\\''") + "'"
                                                        for value in config_values)
         self.command = ["git", *GIT_ISOLATION, "-C", str(self.work),
                         f"--git-dir={git_dir}", f"--work-tree={self.work}"]
@@ -40,12 +40,12 @@ class AttributeSnapshot:
                 # Git exports our explicit worktree/index and command-line configuration into
                 # its filter children. Restore the normal Git context too: merely changing cwd
                 # would leave `git ls-files` and `git rev-parse` pointing at this snapshot.
-                restore = ('cd "$VERIFY_SCAN_FILTER_CWD" && '
+                restore = ('cd "$FEATURE_VERIFY_FILTER_CWD" && '
                            'unset GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR && '
-                           'if [ -n "$VERIFY_SCAN_FILTER_GIT_DIR" ]; then '
-                           'GIT_DIR=$VERIFY_SCAN_FILTER_GIT_DIR; export GIT_DIR; else unset GIT_DIR; fi && '
-                           'GIT_CONFIG_PARAMETERS=$VERIFY_SCAN_FILTER_CONFIG && export GIT_CONFIG_PARAMETERS && '
-                           'unset VERIFY_SCAN_FILTER_CWD VERIFY_SCAN_FILTER_GIT_DIR VERIFY_SCAN_FILTER_CONFIG && ')
+                           'if [ -n "$FEATURE_VERIFY_FILTER_GIT_DIR" ]; then '
+                           'GIT_DIR=$FEATURE_VERIFY_FILTER_GIT_DIR; export GIT_DIR; else unset GIT_DIR; fi && '
+                           'GIT_CONFIG_PARAMETERS=$FEATURE_VERIFY_FILTER_CONFIG && export GIT_CONFIG_PARAMETERS && '
+                           'unset FEATURE_VERIFY_FILTER_CWD FEATURE_VERIFY_FILTER_GIT_DIR FEATURE_VERIFY_FILTER_CONFIG && ')
                 # Relative filter programs and their Git commands still use the original checkout.
                 # Only attribute selection is pinned; local filter configuration/programs are
                 # trusted as they are for ordinary git checkout/hash-object operations.
@@ -83,7 +83,7 @@ def attribute_directory(repo):
         if parent == top or top in parent.parents:
             continue
         try:
-            temporary = tempfile.TemporaryDirectory(prefix="verify-scan-attributes-", dir=parent)
+            temporary = tempfile.TemporaryDirectory(prefix="feature-verify-attributes-", dir=parent)
         except OSError as exc:
             problem = exc
             continue

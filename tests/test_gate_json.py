@@ -27,7 +27,7 @@ class GateJson(unittest.TestCase):
         quiet(render.main, str(self.out))
         code, report = self.gate()
         self.assertEqual(code, 0, report)
-        self.assertEqual(report["format"], "verify-scan-gate/1")
+        self.assertEqual(report["format"], "feature-verify-gate/1")
         self.assertTrue(report["ok"])
         self.assertEqual(report["violations"], [])
         self.assertEqual(report["record_sha256"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate a verify-scan output directory before the chat summary.
+"""Gate a feature-verify output directory before the chat summary.
 
     python3 contract_check.py OUT [--allow NAME ...] [--no-render] [--json]
 
@@ -31,7 +31,7 @@ Checks what can be checked mechanically, not whether the feature is good:
 - the text summary.html shows a client (feature, statements, picture observations) carries no local
   path, cited test name, run or artifact ID or assessor the record knows
 
-`--json` prints one `verify-scan-gate/1` object instead of the lines, for CI or a reviewer's tooling:
+`--json` prints one `feature-verify-gate/1` object instead of the lines, for CI or a reviewer's tooling:
 `ok`, the `record_sha256` it judged, the feature and pins, the effective-verdict counts, each
 criterion's declared, computed and effective verdict with every level's status and note, and the
 `violations` as the lines would print them. The exit code is the same.
@@ -53,7 +53,7 @@ PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both 
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
 TEST_DOCS = ("test-specification.html", "test-procedure.html", "test-report.html", "test-llm-instructions.md")  # testdocs.py; optional, stamped when present
 PROGRESS = ("progress.html", ".progress")   # progress.py's page and its live markers: shown, never evidence
-STAMP = re.compile(r'<meta name="verify-scan-source" content="sha256:([0-9a-f]{64})">')
+STAMP = re.compile(r'<meta name="feature-verify-source" content="sha256:([0-9a-f]{64})">')
 
 
 def violations(out, allow, render, seen=None):
@@ -144,7 +144,7 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         for system in databases:
             if system not in found:
                 yield (f"no schema snapshot of database {system}; dump its schema at head and base with an output "
-                       "probe (verify-scan-schema/1) for the ER diagrams")
+                       "probe (feature-verify-schema/1) for the ER diagrams")
 
     if not record["criteria"]:
         yield "no acceptance criteria recorded"
@@ -342,7 +342,7 @@ def json_report(found, seen):
     tally = {}
     for item in criteria:
         tally[item["effective"]] = tally.get(item["effective"], 0) + 1
-    return {"format": "verify-scan-gate/1", "ok": not found, "record_sha256": seen["sha256"],
+    return {"format": "feature-verify-gate/1", "ok": not found, "record_sha256": seen["sha256"],
             "feature": meta.get("feature", ""), "head": meta.get("head"), "base": meta.get("base"),
             "verdicts": tally, "criteria": criteria, "violations": [one_line(line) for line in found]}
 
@@ -353,7 +353,7 @@ def main(argv=None):
     parser.add_argument("--allow", action="append", default=[])
     parser.add_argument("--no-render", action="store_true")
     parser.add_argument("--json", action="store_true",
-                        help="print the result as one JSON object (verify-scan-gate/1) instead of lines")
+                        help="print the result as one JSON object (feature-verify-gate/1) instead of lines")
     args = parser.parse_args(argv)
     seen = {}
     try:

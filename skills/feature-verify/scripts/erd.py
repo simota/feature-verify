@@ -1,13 +1,13 @@
 """ER diagrams of a database schema before (base) and after (head) the change, from captured schema dumps.
 
 A schema snapshot is an `output` artifact of an output probe run (`run_capture.py --level output`) whose
-JSON names `"format": "verify-scan-schema/1"`: the probe dumps the schema the code at that commit creates.
+JSON names `"format": "feature-verify-schema/1"`: the probe dumps the schema the code at that commit creates.
 The snapshot of each database comes as a pair, one from a clean base run and one from a clean head run, and
 this module validates it, lists what changed (tables, columns, keys, indexes) and draws both states as
 inline SVG on the same layout, with the changed tables and their foreign-key neighbours in focus. Like every
 diagram it is presentation: the snapshot files are the evidence.
 
-    {"format": "verify-scan-schema/1", "system": "orders",
+    {"format": "feature-verify-schema/1", "system": "orders",
      "tables": [{"name": "orders", "kind": "table",
                  "columns": [{"name": "id", "type": "bigint", "nullable": false, "primary_key": true},
                              {"name": "customer_id", "type": "bigint", "nullable": false}],
@@ -22,7 +22,7 @@ import json
 from flow import lines, tspans
 from vrecord import COMPARISON_LABELS, RecordError, parse_json, run_evidence_problems, safe_artifact_path
 
-FORMAT = "verify-scan-schema/1"
+FORMAT = "feature-verify-schema/1"
 MAX_BYTES = 4 * 1024 * 1024
 MAX_TABLES, MAX_COLUMNS = 500, 500
 COLUMN_FLAGS = ("nullable", "primary_key", "unique")

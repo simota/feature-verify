@@ -80,7 +80,7 @@ def previous_snapshot(previous, target, repo):
     if source == target or target in source.parents or source in target.parents:
         raise RecordError(f"--previous {previous} must be another output directory, not this one or around it")
     if not (source / "verification.json").is_file() or (source / "verification.json").is_symlink():
-        raise RecordError(f"--previous {previous} has no verification.json; name an earlier verify-scan output directory")
+        raise RecordError(f"--previous {previous} has no verification.json; name an earlier feature-verify output directory")
     with locked(source, write=False):
         raw = (source / "verification.json").read_bytes()
         earlier = load(source)

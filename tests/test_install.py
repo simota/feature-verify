@@ -13,12 +13,12 @@ REPO = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(MAKE, "make is not installed")
 class InstallPaths(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="verify-scan-install-")).resolve()  # macOS: /var is a symlink
+        self.tmp = Path(tempfile.mkdtemp(prefix="feature-verify-install-")).resolve()  # macOS: /var is a symlink
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.repo = self.tmp / "John's skill checkout"
         self.repo.mkdir()
         shutil.copyfile(REPO / "Makefile", self.repo / "Makefile")
-        self.skill = self.repo / "skills" / "verify-scan"
+        self.skill = self.repo / "skills" / "feature-verify"
         self.skill.mkdir(parents=True)
 
     def make(self, target, *settings):
@@ -32,7 +32,7 @@ class InstallPaths(unittest.TestCase):
         project = self.tmp / "someone's app | preview"
         project.mkdir()
         setting = "PROJECT=" + str(project)
-        destination = project / ".claude" / "skills" / "verify-scan"
+        destination = project / ".claude" / "skills" / "feature-verify"
         self.assert_ok(self.make("status", setting))
         self.assert_ok(self.make("link", setting))
         self.assertTrue(destination.is_symlink())
@@ -47,7 +47,7 @@ class InstallPaths(unittest.TestCase):
         directory.mkdir()
         settings = ("SKILLS_DIR=" + str(directory), "AGENT=custom")
         self.assert_ok(self.make("link", *settings))
-        self.assertEqual((directory / "verify-scan").resolve(), self.skill)
+        self.assertEqual((directory / "feature-verify").resolve(), self.skill)
         self.assert_ok(self.make("status", *settings))
         self.assert_ok(self.make("unlink", *settings))
 
@@ -56,7 +56,7 @@ class InstallPaths(unittest.TestCase):
         directory.mkdir()
         other = self.tmp / "other-skill"
         other.mkdir()
-        destination = directory / "verify-scan"
+        destination = directory / "feature-verify"
         destination.symlink_to(other, target_is_directory=True)
         setting = "SKILLS_DIR=" + str(directory)
         result = self.make("link", setting)

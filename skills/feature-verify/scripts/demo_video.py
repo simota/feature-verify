@@ -203,7 +203,7 @@ def create(out, timeout):
     binary = shutil.which("ffmpeg")
     if not binary:
         raise RecordError("ffmpeg not found; demo video was not created", code=3)
-    with tempfile.TemporaryDirectory(prefix="verify-scan-demo-") as name:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-demo-") as name:
         scratch = Path(name)
         with locked(out):
             record = load(out)

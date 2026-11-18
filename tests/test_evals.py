@@ -5,7 +5,7 @@ import re
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-SKILL = REPO / "skills" / "verify-scan"
+SKILL = REPO / "skills" / "feature-verify"
 CASES = json.loads((REPO / "evals" / "cases.json").read_text(encoding="utf-8"))
 
 

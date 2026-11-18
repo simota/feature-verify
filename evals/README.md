@@ -1,7 +1,7 @@
 # Behaviour evals
 
 `tests/` checks the scripts. These cases check the **skill text**: whether
-an agent that loads `skills/verify-scan/SKILL.md` follows it on the paths
+an agent that loads `skills/feature-verify/SKILL.md` follows it on the paths
 where an instruction could be misread. Each case names the instruction it
 guards, the synthetic repository it needs, the request, and properties of the
 finished run that can be decided mechanically or with one yes/no question.

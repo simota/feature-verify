@@ -2280,7 +2280,7 @@ class CaptureAndMerge(unittest.TestCase):
         orphan = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
         self.addCleanup(orphan.wait)
         self.addCleanup(lambda: os.killpg(orphan.pid, 9) if run_capture.group_alive(orphan.pid) else None)
-        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "feature-verify-capture.lock"
         lock.write_text(str(orphan.pid))
         code, text = self.run_suite("unit", "head")
         self.assertEqual(code, 1, text)
@@ -2296,7 +2296,7 @@ class CaptureAndMerge(unittest.TestCase):
         self.addCleanup(unrelated.kill)
         if not run_capture.process_start(unrelated.pid):
             self.skipTest("process start times are unavailable through both /proc and ps")
-        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+        lock = Path(vrecord.git(self.repo, "rev-parse", "--absolute-git-dir")) / "feature-verify-capture.lock"
         lock.write_text(f"{unrelated.pid} 1")              # the killed capture's group started at another time
         self.assertEqual(self.run_suite("unit", "head")[0], 0)
         lock.write_text(f"{unrelated.pid} {run_capture.process_start(unrelated.pid)}")

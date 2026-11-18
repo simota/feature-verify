@@ -147,7 +147,7 @@ def benchmark_case(out, name, images, expected_changed, width, height, samples):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts",
+                        / "skills" / "feature-verify" / "scripts",
                         help="skill scripts from the revision to measure")
     parser.add_argument("--samples", type=positive, default=5)
     parser.add_argument("--width", type=positive, default=1280)
@@ -155,7 +155,7 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, str(args.scripts.resolve()))
     results = {}
-    with tempfile.TemporaryDirectory(prefix="verify-scan-images-") as temp:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-images-") as temp:
         out = Path(temp).resolve()
         for name, before, after, changed in fixtures(args.width, args.height):
             results[name] = benchmark_case(out, name, (before, after), changed,

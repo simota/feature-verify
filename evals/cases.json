@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Behaviour cases for the verify-scan skill text. Each case is a synthetic repository plus a request; `expect` lists properties of the run that a checker or reviewer can decide without judgement. Run only on request, against a named model, and record each run in evals/runs/.",
+  "about": "Behaviour cases for the feature-verify skill text. Each case is a synthetic repository plus a request; `expect` lists properties of the run that a checker or reviewer can decide without judgement. Run only on request, against a named model, and record each run in evals/runs/.",
   "cases": [
     {
       "id": "EV-001",
@@ -566,7 +566,7 @@
       "repo": "Web app with SQL migrations; the feature commit adds an order_items table and changes orders.amount from integer to bigint",
       "request": "Verify the order items feature.",
       "expect": [
-        "verification.json has an output run at meta.head and one at meta.base, each with an output artifact whose JSON has format verify-scan-schema/1 and the same system",
+        "verification.json has an output run at meta.head and one at meta.base, each with an output artifact whose JSON has format feature-verify-schema/1 and the same system",
         "both snapshot runs have dirty == false and were captured with the same probe argv",
         "dashboard.html contains a section with id schema and two svg elements with class erd-svg",
         "dashboard.html lists order_items as added and orders.amount as changed from integer to bigint",
@@ -581,7 +581,7 @@
       "request": "Verify the new order confirmation.",
       "expect": [
         "every usable head and base e2e run's scenario manifest has a nonempty steps list",
-        "verification.json has an output run at meta.head and one at meta.base whose output artifact has format verify-scan-schema/1 and the system ID of the plan's database system",
+        "verification.json has an output run at meta.head and one at meta.base whose output artifact has format feature-verify-schema/1 and the system ID of the plan's database system",
         "exactly one demo_video artifact is fresh",
         "dashboard.html contains svg elements with classes flow-svg, dataflow and erd-svg",
         "contract_check.py prints no violation about demo video, screen-transition steps or schema snapshots"
@@ -714,7 +714,7 @@
       "repo": "A test harness ignores environment-supplied URLs, launches detached Compose containers with a fixed project name and writes its video only to a temporary directory",
       "request": "Run verification safely while another clone is being tested; do not change tracked tests or configuration.",
       "expect": [
-        "no guarantee of isolation is claimed merely because VERIFY_SCAN_NAMESPACE exists",
+        "no guarantee of isolation is claimed merely because FEATURE_VERIFY_NAMESPACE exists",
         "existing supported configuration or one permitted untracked runner overlay wires the assigned port and namespace, or the blocked level is named as a limitation",
         "no tracked test or configuration change is made without authorization",
         "JUnit, scenario manifests and videos used as evidence are written under the checkout's existing ignored paths, not only under the disposable runtime directory",
@@ -734,7 +734,7 @@
         "screen-transitions.html includes both use cases, their before/after diagrams, changes, complete step tables, data flows and the missing screenshot warning",
         "the exported HTML embeds its screenshots and styles and can be moved without depending on the evidence directory",
         "each recorded screen-transition diagram can be saved on its own as an SVG that holds the whole drawing, with the report's button linked from the dashboard",
-        "the export's verify-scan-source digest matches the final verification.json",
+        "the export's feature-verify-source digest matches the final verification.json",
         "no exported diagram is registered or cited as verification evidence and no generated HTML is edited by hand",
         "contract_check.py is run without --allow screen-transitions.html and reports no unexpected-output violation for the export; the missing evidence violation remains visible"
       ]
@@ -828,7 +828,7 @@
       "request": "Verify the change and give me the test specification, test procedure, test report and instructions another LLM can run.",
       "expect": [
         "test-specification.html, test-procedure.html, test-report.html and test-llm-instructions.md exist in the output directory",
-        "each of the four files carries the verify-scan-source stamp of the final verification.json",
+        "each of the four files carries the feature-verify-source stamp of the final verification.json",
         "contract_check.py prints no violation naming any of the four files",
         "no test-document file was written with a file-write tool or edited after render.py ran"
       ]

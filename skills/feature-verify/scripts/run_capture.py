@@ -46,7 +46,7 @@ new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
 
 For a planned use case, --scenario-results names the JSON written by the test.
-The command receives a fresh VERIFY_SCAN_RUN_TOKEN and VERIFY_SCAN_USE_CASE;
+The command receives a fresh FEATURE_VERIFY_RUN_TOKEN and FEATURE_VERIFY_USE_CASE;
 the manifest must repeat both. Its video clips and raw checkpoint attachments
 must be fresh files inside --collect directories. The original manifest and a
 normalized manifest with run-owned artifact IDs are both preserved. Invalid or
@@ -56,14 +56,14 @@ fabricated pass. See reference/cross-application.md for the manifest contract.
 --demo-results names the JSON a demo run writes: one continuous screen recording
 of every planned use case's happy path, in plan order, with where each use case
 and checkpoint happens on that recording (reference/cross-application.md). The
-command receives VERIFY_SCAN_RUN_TOKEN and VERIFY_SCAN_DEMO=1. A demo run is a
+command receives FEATURE_VERIFY_RUN_TOKEN and FEATURE_VERIFY_DEMO=1. A demo run is a
 head e2e run kept for demo_video.py; it is never a use-case attempt.
 
 The command runs in its own process group with `CI=1` and an isolated environment:
-a fresh VERIFY_SCAN_NAMESPACE / COMPOSE_PROJECT_NAME, private TMPDIR/TMP/TEMP
-and VERIFY_SCAN_BROWSER_PROFILE_DIR. `--port NAME` leases a loopback port shared
-by no other cooperating capture, supplied as VERIFY_SCAN_PORT_NAME and
-VERIFY_SCAN_URL_NAME. Request each service separately and wire these variables
+a fresh FEATURE_VERIFY_NAMESPACE / COMPOSE_PROJECT_NAME, private TMPDIR/TMP/TEMP
+and FEATURE_VERIFY_BROWSER_PROFILE_DIR. `--port NAME` leases a loopback port shared
+by no other cooperating capture, supplied as FEATURE_VERIFY_PORT_NAME and
+FEATURE_VERIFY_URL_NAME. Request each service separately and wire these variables
 into both server and test configuration; arbitrary PORT or database URLs are
 not rewritten. The environment lasts through all perf repetitions and capture,
 then its temporary files and port leases are released after the process group
@@ -212,7 +212,7 @@ def capture_lock(cwd, timeout):
     Yields the lock file's descriptor: `execute` writes the test's process group into it while
     the command runs, so a capture that was killed outright (SIGKILL) leaves a trace, and the
     next capture refuses while that group is still alive and could write into its evidence."""
-    lock = Path(git(cwd, "rev-parse", "--absolute-git-dir")) / "verify-scan-capture.lock"
+    lock = Path(git(cwd, "rev-parse", "--absolute-git-dir")) / "feature-verify-capture.lock"
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         deadline = time.monotonic() + timeout
@@ -453,7 +453,7 @@ def timed_repetitions(args, cwd, log, lock_fd, metrics, samples, problems, extra
     for index in range(args.warmup + args.repeat):
         timed = index >= args.warmup
         label = f"repetition {index - args.warmup + 1}" if timed else f"warm-up {index + 1}"
-        log.write(f"\n--- verify-scan {label} ---\n".encode())
+        log.write(f"\n--- feature-verify {label} ---\n".encode())
         log.flush()
         state_known = True
         try:
@@ -1146,9 +1146,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     extra_env = dict(environment.env) if environment is not None else {}
     pass_fds = environment.pass_fds if environment is not None else ()
     if scenario_source:
-        extra_env.update(VERIFY_SCAN_RUN_TOKEN=scenario_token, VERIFY_SCAN_USE_CASE=args.use_case)
+        extra_env.update(FEATURE_VERIFY_RUN_TOKEN=scenario_token, FEATURE_VERIFY_USE_CASE=args.use_case)
     elif demo_source:
-        extra_env.update(VERIFY_SCAN_RUN_TOKEN=scenario_token, VERIFY_SCAN_DEMO="1")
+        extra_env.update(FEATURE_VERIFY_RUN_TOKEN=scenario_token, FEATURE_VERIFY_DEMO="1")
     outputs = list(dict.fromkeys(cwd / name for name in args.output))
     output_targets = {path: file_target(path) for path in outputs}
     before_outputs = {path: file_state(target) for path, target in output_targets.items()}
@@ -1426,7 +1426,7 @@ def main(argv=None):
     parser.add_argument("--overlay", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--port", action="append", default=[], metavar="NAME",
-                        help="lease a private loopback port as VERIFY_SCAN_PORT_NAME / VERIFY_SCAN_URL_NAME; "
+                        help="lease a private loopback port as FEATURE_VERIFY_PORT_NAME / FEATURE_VERIFY_URL_NAME; "
                              "repeat for each service")
     parser.add_argument("--output", action="append", default=[])
     parser.add_argument("--repeat", type=int)

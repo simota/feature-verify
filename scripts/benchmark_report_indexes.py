@@ -83,7 +83,7 @@ def benchmark(args):
         lambda: render.evidence_index({"artifacts": artifacts}, arts, broken, cited_artifacts, render.TEXT["en"]),
         args.samples, text_digest)
 
-    with tempfile.TemporaryDirectory(prefix="verify-scan-report-indexes-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-report-indexes-") as temporary:
         repo, base, meta = capture_fixture(Path(temporary))
         # Several classes share one source, as in a parameterized test suite.
         results = {"cases": [{**case, "classname": f"Suite{i % 8}"}
@@ -121,7 +121,7 @@ def benchmark(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--cases", type=positive, default=3000)
     parser.add_argument("--citations", type=positive, default=150)
     parser.add_argument("--artifacts", type=positive, default=3000)

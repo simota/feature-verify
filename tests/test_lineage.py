@@ -59,7 +59,7 @@ class Lineage(unittest.TestCase):
         (self.first / "verification.json").unlink()
         self.assertIn("cannot be checked: the previous record is not there", page())
 
-    def test_previous_must_be_another_verify_scan_output_of_this_repository(self):
+    def test_previous_must_be_another_feature_verify_output_of_this_repository(self):
         empty = self.fixture.scratch / "not-an-output"
         empty.mkdir()
         code, output = self.init("--previous", str(empty))

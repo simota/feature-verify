@@ -46,14 +46,14 @@ def positive(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--samples", type=positive, default=40)
     args = parser.parse_args()
     sys.path.insert(0, str(args.scripts.resolve()))
     import run_capture
 
     results = {}
-    with tempfile.TemporaryDirectory(prefix="verify-scan-wait-") as temp, \
+    with tempfile.TemporaryDirectory(prefix="feature-verify-wait-") as temp, \
             open(os.path.join(temp, "log"), "wb") as log:
         for name, command in WORKLOADS.items():
             run_capture.execute(command, temp, log, 30)          # warm-up

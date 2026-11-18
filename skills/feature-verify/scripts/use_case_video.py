@@ -647,7 +647,7 @@ def create(out, use_case_id, run_id, timeout):
     binary = shutil.which("ffmpeg")
     if not binary:
         raise RecordError("ffmpeg not found; use-case review video was not created", code=3)
-    with tempfile.TemporaryDirectory(prefix="verify-scan-video-") as name:
+    with tempfile.TemporaryDirectory(prefix="feature-verify-video-") as name:
         scratch = Path(name)
         with locked(out):
             record = load(out)

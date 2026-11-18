@@ -1,6 +1,6 @@
 """Median wall time of render.main + contract_check.main over a copied output directory (N runs), and page bytes."""
 import sys, time, shutil, statistics, pathlib, io, contextlib
-sys.path.insert(0, "skills/verify-scan/scripts"); import render, contract_check
+sys.path.insert(0, "skills/feature-verify/scripts"); import render, contract_check
 src, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]); n = int(sys.argv[3])
 if work.exists(): shutil.rmtree(work)
 shutil.copytree(src, work)

@@ -41,7 +41,7 @@ def distribution(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "skills" / "verify-scan" / "scripts")
+                        / "skills" / "feature-verify" / "scripts")
     parser.add_argument("--benchmarks", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--cases", type=int, default=1000)
@@ -57,7 +57,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     state = directory / "state"
     state.mkdir(mode=0o700, exist_ok=True)
-    os.environ["VERIFY_SCAN_STATE_DIR"] = str(state)
+    os.environ["FEATURE_VERIFY_STATE_DIR"] = str(state)
     sys.path[:0] = [str(args.scripts.resolve()), str(args.benchmarks.resolve())]
     from benchmark import git, invoke
     import benchmark_scenarios

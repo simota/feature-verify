@@ -59,8 +59,8 @@ start here, record the limitation and the exact command, and judge the
 affected criteria on the remaining levels.
 
 Request each listening service with `--port NAME`; wire the application's port
-and the runner's URL to the corresponding `VERIFY_SCAN_PORT_NAME` and
-`VERIFY_SCAN_URL_NAME`. Seed this capture's own database and fixture namespace.
+and the runner's URL to the corresponding `FEATURE_VERIFY_PORT_NAME` and
+`FEATURE_VERIFY_URL_NAME`. Seed this capture's own database and fixture namespace.
 `run_capture.py` still sets `CI=1`, but CI alone does not isolate server ports,
 Compose resources or application data.
 
@@ -134,8 +134,8 @@ origin as described in `reference/parallel-execution.md`.
 // playwright.verify.config.ts — untracked, created before the e2e runs, removed after
 import base from './playwright.config';
 import { defineConfig } from '@playwright/test';
-const port = process.env.VERIFY_SCAN_PORT_WEB;
-const url = process.env.VERIFY_SCAN_URL_WEB;
+const port = process.env.FEATURE_VERIFY_PORT_WEB;
+const url = process.env.FEATURE_VERIFY_URL_WEB;
 if (!port || !url) throw new Error('Run with run_capture.py --port web');
 export default defineConfig(base, {
   webServer: { command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,

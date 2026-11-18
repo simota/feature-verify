@@ -1,6 +1,6 @@
 """Private runtime resources for one capture, shared by all its repetitions.
 
-Port leases coordinate verify-scan processes on this host and user, including
+Port leases coordinate feature-verify processes on this host and user, including
 independent clones and worktrees. The application must consume the supplied
 ports and namespace. An unrelated process can still take a port between the
 probe closing and the application's bind; fail startup instead of reusing it.
@@ -26,17 +26,17 @@ HOST = "127.0.0.1"
 # temporary directories, but their port leases must use one host-wide registry.
 # Restricted hosts can explicitly choose an existing shared directory; all
 # parallel captures on that host/user must use the same setting.
-STATE_ROOT = Path(os.environ.get("VERIFY_SCAN_STATE_DIR", "/tmp"))
-PORT_LEASE_ROOT = STATE_ROOT / f"verify-scan-ports-{os.getuid()}"
+STATE_ROOT = Path(os.environ.get("FEATURE_VERIFY_STATE_DIR", "/tmp"))
+PORT_LEASE_ROOT = STATE_ROOT / f"feature-verify-ports-{os.getuid()}"
 RUNTIME_ROOT = STATE_ROOT
 PORT_ATTEMPTS = 128
 PORT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 OWNED_ENV = frozenset({
-    "VERIFY_SCAN_NAMESPACE", "VERIFY_SCAN_CHECKOUT_ID", "VERIFY_SCAN_RUNTIME_DIR",
-    "VERIFY_SCAN_BROWSER_PROFILE_DIR", "VERIFY_SCAN_HOST", "VERIFY_SCAN_RUN_TOKEN",
-    "VERIFY_SCAN_USE_CASE", "VERIFY_SCAN_DEMO",
+    "FEATURE_VERIFY_NAMESPACE", "FEATURE_VERIFY_CHECKOUT_ID", "FEATURE_VERIFY_RUNTIME_DIR",
+    "FEATURE_VERIFY_BROWSER_PROFILE_DIR", "FEATURE_VERIFY_HOST", "FEATURE_VERIFY_RUN_TOKEN",
+    "FEATURE_VERIFY_USE_CASE", "FEATURE_VERIFY_DEMO",
 })
-OWNED_PREFIXES = ("VERIFY_SCAN_PORT_", "VERIFY_SCAN_URL_")
+OWNED_PREFIXES = ("FEATURE_VERIFY_PORT_", "FEATURE_VERIFY_URL_")
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def normalize_port_names(port_names):
 def child_environment(extra_env=None):
     """Do not let a previous capture's context or scenario token leak into a run.
 
-    Unknown VERIFY_SCAN_* variables remain available for application extensions;
+    Unknown FEATURE_VERIFY_* variables remain available for application extensions;
     only recorder-owned names and its dynamic port/origin names are replaced.
     """
     environment = {key: value for key, value in os.environ.items()
@@ -182,16 +182,16 @@ def isolated_environment(checkout, port_names=()):
     names = normalize_port_names(port_names)
     checkout = Path(checkout).resolve()
     if not Path(RUNTIME_ROOT).is_absolute() or not Path(PORT_LEASE_ROOT).is_absolute():
-        raise RecordError("VERIFY_SCAN_STATE_DIR must be an absolute shared directory; use the same "
+        raise RecordError("FEATURE_VERIFY_STATE_DIR must be an absolute shared directory; use the same "
                           "value for all parallel captures on this host")
     if not Path(RUNTIME_ROOT).is_dir():
         raise RecordError(f"runtime root {RUNTIME_ROOT} is not a directory; create a shared directory "
-                          "outside the checkout and set VERIFY_SCAN_STATE_DIR to its absolute path "
+                          "outside the checkout and set FEATURE_VERIFY_STATE_DIR to its absolute path "
                           "for all parallel captures on this host")
     runtime_parent = Path(RUNTIME_ROOT).resolve()
     if runtime_parent == checkout or checkout in runtime_parent.parents:
         raise RecordError(f"runtime directory root {runtime_parent} is inside checkout {checkout}; "
-                          "set VERIFY_SCAN_STATE_DIR to a shared directory outside the checkout")
+                          "set FEATURE_VERIFY_STATE_DIR to a shared directory outside the checkout")
     checkout_id = hashlib.sha256(os.fsencode(str(checkout))).hexdigest()[:12]
     namespace = f"vs_{checkout_id}_{secrets.token_hex(8)}"
     with tempfile.TemporaryDirectory(prefix=f"{namespace}_", dir=runtime_parent) as temporary:
@@ -202,17 +202,17 @@ def isolated_environment(checkout, port_names=()):
         profile.mkdir(mode=0o700)
         with _leased_ports(names, namespace) as (ports, descriptors):
             environment = {
-                "VERIFY_SCAN_NAMESPACE": namespace,
-                "VERIFY_SCAN_CHECKOUT_ID": checkout_id,
-                "VERIFY_SCAN_RUNTIME_DIR": str(runtime),
-                "VERIFY_SCAN_BROWSER_PROFILE_DIR": str(profile),
-                "VERIFY_SCAN_HOST": HOST,
+                "FEATURE_VERIFY_NAMESPACE": namespace,
+                "FEATURE_VERIFY_CHECKOUT_ID": checkout_id,
+                "FEATURE_VERIFY_RUNTIME_DIR": str(runtime),
+                "FEATURE_VERIFY_BROWSER_PROFILE_DIR": str(profile),
+                "FEATURE_VERIFY_HOST": HOST,
                 "TMPDIR": str(temporary_files), "TMP": str(temporary_files), "TEMP": str(temporary_files),
                 "COMPOSE_PROJECT_NAME": namespace,
             }
             for name, port in ports.items():
-                environment[f"VERIFY_SCAN_PORT_{name}"] = str(port)
-                environment[f"VERIFY_SCAN_URL_{name}"] = f"http://{HOST}:{port}"
+                environment[f"FEATURE_VERIFY_PORT_{name}"] = str(port)
+                environment[f"FEATURE_VERIFY_URL_{name}"] = f"http://{HOST}:{port}"
             metadata = {"namespace": namespace, "checkout_id": checkout_id, "host": HOST,
                         "ports": dict(ports), "runtime_dir": str(runtime),
                         "browser_profile_dir": str(profile)}

@@ -28,7 +28,7 @@ The file has this shape; any key outside it is an error, so a typo cannot drop
 a column silently:
 
 ```json
-{"format": "verify-scan-schema/1", "system": "orders",
+{"format": "feature-verify-schema/1", "system": "orders",
  "tables": [
    {"name": "customers", "columns": [{"name": "id", "type": "bigint", "primary_key": true}]},
    {"name": "orders", "kind": "table",
