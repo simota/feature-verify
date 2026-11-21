@@ -5,7 +5,12 @@ import xml.etree.ElementTree as ET
 from vrecord import RecordError
 
 
-FAILURE_TAGS = ("failure", "error", "rerunFailure", "rerunError", "flakyFailure", "flakyError")
+NONPASSING_TAGS_BY_STATUS = {
+    "failed": frozenset(("failure", "rerunFailure")),
+    "error": frozenset(("error", "rerunError")),
+    "flaky": frozenset(("flakyFailure", "flakyError")),
+}
+LEGACY_FAILURE_TAGS = frozenset().union(*NONPASSING_TAGS_BY_STATUS.values())
 NO_TAGS = frozenset()
 OUTPUT_TAGS = frozenset(("system-out", "system-err"))
 # Playwright's JUnit reporter and Jenkins' JUnit Attachments plugin name each file a test attached
@@ -18,7 +23,7 @@ def local_name(tag):
     return tag.rsplit("}", 1)[-1]
 
 
-def parse_junit(path):
+def parse_junit(path, *, legacy_failure_detail=False):
     try:
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError, ValueError, LookupError) as exc:  # LookupError: unknown encoding
@@ -40,16 +45,18 @@ def parse_junit(path):
         skipped = ("skipped" in tags or get("status") == "notrun"
                    or get("result") in ("suppressed", "skipped"))
         # Surefire's flakyFailure/flakyError: failed, then passed on a rerun, so the build passed.
-        status = ("failed" if tags & {"failure", "rerunFailure"}
-                  else "error" if tags & {"error", "rerunError"}
-                  else "flaky" if tags & {"flakyFailure", "flakyError"}
-                  else "skipped" if skipped else "passed")
+        status = "skipped" if skipped else "passed"
+        if tags:
+            status = next((outcome for outcome, matching in NONPASSING_TAGS_BY_STATUS.items()
+                           if tags & matching), status)
         classname = get("classname", "")
         entry = {"name": name, "classname": classname, "status": status}
-        if status != "passed" and status != "skipped":
-            # Why it failed, so a reader can tell an assertion from a missing symbol or a crash.
-            detail = next((child for child in case if local_name(child.tag) in FAILURE_TAGS), None)
-            message = (detail.get("message") or detail.get("type") or (detail.text or "")) if detail is not None else ""
+        if status in NONPASSING_TAGS_BY_STATUS:
+            # Match the verdict's tag, not a different outcome earlier in the XML.
+            detail_tags = (LEGACY_FAILURE_TAGS if legacy_failure_detail
+                           else NONPASSING_TAGS_BY_STATUS[status])
+            detail = next(child for child in case if local_name(child.tag) in detail_tags)
+            message = detail.get("message") or detail.get("type") or (detail.text or "")
             message = " ".join(message.split())[:200]
             if message:
                 entry["message"] = message
