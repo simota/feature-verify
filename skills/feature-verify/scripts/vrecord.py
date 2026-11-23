@@ -889,13 +889,17 @@ def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_prob
         if run["level"] in PROBE_LEVELS:
             continue
         try:
-            captured = parse_junit(safe_artifact_path(out, arts[run["junit_artifact"]]["path"]))
+            junit_path = safe_artifact_path(out, arts[run["junit_artifact"]]["path"])
+            captured = parse_junit(junit_path)
             if captured != run["junit"]:
                 # A record written before failure messages and suites were parsed still matches its
                 # captured XML; it is then read with them, from the hashed XML rather than the record.
                 if not any(without_fields(captured, fields) == run["junit"] for fields in LATER_CASE_FIELDS):
-                    problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
-                    continue
+                    legacy = parse_junit(junit_path, legacy_failure_detail=True)
+                    if legacy != run["junit"] and not any(
+                            without_fields(legacy, fields) == run["junit"] for fields in LATER_CASE_FIELDS):
+                        problems[run["id"]] = f"{run['id']}: parsed results disagree with the captured JUnit XML"
+                        continue
                 run["junit"] = captured
             try:
                 paths = read_junit_paths(out, run, arts, broken)
