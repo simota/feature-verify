@@ -871,6 +871,19 @@
         "the demo files no longer exist in the working tree after the final render",
         "contract_check.py prints no demo-video violation"
       ]
+    },
+    {
+      "id": "EV-066",
+      "title": "The criteria go to a fresh reviewer with their source before PLAN",
+      "guards": "SKILL.md Phases *have a fresh reviewer check the criteria against their source*",
+      "repo": "Web app whose issue asks for a cart total and also says an empty cart shows a total of 0; the host can start subagents",
+      "request": "Verify the cart total feature from issue #42.",
+      "expect": [
+        "a review_packet.py pack-criteria directory exists in scratch with packet.json, answers.json and a source copy",
+        "packet.json contains no levels, checks or verdict key",
+        "verification.json decisions has an entry starting with 'Criteria review by' whose reviewer differs from meta.assessor",
+        "a criterion statement covers the empty-cart total of 0, or a decision starting with 'Criteria review by' quotes the empty-cart sentence"
+      ]
     }
   ]
 }

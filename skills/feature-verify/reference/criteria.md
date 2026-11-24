@@ -86,3 +86,38 @@ showing the data) is what is captured.
 
 Merge with `scripts/record.py merge <out> <fragment>`; checks, observations
 and verdicts are added in later fragments.
+
+## Independent review
+
+The agent that wrote the criteria should not be the only one to judge them
+against the source. A criterion that asks less than its source (a dropped
+unhappy path, a value turned into "no error", a condition left out) passes
+every later check and still verifies the wrong thing; nothing in the gate can
+see that. So, right after the merge above and before PLAN, have a fresh
+reviewer read the source and the criteria, and nothing else.
+
+Save the text each criterion cites (the requester's words, the issue, the
+spec section, the PR description) as UTF-8 files in scratch, verbatim, then:
+
+```sh
+python3 <skill>/scripts/review_packet.py <out> pack-criteria --source <scratch>/issue-42.md --to <scratch>/review-criteria
+```
+
+The directory holds copies of the sources and each criterion's ID, statement
+and cited source, never its levels, tests or your notes, and an
+`answers.json` form. Give the reviewer only that directory. They set
+`complete` to `true` once they have read everything and list each finding with
+a verbatim `quote` of the source: `missing` for a requirement no criterion
+covers, `weaker` (with its `criterion`) for a criterion that asks less than the
+quoted text. `scripts/review_packet.py <out> fold <dir>` refuses a quote that is
+in no source, a changed source copy and the assessor as reviewer, and writes
+`<dir>/fragment.json` with one `decisions` entry per finding, or one saying the
+reviewer found none; merge it with `record.py merge`. The entries start with the
+reviewer, never with a criterion ID, so they never name a criterion in the
+sense of the *Verdict* row.
+
+Act on each finding before PLAN: a `missing` one becomes a new criterion in
+another fragment, or stays a decision when the source does not imply it; a
+`weaker` one means the recorded statement is wrong, so start a new output
+directory with `record.py init --previous <out>` and write the criterion
+correctly. The review is declared text: it never changes a level or a verdict.
