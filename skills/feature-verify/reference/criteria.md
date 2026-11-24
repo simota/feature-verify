@@ -57,7 +57,7 @@ or copy the implementation's current value into the expected result.
 
 | Level | Required when | Evidence |
 |---|---|---|
-| `unit` | The behaviour is logic that can run without the app: calculation, validation, default resolution, component initialization, state transition, formatting, permission rule | A passing test case in a head unit run |
+| `unit` | The behaviour is logic that can run without the app: calculation, validation, default resolution, component initialization, state transition, formatting, permission rule | A passing test case in a head unit run, or a theorem its checker proved as declared (`reference/proofs.md`) |
 | `e2e` | The behaviour crosses a boundary: UI to API, API to database, a full user flow, routing, auth | A passing test case in two head e2e runs |
 | `visual` | The result is something a user sees: layout, text, an error message, a disabled state, a chart | A screenshot from a head run, reviewed |
 | `video` | The result is a sequence or a transition: a multi-step flow, an animation, a loading state, a toast that disappears | Keyframes from a recorded head-run video, reviewed |

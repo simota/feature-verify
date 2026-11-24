@@ -11,7 +11,7 @@ from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, CHECK_LEVELS, COMMIT_KEYS
                      expectation_key, finite_number, observation_key)
 
 CRITERION_KEYS = {"id", "statement", "source", "levels", "checks", "observations", "expected",
-                  "verdict", "rationale", "budget"}
+                  "verdict", "rationale", "budget", "theorems"}
 BUDGET_KEYS = {"max_regression", "limit", "direction", "derive"}
 METRIC_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 CHECK_KEYS = {"run", "test", "level", "proof"}
@@ -114,6 +114,15 @@ def validate_criterion(criterion, partial=False):
     require(not set(expected) - EXPECTATION_KEYS, f"{cid}: invalid expectation level (one of {sorted(EXPECTATION_KEYS)})")
     for value in expected.values():
         text(value, f"{cid}.expected")
+    if "theorems" in criterion:
+        theorems = criterion["theorems"]
+        object_value(theorems, f"{cid}.theorems")
+        require(theorems, f"{cid}.theorems: name at least one theorem")
+        for name, statement in theorems.items():
+            require(name.strip() != "", f"{cid}.theorems: a theorem name is not empty")
+            text(statement, f"{cid}.theorems.{name}")
+        if not partial:
+            require("unit" in levels, f"{cid}: theorems belong to a criterion that lists unit in levels")
     if "budget" in criterion:
         validate_budget(criterion["budget"], cid)
         if not partial:
@@ -316,11 +325,18 @@ def validate_record(record):
                 f"{run['id']}: dirty and timed_out must be true/false")
         require(run.get("exit_code") is None or type(run["exit_code"]) is int,
                 f"{run['id']}: invalid exit_code")
-        for key in ("log", "junit_artifact", "junit_paths_artifact", "overlay_artifact", "mutation", "samples_artifact"):
+        for key in ("log", "junit_artifact", "junit_paths_artifact", "overlay_artifact", "mutation", "samples_artifact",
+                    "proofs_artifact"):
             if key in run:
                 identifier(run[key], "ART", f"{run['id']}.{key}")
         if "junit_paths_artifact" in run:
             require(run["level"] in AUTOMATED_LEVELS, f"{run['id']}: JUnit file identities belong to unit/e2e runs")
+        if "proofs" in run or "proofs_artifact" in run:
+            require(run["level"] == "unit" and "proofs" in run and "proofs_artifact" in run,
+                    f"{run['id']}: a proof report belongs to a unit run, with its captured file")
+            object_value(run["proofs"], f"{run['id']}.proofs")
+            text(run["proofs"].get("checker"), f"{run['id']}.proofs.checker")
+            list_value(run["proofs"].get("theorems"), f"{run['id']}.proofs.theorems")
         for key in ("junit_problem", "checkout_problem", "dirty_reason"):
             if key in run:
                 text(run[key], f"{run['id']}.{key}")

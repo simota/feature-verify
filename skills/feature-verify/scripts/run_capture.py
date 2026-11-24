@@ -3,7 +3,7 @@
 
     python3 run_capture.py OUT --level unit|e2e --label head|base|mutant \
         [--cwd DIR] [--junit PATH] [--collect DIR ...] [--overlay PATH ...] [--timeout SECONDS] \
-        [--port NAME ...] \
+        [--port NAME ...] [--proof-report PATH (unit only)] \
         -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level output --label head|base [--output PATH ...] -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level perf --label head|base [--repeat N] [--warmup K] \
@@ -83,6 +83,14 @@ feature. See reference/falsification.md.
 `--junit` is required for unit and e2e, and a relative PATH is resolved against
 DIR: a run whose results cannot be read counts for nothing.
 
+`--proof-report PATH` (unit runs of a proof checker, reference/proofs.md) names
+the `feature-verify-proofs/1` JSON the command wrote beside its JUnit: per
+theorem its statement as the checker prints it and the axioms or assumptions its
+proof depends on. It is checked for freshness like the JUnit file, parsed into
+the run's `proofs` and copied into the evidence (`proofs_artifact`); a missing,
+stale or malformed report is recorded as a capture problem and the run has no
+`proofs`.
+
 Output and perf runs execute a probe (a request, a batch, a CLI call) instead of
 a test suite, at `head` or, in a worktree at `meta.base`, at `base`; neither
 takes `--junit` nor is expected to fail at base. `--level output` registers
@@ -133,7 +141,7 @@ from vrecord import (  # noqa: E402
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
-    parse_json, produced_by, demo_spec_only, demo_spec_reason,
+    parse_json, parse_proofs, produced_by, demo_spec_only, demo_spec_reason,
 )
 from junit import parse_junit  # noqa: E402
 from progress import live  # noqa: E402
@@ -1018,6 +1026,8 @@ def capture(args):
     if probe and (args.junit or args.label == "mutant"):
         raise RecordError(f"a {args.level} run times or records a probe at head and at base: it takes no --junit "
                           "and has no mutant label")
+    if args.proof_report and args.level != "unit":
+        raise RecordError("--proof-report belongs to a unit run of a proof checker (--level unit)")
     if args.output and args.level != "output":
         raise RecordError("--output belongs to an output run (--level output)")
     if args.level != PERF_LEVEL and (args.repeat is not None or args.warmup is not None or args.metrics):
@@ -1158,6 +1168,9 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     junit = (cwd / args.junit) if args.junit else None
     junit_target = file_target(junit) if junit else None
     before_junit = file_state(junit_target) if junit else None
+    proof_report = (cwd / args.proof_report) if args.proof_report else None
+    proof_target = file_target(proof_report) if proof_report else None
+    before_proofs = file_state(proof_target) if proof_report else None
     directories = []
     for name in args.collect:
         directory = collection_directory(cwd / name)
@@ -1249,6 +1262,19 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                     capture_problems.append(junit_path_problem)
             except (RecordError, OSError) as exc:
                 junit_problem = str(exc)
+        captured_proofs, proofs = None, None
+        if proof_report:
+            try:
+                if file_target(proof_report) != proof_target:
+                    raise RecordError(f"{proof_report}: result parent changed while the command ran")
+                state = file_state(proof_report)
+                if state is None or state == before_proofs or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                    raise RecordError(f"{proof_report} was not written by this run")
+                captured_proofs = snapshot(proof_report, scratch / "proofs" / proof_report.name)
+                proofs = parse_proofs(captured_proofs)
+            except (RecordError, OSError) as exc:
+                captured_proofs, proofs = None, None
+                capture_problems.append(f"proof report: {exc}")
         if args.label == "base" and results is not None and not checkout_problem:
             try:
                 checkout_problem = reported_base_test_problem(cwd, meta, results, args.command, cwd_in_repo)
@@ -1347,6 +1373,11 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                     run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,
                                                                     run=run_id, commit=commit,
                                                                     origin="junit-paths.json")["id"]
+                if proofs is not None:
+                    run["proofs"] = proofs
+                    run["proofs_artifact"] = register_artifact(out, record, captured_proofs, "other",
+                                                               allocator=allocator, run=run_id, commit=commit,
+                                                               origin=str(proof_report))["id"]
                 if args.level == PERF_LEVEL:
                     run.update(samples=samples, host=host(), warmup=args.warmup)
                     kept = scratch / "perf-samples.json"
@@ -1466,6 +1497,7 @@ def main(argv=None):
     parser.add_argument("--label", choices=RUN_LABELS, required=True)
     parser.add_argument("--cwd")
     parser.add_argument("--junit")
+    parser.add_argument("--proof-report", help="feature-verify-proofs/1 JSON a proof checker's unit run writes")
     parser.add_argument("--collect", action="append", default=[])
     parser.add_argument("--overlay", action="append", default=[])
     parser.add_argument("--demo-spec", action="append", default=[],

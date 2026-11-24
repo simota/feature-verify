@@ -24,6 +24,10 @@ shell heredoc or a generated script). It may hold:
   `budget` ({"wall_s": {"max_regression": 0.1, "limit": 30}, ...}) states what a
   perf level must stay within; it must be recorded before any perf run exists
   and cannot change after (reference/perf.md).
+  `theorems` ({"total_correct": "∀ c, total c = …"}) states, per theorem a unit
+  check cites, the statement the proof must prove, as its checker prints it; it
+  must be recorded before any run with a proof report exists and cannot change
+  after (reference/proofs.md).
   Likewise `statement` and `source` cannot change and `levels` cannot shrink once
   recorded, and a cited check or observation whose evidence shows a failure
   cannot be removed or edited. Existing citations also stay while captured
@@ -175,6 +179,20 @@ def check_budget_first(c, prior, runs):
                           "directory already has one, so start over in a new one")
 
 
+def check_theorems_first(c, prior, runs):
+    """A theorem's statement is fixed before any proof is checked, as a budget is before any timing:
+    one written after seeing what the checker proved would fit whatever it proved."""
+    if "theorems" not in c:
+        return
+    if prior and "theorems" in prior:
+        if c["theorems"] != prior["theorems"]:
+            raise RecordError(f"{c['id']}: theorems are recorded and cannot change")
+        return
+    if any(run.get("proofs") for run in runs):
+        raise RecordError(f"{c['id']}: merge the theorems in PLAN, before the first proof run; this output "
+                          "directory already has one, so start over in a new one")
+
+
 def citation(item):
     """A check or observation with its defaults spelled out: `"state": "after"` and `"proof": false`
     cite the same evidence as leaving them out, so re-sending one is not an edit."""
@@ -316,6 +334,7 @@ def merge_locked(out, fragments, write=True):
                        if key not in prior.get("expected", {})]
             check_expected_first(c, known.get(c["id"]), earlier.get(c["id"], {}))
             check_budget_first(c, known.get(c["id"]), record["runs"])
+            check_theorems_first(c, known.get(c["id"]), record["runs"])
             check_scope_kept(c, known.get(c["id"]), failed.get(c["id"], []), broken, unbound)
             candidate = {**known.get(c["id"], {}), **c}
             validate_criterion(candidate)
