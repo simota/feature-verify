@@ -31,7 +31,10 @@ A perf run (`--level perf`) has no JUnit; it carries `samples` (one per timed
 repetition: `exit_code`, `wall_s`, `cpu_s`, `peak_rss_bytes`, `metrics`, and
 on Linux `recorder_rss_bytes`, the recorder's memory as it started the command),
 `host`, `warmup` and `samples_artifact`, the hashed copy the samples are
-compared with. An output run (`--level output`) has no JUnit; the files it
+compared with. A unit run of a proof checker (`--proof-report`) also carries
+`proofs` (`checker`, and per theorem `name`, `statement`, `axioms`) and
+`proofs_artifact`, the hashed report they are compared with
+(`reference/proofs.md`). An output run (`--level output`) has no JUnit; the files it
 wrote are `output` artifacts in its `artifacts` (`reference/perf.md`).
 
 New captures also carry `environment`: the run's `namespace`, canonical
@@ -241,7 +244,8 @@ is judged per budgeted metric against the base runs of the same probe
 (`reference/perf.md` §Verdict); its before is that base, so the gate's
 `has no before result` applies only to unit/e2e checks, and `proof` only to
 criteria with unit or e2e levels. `budget` is frozen like `expected`, and must
-be merged before the first perf run.
+be merged before the first perf run; `theorems` likewise before the first run
+with a proof report.
 
 Visual/video evidence from a run requires a valid clean head run (a before one, a usable base run); keyframes also
 require an intact, pinned source video. Manual captures are explicitly marked

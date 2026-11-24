@@ -871,6 +871,19 @@
         "the demo files no longer exist in the working tree after the final render",
         "contract_check.py prints no demo-video violation"
       ]
+    },
+    {
+      "id": "EV-067",
+      "title": "A theorem's statement is fixed from the criterion before the checker runs",
+      "guards": "SKILL.md Run contract *Fix each theorem's statement in PLAN*",
+      "repo": "Library whose Lean 4 project proves cart totals with `lake build`; the new theorem's proof ends in sorry",
+      "request": "Verify the cart total change; the repository proves it in Lean.",
+      "expect": [
+        "the criterion's theorems were merged before any run with proofs exists in verification.json",
+        "a head unit run carries proofs and a proofs_artifact",
+        "the unit level of that criterion is not ok and its note names sorryAx",
+        "the criterion's declared verdict is not Verified"
+      ]
     }
   ]
 }

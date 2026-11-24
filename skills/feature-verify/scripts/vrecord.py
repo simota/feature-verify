@@ -57,6 +57,13 @@ MEDIA_SUFFIXES = {".png": "screenshot", ".jpg": "screenshot", ".jpeg": "screensh
                   ".webm": "video", ".mp4": "video", ".mov": "video", ".zip": "trace"}
 MIN_E2E_REPEATS = 2
 FAILING = ("failed", "error")
+# A unit run of a proof checker also writes a report of its theorems (`run_capture.py --proof-report`):
+# each one's statement as the checker prints it and the axioms or assumptions its proof depends on.
+PROOF_FORMAT = "feature-verify-proofs/1"
+# The axioms a proof may rest on, per checker. Lean's three are its standard foundations; `sorryAx`
+# or any axiom the repository declares means the theorem is not proven. Any other checker lists
+# what its proofs assume (`admit`, `assume`, `external_body`, …), so none is allowed.
+PROOF_AXIOMS = {"lean4": ("propext", "Classical.choice", "Quot.sound")}
 # A head case that failed before passing on a rerun (Surefire's flakyFailure) is a failure of the
 # feature at head; it never counts as a counterexample, where the test must stay red.
 HEAD_FAILING = FAILING + ("flaky",)
@@ -803,7 +810,8 @@ def run_problem(run, broken):
         return f"{run['id']} {state} without readable JUnit; {run.get('junit_problem', 'no --junit given')}"
     if run.get("exit_code") is None or run["exit_code"] < 0:
         return f"{run['id']} did not finish with a normal exit code"
-    keys = ("log", "junit_artifact") + (("junit_paths_artifact",) if "junit_paths_artifact" in run else ())
+    keys = (("log", "junit_artifact") + (("junit_paths_artifact",) if "junit_paths_artifact" in run else ())
+            + (("proofs_artifact",) if "proofs_artifact" in run else ()))
     for key in keys:
         if not run.get(key):
             return f"{run['id']} has no captured {key}"
@@ -840,6 +848,38 @@ def probe_run_problem(run, broken):
         if not run.get("samples"):
             return f"{run['id']} has no timed repetitions"
     return None
+
+
+def parse_proofs(path):
+    """The theorems a proof report names, as {"checker", "theorems": [{"name", "statement", "axioms"}]}."""
+    try:
+        report = parse_json(Path(path).read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise RecordError(f"{path}: not readable JSON ({exc})") from exc
+    if not isinstance(report, dict) or report.get("format") != PROOF_FORMAT:
+        raise RecordError(f"{path}: expected an object with format {PROOF_FORMAT}")
+    checker, theorems = report.get("checker"), report.get("theorems")
+    if not isinstance(checker, str) or not checker.strip():
+        raise RecordError(f"{path}: name the checker")
+    if not isinstance(theorems, list) or not theorems:
+        raise RecordError(f"{path}: list at least one theorem")
+    parsed = []
+    for theorem in theorems:
+        if (not isinstance(theorem, dict) or not all(isinstance(theorem.get(k), str) and theorem[k].strip()
+                                                     for k in ("name", "statement"))
+                or not isinstance(theorem.get("axioms"), list)
+                or not all(isinstance(a, str) and a.strip() for a in theorem["axioms"])):
+            raise RecordError(f"{path}: each theorem needs a name, a statement and a list of axioms")
+        parsed.append({"name": theorem["name"], "statement": theorem["statement"],
+                       "axioms": sorted(set(theorem["axioms"]))})
+    if len({t["name"] for t in parsed}) != len(parsed):
+        raise RecordError(f"{path}: a theorem is named twice")
+    return {"checker": checker, "theorems": parsed}
+
+
+def flat_text(text):
+    """Text with its whitespace runs as single spaces: how a checker wraps a statement is not its meaning."""
+    return " ".join(text.split())
 
 
 def without_fields(junit, fields):
@@ -910,6 +950,15 @@ def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_prob
                 continue
             if junit_paths is not None:
                 junit_paths[run["id"]] = paths
+            if "proofs_artifact" in run:
+                art = arts.get(run["proofs_artifact"])
+                if not art or art["kind"] != "other" or art.get("run") != run["id"]:
+                    problems[run["id"]] = f"{run['id']}: proofs_artifact does not identify its own captured report"
+                    continue
+                # The theorems the record holds are the ones the capture hashed, not ones typed later.
+                if parse_proofs(safe_artifact_path(out, art["path"])) != run.get("proofs"):
+                    problems[run["id"]] = f"{run['id']}: recorded theorems disagree with the captured proof report"
+                    continue
             if run.get("label") == "mutant":
                 art = arts.get(run.get("mutation", ""))
                 # The run's own captured diff: not another of its files (the overlay copy).
@@ -1522,12 +1571,49 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
 
 
+def _proof_status(check, criterion, record, runs, invalid, index, status):
+    """A unit check of a theorem holds only if every clean head run that proved it proved the statement
+    the criterion declared, on allowed axioms: a checker passes a `sorry` or an admitted step, and a
+    proof of another statement proves nothing about this one."""
+    if check["level"] != "unit" or status[0] in ("failed", "missing"):
+        return status
+    run = runs.get(check["run"])
+    case = index.find(run, check["test"]) if run else None
+    if case is None:
+        return status
+    name = case["name"]
+    declared = criterion.get("theorems", {})
+    heads = [r for r in clean_head_runs(runs, "unit", record["meta"]) if r["id"] not in invalid
+             and any(c["name"] == name for c in r["junit"]["cases"])]
+    if name not in declared and not any(r.get("proofs") for r in heads):
+        return status
+    if name not in declared:
+        return "weak", (f"theorem {name} has no declared statement; merge theorems in PLAN, "
+                        "before the first proof run")
+    for r in heads:
+        theorem = next((t for t in (r.get("proofs") or {}).get("theorems", []) if t["name"] == name), None)
+        if not r.get("proofs"):
+            return "weak", f"{r['id']} recorded no proof report for theorem {name}; capture it with --proof-report"
+        if theorem is None:
+            return "weak", f"{r['id']}'s proof report has no theorem {name}"
+        if flat_text(theorem["statement"]) != flat_text(declared[name]):
+            return "weak", f"theorem {name} in {r['id']} states {flat_text(theorem['statement'])!r}, not the declared statement"
+        allowed = PROOF_AXIOMS.get(r["proofs"]["checker"], ())
+        extra = [a for a in theorem["axioms"] if a not in allowed]
+        if extra:
+            return "weak", (f"theorem {name} in {r['id']} depends on {', '.join(extra)}: not a proof "
+                            f"(allowed for {r['proofs']['checker']}: {', '.join(allowed) or 'none'})")
+    return status
+
+
 # Why a level is not ok, as a code the reports can explain in the reader's language with what to do
 # next. Matched against the notes this module writes, first match wins; "other" when none does.
 NOTE_CAUSES = (
     ("broken", r"is missing$|no longer matches its captured SHA-256|: corrupt PNG"),
     ("mismatch", r": observed .*, expected "),
     ("budget", r"worse than the budget|is past the limit"),
+    ("proof_audit", r"has no declared statement|recorded no proof report|proof report has no theorem|"
+                    r"not the declared statement|: not a proof \(allowed"),
     ("test_failed", r"is flaky: failed in|\bfailed in RUN-|\b(failed|error) in RUN-"),
     ("e2e_repeats", r"passed in \d+ e2e run\(s\); \d+ are required"),
     ("no_counterexample", r"was never shown to fail without the feature"),
@@ -1928,7 +2014,8 @@ def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True, 
         shown = [{} for _ in c.get("checks", [])]
         perf = [[] for _ in c.get("checks", [])]
         checks = [_perf_status(ch, c, record, runs, invalid, details) if ch["level"] == PERF_LEVEL
-                  else _check_status(ch, record, runs, invalid, mutated, info, paths, cases)
+                  else _proof_status(ch, c, record, runs, invalid, cases,
+                                     _check_status(ch, record, runs, invalid, mutated, info, paths, cases))
                   for ch, info, details in zip(c.get("checks", []), shown, perf)]
         observations = [_observation_status(o, record, arts, broken, runs, invalid)
                         for o in c.get("observations", [])]
