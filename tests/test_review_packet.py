@@ -154,6 +154,12 @@ class CriteriaReviewPacket(Recorded):
             code, output = self.answer_criteria(findings, reviewer, complete)
             self.assertEqual(code, 1, reason)
             self.assertIn(reason, output)
+        (self.fixture.scratch / "late.json").write_text(json.dumps(
+            {"criteria": [{"id": "AC-002", "statement": "An empty cart shows a total of 0", "levels": ["unit"]}]}))
+        self.assertEqual(fixtures.quiet(record.main, "merge", str(self.out), str(self.fixture.scratch / "late.json"))[0], 0)
+        code, output = self.answer_criteria([])
+        self.assertEqual(code, 1)
+        self.assertIn("AC-002 was merged after the packet; pack the criteria again", output)
         (self.packet / "source-01.md").write_text("An empty cart shows nothing.", encoding="utf-8")
         code, output = self.answer_criteria([])
         self.assertEqual(code, 1)

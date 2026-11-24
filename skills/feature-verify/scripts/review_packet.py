@@ -243,6 +243,9 @@ def fold_criteria(out, source, packet, answers):
         record = load(out)
         not_the_assessor(record, reviewer)
         recorded = {c["id"]: c["statement"] for c in record["criteria"]}
+        unreviewed = sorted(set(recorded) - set(packed))
+        if unreviewed:
+            raise RecordError(f"{', '.join(unreviewed)} was merged after the packet; pack the criteria again")
         for cid, statement in packed.items():
             if recorded.get(cid) != statement:
                 raise RecordError(f"{cid} as packed is not the criterion this record holds")

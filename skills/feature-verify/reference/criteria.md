@@ -110,7 +110,8 @@ and cited source, never its levels, tests or your notes, and an
 a verbatim `quote` of the source: `missing` for a requirement no criterion
 covers, `weaker` (with its `criterion`) for a criterion that asks less than the
 quoted text. `scripts/review_packet.py <out> fold <dir>` refuses a quote that is
-in no source, a changed source copy and the assessor as reviewer, and writes
+in no source, a changed source copy, a criterion merged after the packet and the
+assessor as reviewer, and writes
 `<dir>/fragment.json` with one `decisions` entry per finding, or one saying the
 reviewer found none; merge it with `record.py merge`. The entries start with the
 reviewer, never with a criterion ID, so they never name a criterion in the
