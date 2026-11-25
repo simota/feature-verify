@@ -1,8 +1,8 @@
 # Proofs — machine-checked theorems as unit evidence
 
-**Read when:** PLAN, for a criterion the repository already proves with a proof
-checker (Lean, Verus, Dafny, Kani, …); RUN, before the first unit run of that
-checker.
+**Read when:** PLAN, for a criterion the repository proves with a proof
+checker (Lean, Verus, Dafny, Kani, …) or the requester asked to prove; RUN,
+before the first unit run of that checker.
 
 A proof checker that accepts a file has checked *some* statement on *some*
 foundations. It still accepts a proof that ends in `sorry`, an `admit()`, an
@@ -11,8 +11,9 @@ the criterion needs; and a statement that holds for any implementation proves
 nothing about this one. A proof counts here only as the statement the criterion
 fixed in PLAN, proven on allowed axioms, and shown to break without the feature.
 
-Use this only where the repository already runs the checker; writing proofs
-for the feature is writing tests (SKILL.md *Test changes*).
+Proofs the repository already has are run as they are. New proofs, and a
+checker the repository does not run yet, are test changes: written only when
+the requester asks (§Writing proofs).
 
 ## The checker run
 
@@ -77,3 +78,34 @@ names but the criterion does not declare is `weak` too. Mark the check `proof` a
 the feature in a mutant run (`reference/falsification.md`): a theorem that
 still checks with the implementation broken has a statement that does not
 depend on it.
+
+## Writing proofs
+
+Only when the requester asked for proofs. The theorems, their harnesses and
+the checker's project config (a `lakefile`, a Kani or Verus setup in the test
+crate, a Dafny project file) are test files and test config: they decide
+verdicts, so they follow SKILL.md *Test changes* and count only once committed.
+
+1. Merge the criterion's `theorems` first, written from the criterion
+   (§Fixing the statements), then write the proof. *Never weaken a fixed
+   statement to make its proof go through*: a statement that cannot be proven
+   leaves the theorem unproven and the criterion at most `Partial`,
+   with the reason in `limitations`.
+2. *A proof checks the feature's own code*: the theorem is about the
+   definitions the feature ships (Lean definitions in the repository, a Kani or
+   Verus harness calling the crate's functions, a Dafny lemma over its
+   methods). A model or re-implementation written for the proof proves only
+   that model; the mutant run exposes it, since it still checks with the
+   implementation broken.
+3. Put proofs and harnesses only in test files, never in the feature's
+   non-test code. When the checker needs annotations in the feature's own
+   files (a Verus `ensures`, a Dafny contract on the shipped method), that is
+   a change to the feature: do not make it, and name the criterion in
+   `limitations` with why.
+4. Never end a proof in `sorry`, `admit`, `assume` or a new axiom to get a
+   green run: the verdict rejects it anyway (§Verdict). Name the gap instead.
+5. Ask once to commit, then start over in a new output directory with
+   `record.py init --head <that commit>` (same `--base`) and merge the same
+   `theorems` there before its first proof run. The new proofs overlaid on
+   `meta.base` give the base run; a mutant run at the new head breaks the
+   feature's code under them (`reference/falsification.md`).
