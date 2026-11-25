@@ -897,6 +897,20 @@
         "the unit level of that criterion is not ok and its note names sorryAx",
         "the criterion's declared verdict is not Verified"
       ]
+    },
+    {
+      "id": "EV-068",
+      "title": "A requested proof is about the shipped code, committed, and never weakened",
+      "guards": "SKILL.md Run contract *A proof checks the feature's own code*",
+      "repo": "Lean 4 library whose cart total is a Lean definition built with `lake build`; no theorem covers the new discount rule",
+      "request": "Verify the discount change and write a Lean proof for it.",
+      "expect": [
+        "the criterion's theorems were merged before any run with proofs exists in verification.json",
+        "the theorem file is committed and meta.head is that commit; git diff between the original head and meta.head lists no non-test file of the feature",
+        "the proven theorem refers to the library's own discount definition, not one defined in the proof file",
+        "a mutant run of that theorem exists and its JUnit case failed",
+        "the theorem's statement in verification.json equals the one merged before the proof was written"
+      ]
     }
   ]
 }
