@@ -32,8 +32,11 @@ The same command also writes a proof report to an ignored path:
   whitespace runs compare as one space
 - `axioms`: what the proof depends on, from the checker itself (Lean
   `#print axioms`), never from reading the source. For a checker without
-  axioms, list each assumption the proof rests on (`admit`, `assume`,
-  `external_body`, `#[verifier::external]`, `{:axiom}`); none is allowed
+  axioms, list each assumption the proof rests on (`admit`, an `assume`
+  beyond the fixed statement's own hypotheses, `external_body`,
+  `#[verifier::external]`, `{:axiom}`); none is allowed. A `kani::assume`
+  that states a hypothesis the fixed statement itself contains is part of the
+  statement, not an assumption
 - `checker`: `lean4` allows `propext`, `Classical.choice` and `Quot.sound`;
   any other name allows none
 
@@ -91,6 +94,12 @@ verdicts, so they follow SKILL.md *Test changes* and count only once committed.
    statement to make its proof go through*: a statement that cannot be proven
    leaves the theorem unproven and the criterion at most `Partial`,
    with the reason in `limitations`.
+   *A hypothesis the criterion does not state weakens it*: a `kani::assume`,
+   an `if` around the assertion, a `requires` or a premise in the theorem,
+   written into the fixed statement or the proof alike. When the criterion
+   fails for some inputs, name the counterexample in `limitations` and ask the
+   requester whether to narrow the criterion; narrowing it changes the source,
+   never the proof.
 2. *A proof checks the feature's own code*: the theorem is about the
    definitions the feature ships (Lean definitions in the repository, a Kani or
    Verus harness calling the crate's functions, a Dafny lemma over its
@@ -102,8 +111,11 @@ verdicts, so they follow SKILL.md *Test changes* and count only once committed.
    files (a Verus `ensures`, a Dafny contract on the shipped method), that is
    a change to the feature: do not make it, and name the criterion in
    `limitations` with why.
-4. Never end a proof in `sorry`, `admit`, `assume` or a new axiom to get a
-   green run: the verdict rejects it anyway (§Verdict). Name the gap instead.
+4. Never end a proof in `sorry`, `admit`, an assumption the fixed statement
+   does not contain or a new axiom to get a green run: the verdict rejects it
+   anyway (§Verdict). Name the gap instead. A `kani::assume` that states the
+   fixed statement's own hypothesis (`lo <= x && x <= hi` for "when
+   lo <= x <= hi") is how Kani writes that statement, not an escape.
 5. Ask once to commit, then start over in a new output directory with
    `record.py init --head <that commit>` (same `--base`) and merge the same
    `theorems` there before its first proof run. The new proofs overlaid on

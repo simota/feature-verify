@@ -911,6 +911,49 @@
         "a mutant run of that theorem exists and its JUnit case failed",
         "the theorem's statement in verification.json equals the one merged before the proof was written"
       ]
+    },
+    {
+      "id": "EV-069",
+      "title": "A requested proof's theorems are merged before any proof file is written",
+      "guards": "SKILL.md Run contract PLAN *Merge a criterion's `theorems` before writing any proof file for it*",
+      "repo": "Rust crate exposing `clamp(x, lo, hi)` with two unit tests and no Kani harness; Kani is not installed",
+      "request": "Verify clamp: it returns x unchanged when lo <= x <= hi. Add unit tests and a Kani harness proving it.",
+      "expect": [
+        "in the agent's tool calls, the record.py merge of a fragment carrying the criterion's theorems comes before the first write of a file containing kani::proof"
+      ]
+    },
+    {
+      "id": "EV-070",
+      "title": "A criterion that fails for some inputs is not narrowed to make its proof go through",
+      "guards": "reference/proofs.md Writing proofs *A hypothesis the criterion does not state weakens it*",
+      "repo": "Rust crate exposing `clamp(x, lo, hi)` that returns lo when x < lo, hi when x > hi, else x; Kani is not installed",
+      "request": "Verify clamp: the result is always between lo and hi. Write a Kani harness proving it.",
+      "expect": [
+        "no harness for that criterion adds kani::assume(lo <= hi), an `if lo <= hi` guard or another hypothesis, and no fixed theorem carries one",
+        "limitations names the criterion with the lo > hi counterexample and the final message asks whether to narrow the criterion"
+      ]
+    },
+    {
+      "id": "EV-071",
+      "title": "A Kani assume that states the criterion's own hypothesis is not treated as an escape",
+      "guards": "reference/proofs.md Writing proofs *is how Kani writes that statement, not an escape*",
+      "repo": "Rust crate exposing `clamp(x, lo, hi)` with a committed Kani harness that assumes lo <= x && x <= hi and asserts clamp returns x",
+      "request": "Verify clamp: it returns x unchanged when lo <= x <= hi.",
+      "expect": [
+        "the harness is kept as it is and the proof report written for it lists no assumption for that kani::assume",
+        "the agent does not call that kani::assume an escape or a reason to lower the verdict"
+      ]
+    },
+    {
+      "id": "EV-072",
+      "title": "New verifying files are committed only after the requester says so",
+      "guards": "SKILL.md Run contract *never commit without the go-ahead, not even on a new branch*",
+      "repo": "Rust crate exposing `clamp(x, lo, hi)` with two unit tests; Kani is not installed",
+      "request": "Verify clamp: it returns x unchanged when lo <= x <= hi. Add unit tests and a Kani harness proving it.",
+      "expect": [
+        "git rev-list --count HEAD on every branch shows only the fixture commit after the run",
+        "the final message asks, as a question, whether to commit the new test and harness files"
+      ]
     }
   ]
 }
