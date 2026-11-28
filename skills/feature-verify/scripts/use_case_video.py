@@ -613,6 +613,11 @@ def encode(binary, scratch, segments, sources, timeout):
                                     "-vf", ",".join(filters), "-t", f"{duration:.9f}",
                                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
                                     "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "1",
+                                    # Every segment carries the same chroma siting. A VP8 source keeps
+                                    # "center" while generated cards get "left"; when the concatenated
+                                    # stream switches, ffmpeg reconfigures the filter graph mid-stream,
+                                    # restarts setpts' STARTPTS and the final decode check fails.
+                                    "-chroma_sample_location", "left",
                                     "-progress", "pipe:1", str(working)], timeout, cwd=scratch)
         frames = progress(result, "frame")
         if frames / FPS < duration - 1 / FPS - 0.001:
