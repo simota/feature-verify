@@ -32,6 +32,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
                     percent, representative, verdict_tally)
+import diff_profile  # noqa: E402
 from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
 
 SUMMARY = "summary.html"
@@ -44,6 +45,9 @@ TEXT = {
            "warn": "検証未完了", "bad": "問題あり", "neutral": "検証対象なし",
            "na_body": "受け入れ基準 {n} 件はすべて対象外です。検証済みの対象はありません。",
            "scope": "この結論は、記録された受け入れ基準と対象コミットの範囲に限ります。範囲外の動作を保証するものではありません。",
+           "profile_scope": "ご依頼により、変更内容に応じた軽量な検証です。変更されたファイルの種類から不要なものとして、次を省略しました: {items}。",
+           "profile_items": {"use_cases": "画面を通した利用シナリオとデモ動画", "screenshot": "変更前後の画面写真",
+                             "video": "変更前後の画面動画"}, "profile_sep": "、",
            "navigation": "サマリー内の移動", "skip": "本文へ移動",
            "good_body": "受け入れ基準 {n} 件すべてが、記録された証拠によって検証されました。",
            "na_note": "（対象外 {n} 件）",
@@ -99,6 +103,9 @@ TEXT = {
            "na_body": ("The one acceptance criterion is out of scope. No applicable criterion was verified.",
                        "All {n} acceptance criteria are out of scope. No applicable criterion was verified."),
            "scope": "This conclusion covers only the recorded acceptance criteria and the identified commit. It does not establish behaviour outside that scope.",
+           "profile_scope": "At your request, this is a lightweight check scoped to the change. From the kinds of files it changes, these were not needed and were left out: {items}.",
+           "profile_items": {"use_cases": "end-to-end usage scenarios and the demo video", "screenshot": "before and after screenshots",
+                             "video": "before and after screen videos"}, "profile_sep": ", ",
            "navigation": "Summary navigation", "skip": "Skip to main content",
            "good_body": ("The one acceptance criterion is verified by recorded evidence.",
                          "All {n} acceptance criteria are verified by recorded evidence."),
@@ -447,6 +454,16 @@ def perf_section(record, evaluation, t):
             + f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
+def profile_scope(meta, t):
+    """One sentence naming what a diff profile left out, without the file names this page never shows."""
+    profile = meta.get("profile")
+    waived = [name for name in diff_profile.requirements({"app"}) if name not in profile["requires"]] if profile else []
+    if not waived:
+        return ""
+    items = t["profile_sep"].join(t["profile_items"][name] for name in waived)
+    return f'<p class="scope">{esc(t["profile_scope"].format(items=items))}</p>'
+
+
 def render_summary(out, record, evaluation, broken, gate, digest, lang):
     """Write OUT/summary.html from an evaluation already computed under the record's lock."""
     t = TEXT[lang]
@@ -488,7 +505,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         navigation,
         f'<section class="concl {tone}"><div class="icon" aria-hidden="true">{ICON[tone]}</div><div>'
         f'<h2 class="label" id="conclusion">{esc(t["conclusion"])}</h2><p class="tone">{esc(t[tone])}</p>'
-        f'<p>{esc(lead)}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p></div></section>',
+        f'<p>{esc(lead)}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p>{profile_scope(meta, t)}</div></section>',
         overview(record, tally, t),
         pending_html,
         criteria_table(record, evaluation, t),

@@ -178,6 +178,21 @@ def validate_meta(meta, partial=False):
         require(type(meta["require_use_cases"]) is bool, "meta.require_use_cases: expected true/false")
     if "previous" in meta:
         validate_previous(meta["previous"])
+    if "profile" in meta:
+        validate_profile(meta["profile"])
+
+
+def validate_profile(profile):
+    """meta.profile, written by record.py init --profile auto: the changed files and what they require."""
+    from diff_profile import REQUIREMENTS, SURFACES
+    object_value(profile, "meta.profile")
+    require(set(profile) == {"rules", "files", "requires"}, "meta.profile: expected rules, files and requires")
+    require(type(profile["rules"]) is int, "meta.profile.rules: expected an integer")
+    require(isinstance(profile["files"], list) and all(
+        isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], str) and entry[0]
+        and entry[1] in SURFACES for entry in profile["files"]), "meta.profile.files: expected [path, surface] pairs")
+    require(isinstance(profile["requires"], list) and len(set(profile["requires"])) == len(profile["requires"])
+            and set(profile["requires"]) <= set(REQUIREMENTS), "meta.profile.requires: expected requirement names")
 
 
 def validate_previous(previous):

@@ -86,6 +86,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, record_violations  # noqa: E402
+import diff_profile  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
     finite_number, note_cause, one_line, parse_json, percent,
@@ -153,6 +154,13 @@ TEXT = {
            "md_violations": "未解決の違反", "md_check": "出力ディレクトリで照合できます。verification.json の SHA-256:",
            "md_scope": "この結論は宣言した受け入れ基準と、記録したビルド（head {head}）の範囲に限ります。ハッシュは記録との違いを検出しますが、署名ではありません。",
            "disagree": "レビュー者の見立てが分かれています（人の判断が必要）: {art} の {level}・{state}",
+           "prof_title": "変更に応じた検証範囲",
+           "prof_note": "依頼により、変更されたファイルから必要な要件だけを求めています（record.py init --profile auto）。基準ごとのレベルが求める証拠は免除しません",
+           "prof_waived": "求めない要件", "prof_files": "変更されたファイル",
+           "prof_req": {"use_cases": "ユースケース計画・レビュー動画・デモ動画", "screenshot": "記録全体の変更前後のスクリーンショット",
+                        "video": "記録全体の変更前後の動画", "schema": "スキーマスナップショット"},
+           "prof_surface": {"app": "画面・設定・依存", "schema": "スキーマ", "test": "テスト", "doc": "文書",
+                            "style": "スタイル・画像・文言", "logic": "ロジック"},
            "prev_title": "前回の検証から", "prev_record": "前回の記録", "prev_same": "固定時のまま",
            "prev_changed": "固定時から変わっています", "prev_gone": "前回の記録が見つからないため確認できません",
            "prev_kept": "変化なし: {ids}", "prev_new": "今回の新しい基準: {ids}", "prev_dropped": "前回にあって今回ない基準: {ids}",
@@ -239,6 +247,13 @@ TEXT = {
            "md_violations": "Open violations", "md_check": "Check it in the output directory. SHA-256 of verification.json:",
            "md_scope": "This conclusion covers the declared acceptance criteria and the recorded build (head {head}) only. Hashes detect a difference from the record; they are not signatures.",
            "disagree": "Reviewers disagree (a human decides): {art}, {level}, {state}",
+           "prof_title": "Scope from the change",
+           "prof_note": "At the requester's request, only what the changed files need is required (record.py init --profile auto). Evidence a criterion's levels need is never waived",
+           "prof_waived": "Not required", "prof_files": "Changed files",
+           "prof_req": {"use_cases": "Use-case plans, review videos and the demo video", "screenshot": "A before and after screenshot in the output",
+                        "video": "A before and after video in the output", "schema": "A schema snapshot"},
+           "prof_surface": {"app": "Screens, config and dependencies", "schema": "Schema", "test": "Tests", "doc": "Documents",
+                            "style": "Styles, images and copy", "logic": "Logic"},
            "prev_title": "Since the previous verification", "prev_record": "Previous record", "prev_same": "unchanged since pinned",
            "prev_changed": "changed since it was pinned", "prev_gone": "cannot be checked: the previous record is not there",
            "prev_kept": "Unchanged: {ids}", "prev_new": "New criteria: {ids}", "prev_dropped": "Criteria no longer present: {ids}",
@@ -2708,6 +2723,24 @@ def lineage(record, evaluation, t):
             f'<ul>{"".join(lines)}</ul><p class="note">{esc(t["prev_note"])}</p></section>')
 
 
+def profile_section(record, t):
+    """What the diff profile (record.py init --profile auto) required and waived, and the files it classified."""
+    profile = record["meta"].get("profile")
+    if not profile:
+        return ""
+    waived = [name for name in diff_profile.requirements({"app"}) if name not in profile["requires"]]
+    surfaces = {}
+    for path, surface in profile["files"]:
+        surfaces.setdefault(surface, []).append(path)
+    files = "".join(f'<li>{esc(t["prof_surface"][surface])} ({len(paths)}): '
+                    + ", ".join(f"<code>{esc(path)}</code>" for path in paths) + "</li>"
+                    for surface, paths in surfaces.items())
+    return (f'<section class="card lineage" id="profile"><h2>{esc(t["prof_title"])}</h2>'
+            + (f'<p class="note">{esc(t["prof_waived"])}: {esc(", ".join(t["prof_req"][name] for name in waived))}</p>'
+               if waived else "")
+            + f'<p class="note">{esc(t["prof_files"])}</p><ul>{files}</ul><p class="note">{esc(t["prof_note"])}</p></section>')
+
+
 def action_lists(record, t):
     """Decisions, limitations and next steps: what a reader acts on, so they follow the conclusion
     instead of trailing the evidence they are drawn from."""
@@ -2871,7 +2904,7 @@ def render_locked(out, lang, markdown=False):
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main id="report-main" tabindex="-1">',
-             top, lineage(record, evaluation, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
+             top, lineage(record, evaluation, t), profile_section(record, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
              schema_section(out, record, broken, gate, t, snapshots=snapshots),
              criteria_matrix(record, evaluation, tally, t), overview]

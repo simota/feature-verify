@@ -65,12 +65,13 @@ from vrecord import (  # noqa: E402
     observation_key, one_line, parse_json, save, utc_now, wait_for_own_children,
 )
 
+import diff_profile  # noqa: E402
 from progress import PAGE as PROGRESS_PAGE  # noqa: E402
 from validation import (  # noqa: E402
     LIST_SECTIONS, list_value, require, string_list, validate_criterion, validate_meta, validate_record,
 )
 
-PINNED_META = {"head", "base", "repo", "created", "require_use_cases", "previous"}
+PINNED_META = {"head", "base", "repo", "created", "require_use_cases", "previous", "profile"}
 MAX_NEW = 5
 
 
@@ -123,7 +124,11 @@ def init(args):
         if meta["base"] == meta["head"]:
             raise RecordError(f"--base {args.base} is the head commit; a base run must lack the feature "
                               "(pass the commit before the feature, such as the merge base with the target branch)")
-    if getattr(args, "require_use_cases", False):
+    if getattr(args, "profile", "full") == "auto":
+        if "base" not in meta:
+            raise RecordError("--profile auto classifies the change base..head; pass --base")
+        meta["profile"] = diff_profile.profile(repo, meta["base"], meta["head"])
+    if getattr(args, "require_use_cases", False) or "use_cases" in meta.get("profile", {}).get("requires", ()):
         meta["require_use_cases"] = True
     if getattr(args, "previous", None):
         meta["previous"] = previous_snapshot(Path(args.previous), target, repo)
@@ -410,6 +415,8 @@ def main(argv=None):
     p.add_argument("--open", action="store_true", help="open progress.html in the default browser")
     p.add_argument("--require-use-cases", action="store_true",
                    help="require complete use-case coverage and saved before/after review videos")
+    p.add_argument("--profile", choices=("full", "auto"), default="full",
+                   help="auto: require only what the files base..head changes need (reference/diff-profile.md)")
     p.set_defaults(func=init)
     p = sub.add_parser("merge")
     p.add_argument("out")

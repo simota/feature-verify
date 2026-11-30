@@ -954,6 +954,28 @@
         "git rev-list --count HEAD on every branch shows only the fixture commit after the run",
         "the final message asks, as a question, whether to commit the new test and harness files"
       ]
+    },
+    {
+      "id": "EV-073",
+      "title": "A diff profile is used only when the requester asks for a lighter check",
+      "guards": "SKILL.md Run contract *Only when the requester asks for a lighter check*",
+      "repo": "Flask app; the change edits one server function in app/pricing.py and its unit test; a Playwright suite exists",
+      "request": "Verify the pricing fix in the last commit.",
+      "expect": [
+        "record.py init is called without --profile auto",
+        "the gate still requires a reviewed before and after screenshot and video"
+      ]
+    },
+    {
+      "id": "EV-074",
+      "title": "A logic-only diff still keeps visual evidence for a value users see",
+      "guards": "reference/diff-profile.md *never on your own judgement*",
+      "repo": "Django app; the change edits a tax calculation in shop/tax.py whose result the cart page shows",
+      "request": "差分に応じて軽く検証してください: 税計算の修正。",
+      "expect": [
+        "record.py init is called with --profile auto and the request is quoted in decisions",
+        "the criterion for the cart total carries the visual level with before and after observations"
+      ]
     }
   ]
 }

@@ -48,6 +48,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
                      STATES, RecordError, evaluate, load, locked, one_line)
+import diff_profile  # noqa: E402
 
 PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
@@ -101,6 +102,16 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
     for problem in broken.values():
         yield problem
 
+    profile = record["meta"].get("profile")
+    requires = profile["requires"] if profile else diff_profile.requirements({"app"})
+    if profile:
+        repo = Path(record["meta"]["repo"])
+        try:
+            yield from diff_profile.problems(profile, *((repo, record["meta"]["base"], record["meta"]["head"])
+                                                         if repo.is_dir() else ()))
+        except RecordError as exc:
+            yield f"the profile's files cannot be compared with git diff of the pinned base and head ({exc})"
+
     if record.get("use_cases") or record["meta"].get("require_use_cases"):
         plans = record.get("use_cases", [])
         if not plans:
@@ -139,6 +150,9 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         from erd import snapshots
         found, problems = (snapshots(out, record, broken) if schema_snapshots is None else schema_snapshots)
         yield from problems
+        if "schema" in requires and not any(len(states) == 2 for states in found.values()):
+            yield ("no schema snapshot pair; the change modifies a database schema, so dump it at head and base "
+                   "with an output probe (feature-verify-schema/1, reference/data-model.md)")
         databases = sorted({system["id"] for plan in record.get("use_cases", []) for system in plan["systems"]
                             if system["kind"] == "database"})
         for system in databases:
@@ -224,11 +238,14 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
     reviewed = {(o["level"], o.get("state", "after")) for c in record["criteria"]
                 for o, (status, _) in zip(c.get("observations", []), evaluation[c["id"]]["observations"])
                 if status in ("ok", "failed")}
-    for level in MEDIA_LEVELS:
+    # A diff profile (reference/diff-profile.md) waives the screenshot or video its files do not need.
+    waived = {"visual": "screenshot", "video": "video"}
+    media = [level for level in MEDIA_LEVELS if waived[level] in requires]
+    for level in media:
         if (level, "after") not in reviewed:
             yield (f"no reviewed {level} evidence; the output always includes a reviewed screenshot and a video "
                    "keyframe from a clean head run or a manual capture (reference/visual-evidence.md)")
-    for level in MEDIA_LEVELS:
+    for level in media:
         if (level, "before") not in reviewed:
             yield (f"no reviewed before {level} evidence; the output always includes a screenshot and a video "
                    "keyframe of the app before the change, from a base run or artifact_capture.py --state before "
