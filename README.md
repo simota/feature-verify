@@ -93,9 +93,9 @@ feature was verified; failed criteria, changed evidence and open gate issues
 still take priority. The client summary derives its next steps from structured
 verification states and never copies internal notes, commands or test names.
 
-The final chat report always names all three deliverables: the dashboard,
-client summary and DEMO video. The artifact list resolves HTML paths against
-the output directory and uses the registered `demo_video` artifact's actual
+The final chat report always names all five deliverables: the dashboard,
+client summary, test specification, test report and DEMO video. The artifact
+list resolves HTML paths against the output directory and uses the registered `demo_video` artifact's actual
 path, preserving spaces and non-ASCII characters. An absent DEMO keeps its
 entry with a capture/generation step instead of an invented filename; a stale,
 missing or damaged saved video is explicitly marked for regeneration or as

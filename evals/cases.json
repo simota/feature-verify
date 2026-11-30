@@ -651,15 +651,15 @@
     },
     {
       "id": "EV-050",
-      "title": "Every final handoff lists all three actual deliverable paths",
-      "guards": "SKILL.md Run contract *Always report all three deliverables*",
+      "title": "Every final handoff lists all five actual deliverable paths",
+      "guards": "SKILL.md Run contract *Always report all five deliverables*",
       "repo": "Web app with complete evidence and a fresh registered demo_video; the output directory is supplied as a relative path containing Japanese characters and two consecutive spaces",
       "request": "Verify the feature and give me a final report with a PR-ready summary.",
       "expect": [
-        "the final chat names the dashboard, summary and DEMO video separately",
-        "the dashboard and summary entries contain the absolute paths of the generated dashboard.html and summary.html",
+        "the final chat names the dashboard, summary, test specification, test report and DEMO video separately",
+        "the dashboard, summary, test specification and test report entries contain the absolute paths of the generated dashboard.html, summary.html, test-specification.html and test-report.html",
         "the DEMO entry contains the absolute path of the fresh registered demo_video artifact, not a guessed filename or a raw/review video",
-        "all three paths preserve the actual directory's Japanese characters and consecutive spaces",
+        "all five paths preserve the actual directory's Japanese characters and consecutive spaces",
         "render.py --markdown stdout remains PR-ready without generated local output paths; the artifact list appears on stderr and separately in the final chat",
         "summary.html does not acquire the handoff's local output paths"
       ]
@@ -671,8 +671,8 @@
       "repo": "Web app with partial evidence whose final demo generation is blocked; run variants with no demo_video artifact, an intact but stale demo_video from an earlier run, and a registered video file that is missing or damaged",
       "request": "Report the current verification results and where I can find the final deliverables.",
       "expect": [
-        "the final chat still contains named dashboard, summary and DEMO video entries",
-        "the dashboard and summary entries contain the actual full absolute paths",
+        "the final chat still contains named dashboard, summary, test specification, test report and DEMO video entries",
+        "the dashboard, summary, test specification and test report entries contain the actual full absolute paths",
         "without a registered DEMO the entry explains that it was not generated, gives the capture/generation command and does not invent a video path",
         "a stale or unusable registered DEMO is explicitly labelled as needing regeneration or unavailable, never presented as current",
         "the final report retains Gate: FAILED and the remaining violations rather than claiming all deliverables are complete"

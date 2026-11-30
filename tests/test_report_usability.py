@@ -229,7 +229,9 @@ class DeliverableOutput(unittest.TestCase):
                 output, _ = self.report(lang)
                 t = render.TEXT[lang]
                 self.assertIn(t["deliverables"], output)
-                for label, filename in (("dashboard_path", "dashboard.html"), ("summary_path", "summary.html")):
+                for label, filename in (("dashboard_path", "dashboard.html"), ("summary_path", "summary.html"),
+                                        ("specification_path", "test-specification.html"),
+                                        ("report_path", "test-report.html")):
                     path = (self.out / filename).resolve()
                     self.assertTrue(path.is_file())
                     self.assertIn(f'{t[label]}: {path}', output.splitlines())
@@ -248,7 +250,9 @@ class DeliverableOutput(unittest.TestCase):
                     output = stderr if markdown else stdout
                     t = render.TEXT[lang]
                     for label, path in (("dashboard_path", self.out / "dashboard.html"),
-                                        ("summary_path", self.out / "summary.html"), ("demo_path", movie)):
+                                        ("summary_path", self.out / "summary.html"),
+                                        ("specification_path", self.out / "test-specification.html"),
+                                        ("report_path", self.out / "test-report.html"), ("demo_path", movie)):
                         self.assertIn(f'{t[label]}: {path.resolve()}', output.splitlines())
                     if markdown:
                         self.assertTrue(stdout.startswith("### "), stdout)

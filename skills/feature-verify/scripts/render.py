@@ -63,8 +63,8 @@ After the page, summary.py writes summary.html, the client-facing summary, from 
 and testdocs.py the test specification, test procedure, test report and LLM execution instructions.
 Then the summary for the chat is printed: verdict counts,
 then each criterion that is not Verified with its reason, and the absolute
-paths of the dashboard, client summary and registered DEMO video. Missing or
-unusable demos are explicit. With --markdown, the paths go to stderr instead
+paths of the dashboard, client summary, test specification, test report and
+registered DEMO video. Missing or unusable demos are explicit. With --markdown, the paths go to stderr instead
 of the reusable PR document on stdout.
 
 Exit codes: 0 rendered, 2 unreadable record.
@@ -85,7 +85,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from contract_check import FLOW_PAGE, record_violations  # noqa: E402
+from contract_check import FLOW_PAGE, TEST_DOCS, record_violations  # noqa: E402
 import diff_profile  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
@@ -275,7 +275,8 @@ TEXT = {
 
 TEXT["ja"].update({
     "deliverables": "最終成果物（フルパス）", "dashboard_path": "ダッシュボード",
-    "summary_path": "サマリー", "demo_path": "DEMO動画",
+    "summary_path": "サマリー", "specification_path": "テスト仕様書", "report_path": "テスト報告書",
+    "demo_path": "DEMO動画",
     "demo_missing": "未生成です。run_capture.py --demo-results で記録し、demo_video.py を実行してください。",
     "demo_unavailable": "欠損・破損のため利用できません。証拠の問題を解消してから demo_video.py を実行してください。",
     "neutral": "受け入れ基準はすべて対象外です",
@@ -343,7 +344,8 @@ TEXT["ja"].update({
 })
 TEXT["en"].update({
     "deliverables": "Final deliverables (absolute paths)", "dashboard_path": "Dashboard",
-    "summary_path": "Summary", "demo_path": "DEMO video",
+    "summary_path": "Summary", "specification_path": "Test specification", "report_path": "Test report",
+    "demo_path": "DEMO video",
     "demo_missing": "Not generated. Record with run_capture.py --demo-results, then run demo_video.py.",
     "demo_unavailable": "Unavailable: missing or damaged. Resolve the evidence problems, then run demo_video.py.",
     "neutral": "All acceptance criteria are out of scope",
@@ -2543,7 +2545,7 @@ def summary_lines(record, evaluation, t=None, broken=None, gate=None):
 
 
 def deliverable_lines(out, record, t, broken=None, invalid=None):
-    """Always name all three deliverables, without presenting stale demos as current.
+    """Always name all five deliverables, without presenting stale demos as current.
 
     Artifact paths come from the validated record; the demo's status is shared
     with the gate. Keep spaces in paths intact and escape terminal controls.
@@ -2561,9 +2563,12 @@ def deliverable_lines(out, record, t, broken=None, invalid=None):
         escaped = str(path).translate({code: ascii(chr(code))[1:-1] for code in PRINTED_CONTROLS})
         return escaped.encode("utf-8", "backslashreplace").decode("utf-8")
 
+    specification, _, report, _ = TEST_DOCS
     lines = [f'{t["deliverables"]}:',
              f'{t["dashboard_path"]}: {path_text(out / "dashboard.html")}',
-             f'{t["summary_path"]}: {path_text(out / "summary.html")}']
+             f'{t["summary_path"]}: {path_text(out / "summary.html")}',
+             f'{t["specification_path"]}: {path_text(out / specification)}',
+             f'{t["report_path"]}: {path_text(out / report)}']
     run, problems, fresh, latest = demo_status(out, record, broken=broken, invalid=invalid)
     movie = fresh or latest
     if movie is None:
