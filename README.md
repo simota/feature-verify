@@ -17,6 +17,8 @@ SCOPE ─► PLAN ─► RUN ─► FALSIFY ─► OBSERVE ─► JUDGE ─► R
 Before trusting this README, run `make demo`: it verifies a throwaway app with
 the same scripts, renders its dashboard and client summary, runs the gate and
 prints the record's SHA-256 with the commands to check it yourself.
+Open **Test documents** on the dashboard to choose the specification, procedure
+or report. The **Contents** link on each cover takes you to its chapter list.
 
 Design rationale: `docs/design.md` (Japanese).
 

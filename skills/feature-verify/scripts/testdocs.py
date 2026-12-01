@@ -41,6 +41,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import TEST_DOCS  # noqa: E402
+from report_style import MASTHEAD  # noqa: E402
 from render import conclusion, counted, esc, metric_value, verdict_tally  # noqa: E402
 import scenarios  # noqa: E402
 from vrecord import AUTOMATED_LEVELS, LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, percent  # noqa: E402
@@ -245,38 +246,46 @@ TEXT = {
     },
 }
 
-CSS = """
-:root{color-scheme:light;--fg:#1f2328;--muted:#59636e;--line:#8c959f;--soft:#f3f5f7;--ok:#1a7f37;--weak:#9a6700;--bad:#cf222e}
-*{box-sizing:border-box}body{margin:0;background:#e9ecef;color:var(--fg);font:15px/1.7 "Hiragino Sans","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
-main{max-width:1100px;margin:24px auto;background:#fff;padding:40px clamp(16px,4vw,56px);border:1px solid #d0d7de}
+CSS = MASTHEAD + """
+:root{color-scheme:light;--fg:#26233a;--muted:#615e73;--line:#d7d4df;--soft:#f3f2f8;--accent:#5243a8;--ok:#14683f;--weak:#805700;--bad:#aa2444}
+*{box-sizing:border-box}body{margin:0;background:#eeedf3;color:var(--fg);font:15px/1.7 "Hiragino Sans","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:1100px;margin:32px auto;background:#fff;padding:clamp(20px,4vw,52px);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #2420460b}
+a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
-.cover{border:2px solid var(--fg);padding:28px 24px;margin-bottom:32px}
-.cover .title{margin:0 0 20px;text-align:center;font-size:30px;letter-spacing:.2em}
-.cover .feature{margin:0 0 20px;text-align:center;font-size:18px;font-weight:600}
-.cover-grid{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;justify-content:space-between}
+.cover{margin-bottom:32px}
+.cover .feature{margin:10px 0 0;font-size:1.15rem}
+.toc-jump{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:14px;padding:0 12px;
+color:inherit;border:1px solid currentColor;border-radius:8px;text-decoration:none;font-weight:600}
+.toc-jump:hover{text-decoration:underline}.toc-jump:focus-visible{outline-color:currentColor}
+.cover-grid{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;justify-content:space-between;margin-top:24px}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+th,td{border-bottom:1px solid var(--line);padding:9px 12px;vertical-align:top;text-align:left}
 th{background:var(--soft);font-weight:600;white-space:nowrap}
-table.info{width:auto;flex:1 1 380px}table.info th{width:11em}
-table.stamp{width:auto;table-layout:fixed}table.stamp th{text-align:center;width:6.5em}table.stamp td{height:64px;text-align:center;vertical-align:middle;font-size:12px}
+table.info{width:auto;flex:1 1 380px;min-width:0;table-layout:fixed}table.info th{width:33%;white-space:normal}
+table.stamp{width:min(100%,21em);table-layout:fixed}table.stamp caption{text-align:left;margin-bottom:6px}
+table.stamp :is(th,td){border:1px solid var(--line);text-align:center;white-space:normal}table.stamp td{height:64px;vertical-align:middle;font-size:12px}
 .wrap{max-width:100%;overflow-x:auto}
-h2{font-size:19px;margin:36px 0 12px;padding:4px 10px;border-left:6px solid var(--fg);background:var(--soft)}
+h2{font-size:22px;letter-spacing:-.025em;margin:40px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
 h3{font-size:16px;margin:24px 0 8px}
 p,ol,ul{margin:8px 0}
-.toc ol{columns:2;column-gap:32px}
+.toc ol{columns:2;column-gap:40px;background:var(--soft);padding:18px 24px 18px 48px;border-radius:12px}
+.toc li{padding:3px 0;break-inside:avoid}.toc li::marker{color:var(--accent);font-variant-numeric:tabular-nums}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .c{white-space:nowrap}
 .r-ok{color:var(--ok);font-weight:700}.r-failed{color:var(--bad);font-weight:700}.r-weak{color:var(--weak);font-weight:700}.r-missing{color:var(--muted);font-weight:700}
 .v-Verified{color:var(--ok);font-weight:700}.v-Failed{color:var(--bad);font-weight:700}.v-Partial{color:var(--weak);font-weight:700}
 .v-Unverified,.v-NotApplicable{color:var(--muted);font-weight:700}
-.concl{border:2px solid var(--fg);padding:16px 20px}.concl .tone{font-size:22px;font-weight:700;margin:0 0 6px}
+.concl{border:1px solid var(--line);border-radius:12px;padding:20px 24px;background:var(--soft)}.concl .tone{font-size:24px;font-weight:700;margin:0 0 6px}
 .concl.good .tone{color:var(--ok)}.concl.warn .tone{color:var(--weak)}.concl.bad .tone{color:var(--bad)}.concl.neutral .tone{color:var(--muted)}
 .note{color:var(--muted);font-size:13px}
 pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
-@media screen and (max-width:720px){body{background:#fff}main{margin:0;border:0;padding:20px 16px}.toc ol{columns:1}}
+@media screen and (max-width:720px){body{background:#fff}main{margin:0;border:0;padding:16px;box-shadow:none}.toc ol{columns:1}}
 @page{size:A4;margin:15mm}
-@media print{body{background:#fff;font-size:11pt}main{max-width:none;margin:0;padding:0;border:0}.wrap{overflow:visible}
+@media print{body{background:#fff;font-size:11pt}main{max-width:none;margin:0;padding:0;border:0;box-shadow:none}.wrap{overflow:visible}
+.cover header{border-block:2px solid var(--fg);padding:16pt 0}.cover .title{margin:0}.cover-grid{gap:12pt}
+.toc-jump{display:none}
+.wrap table{table-layout:fixed}th,td{padding:4pt;white-space:normal}.c{white-space:normal}
 .cover{break-after:page}h2,h3{break-after:avoid}tr{break-inside:avoid}thead{display:table-header-group}}
 """
 
@@ -389,7 +398,9 @@ def page(name, record, digest, lang, sections, t):
             (t["created"], esc(created)), (t["author"], esc(author)), (t["repo"], f'<code>{esc(meta.get("repo", ""))}</code>'),
             (t["head"], short(meta["head"])), (t["base"], short(meta.get("base")))]
     stamps = (t["approve_made"], t["approve_checked"], t["approve_approved"])
-    cover = (f'<section class="cover"><h1 class="title">{esc(title)}</h1><p class="feature">{esc(feature)}</p>'
+    cover = (f'<section class="cover"><header class="masthead {Path(name).stem}">'
+             f'<h1 class="title">{esc(title)}</h1><p class="feature">{esc(feature)}</p>'
+             f'<a class="toc-jump" href="#contents">{esc(t["toc"])}<span aria-hidden="true">↓</span></a></header>'
              '<div class="cover-grid"><table class="info"><tbody>'
              + "".join(f'<tr><th scope="row">{esc(k)}</th><td>{v}</td></tr>' for k, v in info) + "</tbody></table>"
              f'<table class="stamp"><caption class="note">{esc(t["approval"])}</caption><thead><tr>'
@@ -401,7 +412,7 @@ def page(name, record, digest, lang, sections, t):
     history = (f'<h2 id="history">{esc(t["history"])}</h2>'
                + table(t["history_cols"], [["1.0", esc(created), esc(change), esc(author)]]))
     numbered = [(anchor, f"{i}. {heading}", body) for i, (anchor, heading, body) in enumerate(sections, 1)]
-    toc = (f'<nav class="toc" aria-label="{esc(t["toc"])}"><h2>{esc(t["toc"])}</h2><ol>'
+    toc = (f'<nav class="toc" id="contents" tabindex="-1" aria-label="{esc(t["toc"])}"><h2>{esc(t["toc"])}</h2><ol>'
            + "".join(f'<li><a href="#{anchor}">{esc(heading.split(". ", 1)[1])}</a></li>' for anchor, heading, _ in numbered)
            + "</ol></nav>")
     body = "".join(f'<h2 id="{anchor}">{esc(heading)}</h2>{content}' for anchor, heading, content in numbered)

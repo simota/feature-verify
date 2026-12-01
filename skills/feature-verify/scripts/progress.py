@@ -29,6 +29,7 @@ import time
 import webbrowser
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from report_style import MASTHEAD  # noqa: E402
 from vrecord import AUTOMATED_LEVELS, OBSERVED_LEVELS, PERF_LEVEL, RecordError, load, locked, one_line  # noqa: E402
 
 PAGE = "progress.html"
@@ -67,21 +68,24 @@ TEXT = {
     },
 }
 
-CSS = """
-:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff;--line:#e2e2dc;--bar:#2f6fde;--ok:#1f8a4c}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ececea;--muted:#a3a39c;--card:#20201f;--line:#33332f;--bar:#6b9cf5;--ok:#4cc27e}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
-main{max-width:880px;margin:0 auto;padding:24px 16px}h1{font-size:22px;margin:0 0 4px}
-.sub{color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 16px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-.stat b{display:block;font-size:22px}.stat span{color:var(--muted);font-size:13px}
+CSS = MASTHEAD + """
+:root{color-scheme:light;--bg:#f3f2f7;--fg:#26233a;--muted:#615e73;--card:#fff;--line:#dcd9e5;--bar:#6151b7;--ok:#19744e}
+@media screen and (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14131c;--fg:#f4f2fa;--muted:#aaa6b9;--card:#1d1c29;--line:#393646;--bar:#bbb0ff;--ok:#65cea1}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:1040px;margin:0 auto;padding:clamp(16px,4vw,40px)}
+.sub{margin:10px 0 0}.masthead{margin-bottom:16px}
+.card{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:0 0 16px}
+.phases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}.phases .card{margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px;margin-bottom:16px}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.stat:first-child b{font-size:32px;line-height:1.2;color:var(--bar)}
+.stat span{color:var(--muted);font-size:14px}
 .track{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:8px 0}
 .track i{display:block;height:100%;background:var(--bar)}.done .track i{background:var(--ok)}
 h2{font-size:16px;margin:0;display:flex;justify-content:space-between;gap:8px}h2 small{color:var(--muted);font-weight:400}
 ul{list-style:none;margin:8px 0 0;padding:0}li{padding:3px 0;display:flex;gap:8px}li::before{content:"○";color:var(--muted)}
 li.ok::before{content:"●";color:var(--ok)}li em{margin-left:auto;color:var(--muted);font-style:normal;white-space:nowrap}
-.note{color:var(--muted);font-size:13px}code{overflow-wrap:anywhere}
+.note{color:var(--muted);font-size:14px}code{overflow-wrap:anywhere}
+@media print{body{background:#fff}.phases{display:block}.phases .card{margin-bottom:12px}.card{break-inside:avoid}}
 """
 
 
@@ -264,7 +268,8 @@ def page(out, record, now=None):
              '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
              "" if finished else f'<meta http-equiv="refresh" content="{REFRESH_S}">',
              f"<title>{esc(t['title'])} · {done * 100 // total if total else 0}%</title><style>{CSS}</style></head><body><main>",
-             f"<h1>{esc(t['title'])}</h1><p class=\"sub\">{esc(meta.get('feature', ''))} · head {esc(meta['head'][:12])}</p>",
+             f'<header class="masthead"><h1>{esc(t["title"])}</h1>'
+             f'<p class="sub">{esc(meta.get("feature", ""))} · head <code>{esc(meta["head"][:12])}</code></p></header>',
              '<section class="card"><div class="stats">'
              + "".join(f'<div class="stat"><b>{esc(v)}</b><span>{esc(k)}</span></div>' for v, k in stats)
              + f'</div><div class="track"><i style="width:{done * 100 / total if total else 0:.1f}%"></i></div>'
@@ -283,7 +288,7 @@ def page(out, record, now=None):
         parts.append("</ul>")
     else:
         parts.append(f'<p class="note">{esc(t["none_running"])}</p>')
-    parts.append("</section>")
+    parts.append('</section><div class="phases">')
     for name, items in groups:
         if not items:
             continue
@@ -294,7 +299,7 @@ def page(out, record, now=None):
                      for label, d, n, *_ in items)
         parts.append("</ul></section>")
     stamp = datetime.fromtimestamp(now, timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
-    parts.append(f'<p class="note">{esc(t["updated"])} {esc(stamp)}</p></main></body></html>\n')
+    parts.append(f'</div><p class="note">{esc(t["updated"])} {esc(stamp)}</p></main></body></html>\n')
     return "".join(parts)
 
 

@@ -87,6 +87,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, TEST_DOCS, record_violations  # noqa: E402
 import diff_profile  # noqa: E402
+from report_style import MASTHEAD  # noqa: E402
 from vrecord import (  # noqa: E402
     AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
     finite_number, note_cause, one_line, parse_json, percent,
@@ -276,6 +277,7 @@ TEXT = {
 TEXT["ja"].update({
     "deliverables": "最終成果物（フルパス）", "dashboard_path": "ダッシュボード",
     "summary_path": "サマリー", "specification_path": "テスト仕様書", "report_path": "テスト報告書",
+    "test_documents": "テスト文書",
     "demo_path": "DEMO動画",
     "demo_missing": "未生成です。run_capture.py --demo-results で記録し、demo_video.py を実行してください。",
     "demo_unavailable": "欠損・破損のため利用できません。証拠の問題を解消してから demo_video.py を実行してください。",
@@ -345,6 +347,7 @@ TEXT["ja"].update({
 TEXT["en"].update({
     "deliverables": "Final deliverables (absolute paths)", "dashboard_path": "Dashboard",
     "summary_path": "Summary", "specification_path": "Test specification", "report_path": "Test report",
+    "test_documents": "Test documents",
     "demo_path": "DEMO video",
     "demo_missing": "Not generated. Record with run_capture.py --demo-results, then run demo_video.py.",
     "demo_unavailable": "Unavailable: missing or damaged. Resolve the evidence problems, then run demo_video.py.",
@@ -417,13 +420,13 @@ TEXT["en"].update({
 SEVERITY = {"Failed": 0, "Unverified": 1, "Partial": 2, "Verified": 3, "NotApplicable": 4}
 ICON = {"good": "✓", "warn": "!", "bad": "✕", "neutral": "—"}
 
-LIGHT = ("color-scheme:light;--bg:#f5f7f9;--surface:#fff;--surface-2:#f6f8fa;--surface-3:#eaeef2;--fg:#1f2328;--muted:#59636e;"
-         "--line:#d8dee4;--line-strong:#afb8c1;--accent:#0969da;--accent-soft:#ddf4ff;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;"
+LIGHT = ("color-scheme:light;--bg:#f3f2f7;--surface:#fff;--surface-2:#f7f6fa;--surface-3:#ebe9f2;--fg:#26233a;--muted:#615e73;"
+         "--line:#dcd9e5;--line-strong:#a6a1b7;--accent:#5243a8;--accent-soft:#edeafa;--mark:#fff8c5;--ok:#1a7f37;--weak:#9a6700;"
          "--failed:#cf222e;--missing:#59636e;--na:#8250df;--cite:#0969da;--cite-ink:#0550ae;--change:#e6007e;--change-ink:#c0006a;"
          "--ok-ink:#116329;--weak-ink:#7d5300;--failed-ink:#a40e26;--na-ink:#6639ba;"
          "--shadow:0 1px 2px rgba(31,35,40,.06),0 1px 1px rgba(31,35,40,.03)")
-DARK = ("color-scheme:dark;--bg:#0d1117;--surface:#151b23;--surface-2:#10151c;--surface-3:#212830;--fg:#f0f6fc;"
-        "--muted:#9198a1;--line:#2f363f;--line-strong:#4b535d;--accent:#4493f8;--accent-soft:#16253a;--mark:#3a3216;"
+DARK = ("color-scheme:dark;--bg:#14131c;--surface:#1d1c29;--surface-2:#191823;--surface-3:#292735;--fg:#f4f2fa;"
+        "--muted:#aaa6b9;--line:#393646;--line-strong:#595568;--accent:#bbb0ff;--accent-soft:#302a49;--mark:#3a3216;"
         "--ok:#3fb950;--weak:#d29922;--failed:#f85149;--missing:#9198a1;--na:#ab7df8;--cite:#4493f8;--cite-ink:var(--cite);"
         "--change:#e6007e;--change-ink:#ff6eb4;"
         "--ok-ink:var(--ok);--weak-ink:var(--weak);--failed-ink:#ff7b72;--na-ink:var(--na);"
@@ -460,6 +463,7 @@ CSS = """
 --radius:12px;--top:64px;""" + FONTS + """}
 @media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){""" + DARK + """}}
 :root[data-theme="dark"]{""" + DARK + """}
+""" + MASTHEAD + """
 *{box-sizing:border-box}html{scroll-padding-top:calc(var(--top) + 16px)}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
 h1,h2,h3,h4{line-height:1.35}
@@ -504,16 +508,22 @@ html:not(.js) .js-only{display:none!important}@media screen{.is-filtered{display
 .card,.hero,.attention,.lists>section,.crit,.pair,.wrap{background:var(--surface);border:1px solid var(--line);
 border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
 .hero{position:relative;overflow:hidden;padding:28px;margin:0}
-.hero:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--tone)}
 .hero-main{display:flex;gap:16px;align-items:flex-start}.hero-main>div:last-child{min-width:0}
 .hero-icon{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;font-weight:700;
 color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
 .eyebrow{margin:0;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:650}
 .hero h1{font:750 clamp(1.4rem,2vw,1.9rem)/1.4 var(--sans);margin:4px 0 10px;letter-spacing:-.01em}.lead{margin:0;font-size:1rem;max-width:56em;color:var(--muted)}
+@media screen{
+  .hero{--inset:clamp(18px,2.5vw,32px);padding:0 var(--inset) var(--inset)}
+  .hero-main{margin-inline:calc(-1 * var(--inset));border-radius:0}
+  .hero-main h1{font-size:clamp(1.8rem,3.2vw,2.8rem);line-height:1.2;letter-spacing:-.035em}
+  .hero-main :is(.lead,.eyebrow){color:#dedbf5}
+  .hero-icon{background:var(--surface);color:var(--tone);border-radius:50%}
+}
 .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:20px 0 16px}
 .kpi{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
 .kpi dt{font-size:.875rem;color:var(--muted);font-weight:550}
-.kpi dd{margin:4px 0 0;font:650 1.45rem/1.2 var(--sans);font-variant-numeric:tabular-nums}
+.kpi dd{margin:6px 0 0;font:700 1.8rem/1.2 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
 .kpi dd small{font-size:.875rem;font-weight:400;color:var(--muted)}.kpi.hot dd{color:var(--failed-ink)}.kpi.cool dd{color:var(--weak-ink)}
 .meter{display:block;height:4px;margin-top:10px;background:var(--surface-3);border-radius:2px;overflow:hidden}
 .meter span{display:block;height:100%;background:var(--ok);border-radius:2px}.kpi.cool .meter span{background:var(--weak)}
@@ -528,6 +538,14 @@ background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid colo
 .hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .scope{margin:14px 0 0;font-size:.9rem;color:var(--muted);max-width:64em}
 .report-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.doc-shelf{margin:20px 0}.doc-shelf h2{margin:0 0 10px;font-size:1.05rem}
+.doc-shelf ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;list-style:none;margin:0;padding:0}
+.doc-shelf a{display:flex;align-items:center;gap:12px;min-height:58px;height:100%;padding:10px 14px;border:1px solid var(--line);
+border-radius:var(--radius);color:var(--fg);background:var(--surface);font-weight:650}
+.doc-shelf a:hover{border-color:var(--accent);color:var(--accent)}
+.doc-shelf a::before{content:"";flex:none;width:24px;height:32px;border-radius:2px 5px 5px 2px;
+background:radial-gradient(circle at 65% 35%,var(--cover-disc) 0 3px,transparent 3.5px),
+repeating-radial-gradient(ellipse at 110% 110%,transparent 0 3px,var(--cover-lines) 4px 5px,transparent 6px 8px),var(--cover-ink)}
 .reading-guide{margin:16px 0;border:1px solid var(--line);border-radius:8px;padding:14px 16px;background:var(--surface)}
 .reading-guide p{margin:10px 0 0}.filter-count{margin:0 0 12px;font-size:.875rem;color:var(--muted)}
 .attention{padding:4px 0;overflow:hidden}.attention h2{margin:12px 16px 8px}.attention>.note{margin:0 16px 8px}
@@ -754,7 +772,7 @@ padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.
 .tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}.tools .btn{min-height:44px;white-space:normal}
 main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height:44px}
 .compare{grid-template-columns:1fr}.cmp-col.after{border-left:0;border-top:1px solid var(--line)}
-.hero{padding:18px 16px}.hero h1{font-size:1.3rem}.hero-icon{width:36px;height:36px;font-size:18px}
+.hero-main{gap:10px}.hero-icon{width:32px;height:32px;font-size:18px}
 .brand-t span{display:none}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:12px}
 .lists{grid-template-columns:1fr}.pair-body{grid-template-columns:1fr}.obs dl{grid-template-columns:1fr}.obs dd+dt{margin-top:6px}
 .crit,.uc-demo,.use-case,.schema,.lineage{padding:18px 16px}.uc-checkpoint{padding:14px}.cmp-col{padding:14px}
@@ -762,6 +780,7 @@ main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{
 :root,:root[data-theme]{""" + LIGHT + """}
+.doc-shelf{display:none}
 .modal-open{overflow:visible}
 .top,.side,.toolbar,.to-top,.lb,.copy,video,.video-chapters,#demo-chapters,.video-hint,.idiff-bar .tabs,[data-empty],.filter-count,.skip-link,.report-links,.flow-tools{display:none!important}.shell{display:block}
 body{background:#fff;color:var(--fg)}main{max-width:none;width:auto;padding:0}
@@ -931,17 +950,18 @@ SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode(
 # Reuse the dashboard's diagram styles, with a fixed light theme and a page layout
 # that keeps the full step tables readable when a large diagram is scaled down.
 FLOW_REPORT_CSS = CSS + """
-:root{--top:0px}body{background:var(--surface)}
+:root{--top:0px}body{background:var(--bg)}
 .flow-report main{max-width:1400px;margin:0 auto;padding:32px}
-.flow-report h1{margin:0 0 16px}.flow-report .use-case{margin:28px 0}
-.flow-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:20px 0}
-.flow-source dt{font-weight:600}.flow-source dd{margin:0;overflow-wrap:anywhere}
+.flow-report h1{margin:0}.flow-report .use-case{margin:28px 0}
+.flow-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0 0 16px;padding:18px 20px;border-bottom:1px solid var(--line)}
+.flow-source dt{font-weight:600;color:var(--muted)}.flow-source dd{margin:0;overflow-wrap:anywhere}
 .flow-contents{display:flex;flex-wrap:wrap;gap:8px 20px;padding-left:20px}
 .flow-report .flow-steps td{vertical-align:top}.flow-report footer{margin-top:24px}
 @media screen and (max-width:720px){.flow-report main{padding:16px}.flow-source{grid-template-columns:1fr}}
 @media print{
 @page{size:A4 landscape;margin:12mm}
 .flow-report main{padding:0;max-width:none}.flow-report .use-case{border:0;padding:0;margin:16px 0;box-shadow:none}
+.flow-report{background:#fff}.flow-source{padding:8px 0}
 .flow-report .flow-tools,.flow-print-note,.flow-contents{display:none!important}
 .flow-report .flow{break-inside:auto}.flow-report .flow-scroll{break-inside:avoid;overflow:visible}
 .flow-report .flow-svg{width:100%;max-width:100%;height:auto;max-height:160mm}
@@ -2046,7 +2066,7 @@ def export_flow_report(out, record, results, arts, broken, t, digest, lang):
              f'<meta name="feature-verify-source" content="sha256:{digest}">',
              f'<title>{esc(t["flow_report"])} · {esc(meta.get("feature", ""))}</title>',
              f'<style>{FLOW_REPORT_CSS}</style></head><body class="flow-report"><main>',
-             f'<h1>{esc(t["flow_report"])}</h1><dl class="flow-source">']
+             f'<header class="masthead"><h1>{esc(t["flow_report"])}</h1></header><dl class="flow-source">']
     for key in ("feature", "head", "base"):
         parts.append(f'<dt>{esc(t[key])}</dt><dd>{esc(meta.get(key, ""))}</dd>')
     parts.append('</dl><div class="flow-tools js-only">'
@@ -2639,10 +2659,10 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
             # Declared names, not evidence: no tone, so it never reads as a pass or a failure.
             (t["kpi_reviewers"], f'{others}<small> / {len(observations)}</small>', ""),
             (t["gate"], esc(counted(t, "gate_n", len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
-    parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main">'
+    parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main masthead">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
-             f'<p class="lead">{esc(lead)}</p><p class="scope">{esc(t["report_scope"])}</p></div></div>',
+             f'<p class="lead">{esc(lead)}</p></div></div>',
              '<div class="kpis">' + "".join(
                  f'<dl class="kpi{" " + mood if mood else ""}"><dt>{esc(label)}</dt><dd>{value}</dd></dl>'
                  for label, value, mood in kpis) + "</div>"]
@@ -2654,7 +2674,8 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
     parts.append(f'<p class="tally" role="group" aria-label="{esc(t["verdicts_label"])}">' + "".join(
         f'<a href="#criteria" class="{esc(v)}" data-vf="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</a>'
         for v, n in tally.items() if n) + "</p>")
-    parts.append(f'<p class="meta">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
+    parts.append(f'<p class="scope">{esc(t["report_scope"])}</p>'
+                 f'<p class="meta">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
                  f'{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
                  + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
                  + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
@@ -2842,6 +2863,8 @@ def pr_markdown(record, evaluation, gate, digest, t, broken=None):
 
 
 def render_locked(out, lang, markdown=False):
+    from testdocs import PAGES, TEXT as DOC_TEXT, render_test_documents
+
     record = load(out)
     lang = lang or record["meta"].get("lang", "ja")
     t = TEXT[lang]
@@ -2874,6 +2897,7 @@ def render_locked(out, lang, markdown=False):
     overview = comparison(record, evaluation, arts, broken, t, texts, out, produced)
     pending = sum(r["effective"] not in ("Verified", "NotApplicable") for r in evaluation.values()) + len(gate)
     sections = [("overview", t["overview"], None), ("attention", t["attention"], pending or None),
+                ("test-documents", t["test_documents"], None),
                 ("recheck", t["recheck"], None),
                 *((k, t[k], len(record.get(k, []))) for k in ("decisions", "limitations", "next_steps")),
                 *(([("use-cases", t["use_cases"], len(record["use_cases"]))]) if record.get("use_cases") else []),
@@ -2909,7 +2933,10 @@ def render_locked(out, lang, markdown=False):
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main id="report-main" tabindex="-1">',
-             top, lineage(record, evaluation, t), profile_section(record, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
+             top, f'<section class="doc-shelf"><h2 id="test-documents">{esc(t["test_documents"])}</h2><ul>'
+             + "".join(f'<li><a class="{Path(name).stem}" href="{name}">{esc(DOC_TEXT[lang]["doc_titles"][name])}</a></li>'
+                       for name in PAGES) + '</ul></section>',
+             lineage(record, evaluation, t), profile_section(record, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
              use_cases_section(out, record, use_case_results, evaluation, arts, broken, t),
              schema_section(out, record, broken, gate, t, snapshots=snapshots),
              criteria_matrix(record, evaluation, tally, t), overview]
@@ -2931,7 +2958,6 @@ def render_locked(out, lang, markdown=False):
     atomic_write(out / FLOW_PAGE, export_flow_report(out, record, use_case_results, arts, broken, t, digest, lang))
     atomic_write(out / "dashboard.html", "".join(parts))
     from summary import render_summary
-    from testdocs import render_test_documents
     from progress import refresh
     # Redirect generation notices together: --markdown stdout is a reusable document.
     with redirect_stdout(sys.stderr if markdown else sys.stdout):

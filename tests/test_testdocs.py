@@ -1,5 +1,6 @@
 """The test specification, procedure, report and LLM instructions: rendered beside the dashboard, stamped, consistent."""
 import hashlib
+from html.parser import HTMLParser
 import unittest
 
 import test_pipeline as fixtures
@@ -76,6 +77,34 @@ class TestDocuments(unittest.TestCase):
         self.assertIn('<h1 class="title">Test Procedure</h1>', pages[testdocs.PROCEDURE])
         self.assertIn('<span class="r-ok">○ Pass</span>', pages[testdocs.REPORT])
         self.assertIn("# LLM Execution Instructions", pages[testdocs.INSTRUCTIONS])
+
+    def test_dashboard_to_document_to_contents_links_resolve_in_both_languages(self):
+        class Destinations(HTMLParser):
+            def __init__(self, page):
+                super().__init__()
+                self.hrefs = []
+                self.ids = []
+                self.feed(page)
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "a":
+                    self.hrefs.append(attrs.get("href"))
+                if "id" in attrs:
+                    self.ids.append(attrs["id"])
+
+        for lang in ("ja", "en"):
+            _, pages = self.render("--lang", lang)
+            dashboard = Destinations((self.out / "dashboard.html").read_text(encoding="utf-8"))
+            for name in testdocs.PAGES:
+                with self.subTest(lang=lang, name=name):
+                    self.assertIn(name, dashboard.hrefs)
+                    doc = Destinations(pages[name])
+                    self.assertEqual(doc.hrefs[0], "#contents")
+                    self.assertEqual(doc.ids.count("contents"), 1)
+                    for link in doc.hrefs:
+                        if link.startswith("#"):
+                            self.assertIn(link[1:], doc.ids)
 
     def test_stale_document_fails_the_gate(self):
         self.render()

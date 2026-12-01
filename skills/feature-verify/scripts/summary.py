@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
                     percent, representative, verdict_tally)
 import diff_profile  # noqa: E402
+from report_style import MASTHEAD  # noqa: E402
 from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
 
 SUMMARY = "summary.html"
@@ -164,34 +165,33 @@ TEXT = {
                              "The detailed evidence is in dashboard.html and the record in the same output."},
 }
 
-CSS = """
-:root{color-scheme:light;--fg:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--ok:#1a7f37;--weak:#9a6700;
---amber:#d4a72c;--grey:#afb8c1;--bad:#cf222e;--na:#8250df;--link:#0969da;--page:#eef1f4;--surface:#fff;
+CSS = MASTHEAD + """
+:root{color-scheme:light;--fg:#26233a;--muted:#615e73;--line:#d7d4df;--soft:#f3f2f8;--ok:#14683f;--weak:#805700;
+--amber:#c79728;--grey:#a8a6b4;--bad:#aa2444;--na:#683dac;--link:#5243a8;--page:#eeedf3;--surface:#fff;
 --ok-line:#aceebb;--ok-tint:#f6fff8;--weak-line:#f5e0a0;--weak-tint:#fffbea;--bad-line:#ffcecb;--bad-tint:#fff5f5;
 --ok-chip:#dafbe1;--weak-chip:#fff8c5;--grey-chip:#eaeef2;--bad-chip:#ffebe9;--na-chip:#fbefff;
---nav-hover:#e7eef7;--row-alt:#fafbfd;--row-hover:#f0f6ff;--row-target:#e7f1ff;
+--nav-hover:#e9e6f7;--row-alt:#faf9fc;--row-hover:#f4f2fa;--row-target:#edeafa;
 --sans:"Hiragino Sans","Noto Sans JP",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--fg);font:16px/1.7 var(--sans);overflow-wrap:anywhere}
-main{width:calc(100% - 48px);max-width:1040px;min-width:0;margin:32px auto;background:var(--surface);padding:40px clamp(24px,4vw,56px);
-border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 20px rgba(31,35,40,.05)}
+main{width:calc(100% - 48px);max-width:1040px;min-width:0;margin:32px auto;background:var(--surface);padding:clamp(20px,4vw,48px);
+border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #2420460b}
 a{color:var(--link);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
 a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--link);outline-offset:4px}
 .skip{position:absolute;left:16px;top:8px;transform:translateY(-200%);background:var(--surface);padding:8px 12px;z-index:1}
 .skip:focus{transform:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.doc-nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px;padding:12px;background:var(--soft);border:1px solid var(--line);border-radius:10px;font-size:14px}
+.doc-nav{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0 0;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}
 .doc-nav a{display:inline-flex;align-items:center;min-height:40px;max-width:100%;padding:6px 12px;border-radius:6px;text-decoration:none}
 .doc-nav a:hover{background:var(--nav-hover);text-decoration:underline}
 [id]{scroll-margin-top:16px}
 code{font:.92em var(--mono);overflow-wrap:anywhere}
-.doc-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 24px;border-bottom:2px solid var(--fg);padding-bottom:20px}
+.doc-head{display:grid;gap:20px}
 .doc-head>div,.concl>div,dl.facts>div,.pair,.pair .head>*,.pair .sides>figure{min-width:0}
-.doc-head>div:first-child{flex:1 1 360px}
-.doc-head .kind{margin:0;font-size:14px;font-weight:600;letter-spacing:.08em;color:var(--muted)}
-.doc-head h1{margin:6px 0 0;font-size:clamp(24px,3vw,32px);line-height:1.45}
-.doc-head .meta{font-size:14px;color:var(--muted);white-space:normal}
-h2{font-size:22px;line-height:1.5;margin:44px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.doc-head .kind{margin:0 0 10px;font-size:14px;font-weight:650;letter-spacing:.08em}
+.doc-head .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;font-size:14px}
+@media screen{.doc-head .kind,.doc-head .meta{color:#d7d4f2}}
+h2{font-size:24px;line-height:1.4;letter-spacing:-.025em;margin:44px 0 16px;padding-bottom:10px;border-bottom:2px solid var(--line)}
 .concl{margin-top:24px;border-radius:12px;padding:24px;display:flex;gap:18px;border:1px solid var(--ok-line);background:var(--ok-tint)}
 .concl.warn{border-color:var(--weak-line);background:var(--weak-tint)}.concl.bad{border-color:var(--bad-line);background:var(--bad-tint)}
 .concl.neutral{border-color:var(--line);background:var(--soft)}
@@ -199,7 +199,7 @@ h2{font-size:22px;line-height:1.5;margin:44px 0 16px;padding-bottom:10px;border-
 .concl.warn .icon{background:var(--weak)}.concl.bad .icon{background:var(--bad)}
 .concl.neutral .icon{background:var(--muted)}
 .concl .label{margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}.concl p{margin:0}
-.concl .tone{margin:2px 0 8px;font-size:26px;line-height:1.4;font-weight:700;color:var(--ok)}.concl.warn .tone{color:var(--weak)}.concl.bad .tone{color:var(--bad)}
+.concl .tone{margin:2px 0 8px;font-size:clamp(24px,3vw,34px);line-height:1.3;font-weight:700;color:var(--ok)}.concl.warn .tone{color:var(--weak)}.concl.bad .tone{color:var(--bad)}
 .concl.neutral .tone{color:var(--muted)}.concl .scope{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
 .concl .follow-up{margin-top:14px;font-size:16px}
 dl.facts{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0}
@@ -499,9 +499,11 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         f'<meta name="feature-verify-source" content="sha256:{digest}">',
         f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body>',
         f'<a class="skip" href="#summary-main">{esc(t["skip"])}</a><main id="summary-main" tabindex="-1">',
-        f'<header class="doc-head"><div><p class="kind">{esc(t["title"])}</p><h1>{esc(feature or t["title"])}</h1></div>'
-        f'<div class="meta">' + (f'{esc(t["created"])} {esc(meta["created"][:10])}<br>' if meta.get("created") else "")
-        + f'{esc(t["head"])} <code>{esc(meta["head"][:12])}</code></div></header>',
+        '<header class="doc-head masthead"><div>'
+        + (f'<p class="kind">{esc(t["title"])}</p>' if feature else "")
+        + f'<h1>{esc(feature or t["title"])}</h1></div><div class="meta">'
+        + (f'<span>{esc(t["created"])} {esc(meta["created"][:10])}</span>' if meta.get("created") else "")
+        + f'<span>{esc(t["head"])} <code>{esc(meta["head"][:12])}</code></span></div></header>',
         navigation,
         f'<section class="concl {tone}"><div class="icon" aria-hidden="true">{ICON[tone]}</div><div>'
         f'<h2 class="label" id="conclusion">{esc(t["conclusion"])}</h2><p class="tone">{esc(t[tone])}</p>'
