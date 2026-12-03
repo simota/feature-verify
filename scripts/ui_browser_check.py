@@ -638,10 +638,75 @@ class Review:
                 "magnification": "200%-equivalent reflow; native browser zoom not operated", "long_criteria": 50,
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
+    def _popup_observation(self, session, expected_url, deadline):
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "Popup observation deadline expired")
+        response = session.send("Runtime.evaluate", {"expression": """(() => {
+          const targets=document.querySelectorAll('#lb-ART-006'),e=targets[0];
+          const rect=e&&e.getBoundingClientRect();
+          return {url:location.href,ready_state:document.readyState,target_count:targets.length,
+            connected:!!e&&e.isConnected,native_visible:!!e&&e.checkVisibility(),
+            visibility:e?getComputedStyle(e).visibility:null,
+            rect:rect?{x:rect.x,y:rect.y,width:rect.width,height:rect.height}:null};
+        })()""", "returnByValue": True, "timeout": min(2000, remaining * 1000),
+                                 "allowUnsafeEvalBlockedByCSP": False})
+        require(time.monotonic() <= deadline, "Popup observation completed after its deadline: %r" % response)
+        require(isinstance(response, dict) and "exceptionDetails" not in response,
+                "Invalid CDP observation: %r" % response)
+        result = response.get("result")
+        state = result.get("value") if isinstance(result, dict) else None
+        fields = {"url": str, "ready_state": str, "target_count": int, "connected": bool, "native_visible": bool}
+        require(isinstance(result, dict) and result.get("type") == "object" and isinstance(state, dict) and
+                all(type(state.get(key)) is kind for key, kind in fields.items()),
+                "Missing or invalid CDP observation fields: %r" % response)
+        rect = state.get("rect")
+        require(state["ready_state"] in ("loading", "interactive", "complete") and
+                ((state["target_count"] == 0 and rect is None and state.get("visibility") is None) or
+                 (state["target_count"] > 0 and isinstance(state.get("visibility"), str) and isinstance(rect, dict) and
+                  all(type(rect.get(key)) in (int, float) and abs(rect[key]) < float("inf")
+                      for key in ("x", "y", "width", "height")))),
+                "Invalid CDP document or geometry: %r" % response)
+        state["expected_url"] = expected_url
+        state["ready"] = state["url"] == expected_url and state["ready_state"] == "complete"
+        state["visible"] = (state["target_count"] == 1 and state["connected"] and state["native_visible"] and
+                            state["visibility"] == "visible" and rect["width"] > 0 and rect["height"] > 0)
+        return state
+
+    def _popup_oracle_controls(self, context):
+        cases = (("visible", "", 1, True), ("opacity-zero", "opacity:0", 1, True),
+                 ("display-none", "display:none", 1, False), ("visibility-hidden", "visibility:hidden", 1, False),
+                 ("zero-width", "width:0", 1, False), ("zero-height", "height:0", 1, False),
+                 ("missing", "", 0, False), ("duplicate", "", 2, False))
+        log = self.evidence / "popup-oracle-controls.json"
+        record = {"scope": "separate synthetic page; product DOM unchanged", "required_cases": len(cases), "cases": []}
+        control = context.new_page()
+        try:
+            session = context.new_cdp_session(control)
+            for name, style, count, expected in cases:
+                box = '<div id="lb-ART-006" style="width:20px;height:20px;%s"></div>' % style
+                control.set_content("<!doctype html><html><body>" + box * count + "</body></html>", timeout=8000)
+                state = self._popup_observation(session, "about:blank", time.monotonic() + 2)
+                state["playwright_url"] = control.url
+                record["cases"].append({"name": name, "expected_visible": expected, "observation": state})
+                require(state["ready"] and state["visible"] == expected, "Popup oracle control failed: " + name)
+                if name == "visible":
+                    wrong = self._popup_observation(session, "about:blank#wrong-target", time.monotonic() + 2)
+                    record["wrong_url"] = wrong
+                    require(wrong["visible"] and not wrong["ready"], "Popup oracle accepted the wrong destination URL")
+            return {**record, "evidence": str(log.relative_to(self.root))}
+        except Exception as error:
+            record["error"] = str(error)
+            raise
+        finally:
+            try:
+                control.close()
+            finally:
+                log.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     def modified_links(self, page, context):
         samples = [self._modified_links_once(page, context, sample) for sample in range(1, 6)]
         return {"required_samples": 5, "execution": "consecutive operations in the same page and context",
-                "samples": samples}
+                "samples": samples, "oracle_controls": self._popup_oracle_controls(context)}
 
     def _modified_links_once(self, page, context, sample):
         page.goto(self.url())
@@ -668,70 +733,55 @@ class Review:
             popup.on("response", lambda response: event("document_response", url=response.url, status=response.status)
                      if response.request.is_navigation_request() else None)
 
+        def observe(popup, target_url, image=False):
+            trace = next(trace for current, trace in popups if current is popup)
+            trace["observations"] = []
+            deadline = time.monotonic() + 8
+            try:
+                session = context.new_cdp_session(popup)
+                for phase in (("loaded", "visible") if image else ("loaded",)):
+                    if phase == "visible":
+                        deadline = time.monotonic() + 5
+                    while True:
+                        state = self._popup_observation(session, target_url, deadline)
+                        state.update(phase=phase, seconds=round(time.monotonic() - started, 6), playwright_url=popup.url)
+                        trace["observations"].append(state)
+                        if phase == "visible" and state["ready"]:
+                            require(state["target_count"] <= 1, "Modified image target is not unique")
+                        if state["ready"] and (phase == "loaded" or state["visible"]):
+                            trace[phase] = state
+                            break
+                        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                return state
+            except Exception as error:
+                trace["observation_error"] = str(error)
+                raise
+
         context.on("page", watch)
         try:
             with context.expect_page() as opened:
                 page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
             other = opened.value
-            # A current document's load event does not identify the destination
-            # of a newly created tab. Wait for this link's exact URL and load.
-            other.wait_for_url(expected_url, wait_until="load", timeout=8000)
-            popups[-1][1]["loaded"] = {"url": other.url, "ready_state": other.evaluate("document.readyState")}
-            require(urlparse(other.url).fragment == "criteria", "Modified criterion link did not open its native target")
+            # Chromium can finish this navigation while Playwright retains an
+            # about:blank frame. Inspect the real document for every popup.
+            state = observe(other, expected_url)
+            require(urlparse(state["url"]).fragment == "criteria", "Modified criterion link did not open its native target")
             other.close()
             require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
             expected_url = self.url(fragment="#lb-ART-006")
             with context.expect_page() as opened:
                 page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
             other = opened.value
-            other.wait_for_url(expected_url, wait_until="load", timeout=8000)
-            popups[-1][1]["loaded"] = {"url": other.url, "ready_state": other.evaluate("document.readyState")}
-            self.expect(other.locator("#lb-ART-006")).to_be_visible()
+            observe(other, expected_url, image=True)
             other.close()
             require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
             self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
             return {"sample": sample, "control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
                     "popup_events": str(log.relative_to(self.root))}
         finally:
-            failed = sys.exc_info()[0] is not None
             context.remove_listener("page", watch)
             for popup, trace in popups:
                 trace.update(final_url=popup.url, closed=popup.is_closed())
-                if failed and not popup.is_closed():
-                    # Inspect Chromium only after the original check failed: do
-                    # not let diagnostic attachment change its pass/fail result.
-                    diagnostic = {"seconds": round(time.monotonic() - started, 6),
-                                  "playwright_url_before": popup.url, "errors": {}}
-                    trace["cdp"] = diagnostic
-                    session = None
-                    try:
-                        session = context.new_cdp_session(popup)
-                        requests = (("Target.getTargetInfo", {}), ("Page.getFrameTree", {}),
-                                    ("Runtime.evaluate", {"expression": """({
-                          url:location.href,ready_state:document.readyState,hash:location.hash,
-                          root_class:document.documentElement&&document.documentElement.className,
-                          lightboxes:Array.from(document.querySelectorAll('.lb'),e=>({
-                            id:e.id,classes:e.className,display:getComputedStyle(e).display})),
-                          active_element:document.activeElement&&{
-                            tag:document.activeElement.tagName,id:document.activeElement.id}
-                        })""", "returnByValue": True, "timeout": 2000,
-                                      "allowUnsafeEvalBlockedByCSP": False}))
-                        for method, params in requests:
-                            try:
-                                diagnostic[method] = session.send(method, params)
-                                if "exceptionDetails" in diagnostic[method]:
-                                    diagnostic["errors"][method] = diagnostic[method]["exceptionDetails"]
-                            except Exception as error:
-                                diagnostic["errors"][method] = str(error)
-                    except Exception as error:
-                        diagnostic["errors"]["attach"] = str(error)
-                    finally:
-                        if session is not None:
-                            try:
-                                session.detach()
-                            except Exception as error:
-                                diagnostic["errors"]["detach"] = str(error)
-                        diagnostic["playwright_url_after"] = popup.url
             log.write_text(json.dumps({"sample": sample, "required_samples": 5,
                                        "original_url": original, "final_original_url": page.url,
                                        "popups": [trace for _, trace in popups]}, ensure_ascii=False, indent=2) + "\n",
