@@ -1,6 +1,8 @@
 name: Browser UI review
 
 on:
+  push:
+    branches: ['codex/ui-review-validation']
   pull_request:
     paths:
       - 'skills/feature-verify/scripts/**'
@@ -30,9 +32,11 @@ jobs:
     timeout-minutes: 20
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      UI_REVIEW_OUT: ${{ runner.temp }}/feature-verify-ui
-      UI_REVIEW_BASE: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
+      # Keep this review's original comparison when the validation branch is pushed.
+      UI_REVIEW_BASE: ${{ github.event.pull_request.base.sha || inputs.base_ref || 'd2a4bc542d0a80b1a1ca13b324d7f4b4340fd07f' }}
     steps:
+      - name: Set the runner-local output directory
+        run: printf 'UI_REVIEW_OUT=%s/feature-verify-ui\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Check out source without persistent credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
