@@ -686,9 +686,45 @@ class Review:
             return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
                     "popup_events": str(log.relative_to(self.root))}
         finally:
+            failed = sys.exc_info()[0] is not None
             context.remove_listener("page", watch)
             for popup, trace in popups:
                 trace.update(final_url=popup.url, closed=popup.is_closed())
+                if failed and not popup.is_closed():
+                    # Inspect Chromium only after the original check failed: do
+                    # not let diagnostic attachment change its pass/fail result.
+                    diagnostic = {"seconds": round(time.monotonic() - started, 6),
+                                  "playwright_url_before": popup.url, "errors": {}}
+                    trace["cdp"] = diagnostic
+                    session = None
+                    try:
+                        session = context.new_cdp_session(popup)
+                        requests = (("Target.getTargetInfo", {}), ("Page.getFrameTree", {}),
+                                    ("Runtime.evaluate", {"expression": """({
+                          url:location.href,ready_state:document.readyState,hash:location.hash,
+                          root_class:document.documentElement&&document.documentElement.className,
+                          lightboxes:Array.from(document.querySelectorAll('.lb'),e=>({
+                            id:e.id,classes:e.className,display:getComputedStyle(e).display})),
+                          active_element:document.activeElement&&{
+                            tag:document.activeElement.tagName,id:document.activeElement.id}
+                        })""", "returnByValue": True, "timeout": 2000,
+                                      "allowUnsafeEvalBlockedByCSP": False}))
+                        for method, params in requests:
+                            try:
+                                diagnostic[method] = session.send(method, params)
+                                if "exceptionDetails" in diagnostic[method]:
+                                    diagnostic["errors"][method] = diagnostic[method]["exceptionDetails"]
+                            except Exception as error:
+                                diagnostic["errors"][method] = str(error)
+                    except Exception as error:
+                        diagnostic["errors"]["attach"] = str(error)
+                    finally:
+                        if session is not None:
+                            try:
+                                session.detach()
+                            except Exception as error:
+                                diagnostic["errors"]["detach"] = str(error)
+                        diagnostic["playwright_url_after"] = popup.url
             log.write_text(json.dumps({"original_url": original, "final_original_url": page.url,
                                        "popups": [trace for _, trace in popups]}, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
