@@ -147,9 +147,10 @@ atomic_refusalの6操作、長さ3の全6³列。各遷移で受理/拒否、十
 | [32efd91](https://github.com/simota/feature-verify/commit/32efd913004b054e70f10a7420afaf51f76ac04c) | PLAN固定命題・allowed axiomsを導入。新しい文字列PBTで過剰な空白同一視を検出 | CE-2は今回の基準runtimeそのもので失敗 |
 | [PR #2](https://github.com/simota/feature-verify/pull/2)、[PR #30](https://github.com/simota/feature-verify/pull/30)、[PR #33](https://github.com/simota/feature-verify/pull/33) | scope・failure citation・既定値の履歴。既存回帰を削除していない | 今回これら全件を新PBTへ変換したとは数えない |
 
-今回新発見の2件は、2件とも一般化した生成テストあり、2件とも基準runtimeでの
+今回の主目標である2件は、2件とも一般化した生成テストあり、2件とも基準runtimeでの
 失敗と最終runtimeでの成功を確認済み。関連履歴を、この2件以外の「全過去バグ
-PBT化済み」へ水増ししていない。
+PBT化済み」へ水増ししていない。後述するCI起動設定の修正1件は、実サービス上の
+統合検証で確認する別項目であり、PBT化済みへ数えない。
 
 ## 6. 不変条件・論証・未解決
 
@@ -200,10 +201,23 @@ source hash・結果検査はtimer外。helper呼出し、例外の分類、loop
 限定し、23.078 µsへ下げた。この変更後に同型の独立oracle検査と全campaignを
 取り直した。それでも元の不正確な比較より遅い正常経路があり、上表に残した。
 
-本番Pythonは15737→15783行、testは19605→20129行、開発用は5327→5749行、
-合計40669→41661行（+992）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
+本番Pythonは15737→15783行、testは19605→20129行、開発用は5327→5750行、
+合計40669→41662行（+993）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
 物理行を、空行・comment込みで同じ規則で数えた。追加した検証コードも含む。
 Markdown・JSON data・binaryは除外。半減の達成主張はない。
+
+### CI起動で見つかった既存設定の修正
+
+最初の[GitHub Actions run](https://github.com/simota/feature-verify/actions/runs/47145137577)
+では、既存のui-review.ymlがジョブを一つも生成せずfailureになった。
+job-level envにあるrunner.tempは、[GitHub公式のcontext許可表](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability)
+で許可されない。基準のworkflowも同一だった。そこで出力先の決定を先頭のrun
+stepへ移し、RUNNER_TEMPからGITHUB_ENVへ書き込むようにした。既存の比較対象、
+Chromium操作、artifact保存、権限、timeoutは維持し、正味1行を追加した。
+
+この設定変更はruntime・test・benchmarkのhashを変えない。修正後のworkflowの
+受付と実行結果は[PR #83のchecks](https://github.com/simota/feature-verify/pull/83/checks)
+で確認する。起動前failureのrun metadataは証拠archiveにも保存した。
 
 ## 8. 再実行
 
