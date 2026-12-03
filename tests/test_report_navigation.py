@@ -425,6 +425,18 @@ evidenceSort.value="";change(evidenceSort);
 assert.deepStrictEqual(evidenceOrder(),["ART-002","ART-003","ART-004"]);
 ''', before=SORTABLE)
 
+    def test_sort_headers_keep_static_print_labels_outside_interactive_buttons(self):
+        self.run_script(r'''
+for(const [heading,label] of [[idHeading,"ID"],[verdictHeading,"Verdict"],[evId,"ID"],[evSize,"Bytes"]]){
+  const text=heading.querySelector(".print-sort-label");
+  assert(text,"every enhanced header needs text that a repeated print header can render");
+  assert.strictEqual(text.textContent,label);assert(!text.closest("button"));
+}
+click(verdictHeading.querySelector("button"));
+assert.deepStrictEqual(criterionOrder(),["AC-002","AC-003","AC-001"]);
+assert.strictEqual(verdictHeading.querySelector(".print-sort-label").textContent,"Verdict");
+''', before=SORTABLE)
+
     def test_reset_restores_recorded_order_without_changing_the_other_view(self):
         self.run_script(r'''
 criteriaSort.value="1:asc";change(criteriaSort);input("coupon");
@@ -562,6 +574,19 @@ assert.strictEqual(location.hash,"#AC-003");focusIs(cards[2]);
 assert.deepStrictEqual(shown(),["AC-001","AC-002","AC-003"]);
 jumpSelect.value="missing";change(jumpSelect);assert(jumpButton.disabled);click(jumpButton);focusIs(cards[2]);
 ''', before='const jumpSelect=element("select",{"data-jump":""}),jumpButton=element("button",{"data-act":"jump"});')
+
+    def test_selected_jump_waits_for_go_even_after_focus_moves_and_the_page_scrolls(self):
+        self.run_script(r'''
+jumpSelect.value="AC-003";change(jumpSelect);search.focus();fireWindow("scroll");
+assert.strictEqual(jumpSelect.value,"AC-003","scroll tracking must preserve an explicit pending destination");
+click(jumpButton);assert.strictEqual(location.hash,"#AC-003");focusIs(cards[2]);
+jumpSelect.value="evidence";change(jumpSelect);search.focus();fireWindow("scroll");
+assert.strictEqual(jumpSelect.value,"evidence","a second destination must also survive pending scroll callbacks");
+click(jumpButton);assert.strictEqual(location.hash,"#evidence");focusIs(evidenceHeading);
+search.focus();fireWindow("scroll");
+assert.strictEqual(jumpSelect.value,"AC-001","after Go, automatic location tracking may resume");
+''', before='''const jumpSelect=element("select",{"data-jump":""}),jumpButton=element("button",{"data-act":"jump"});
+const evidenceHeading=element("h2",{id:"evidence"},main);''')
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ of user satisfaction or universal accessibility conformance.
 import argparse
 import functools
 import hashlib
+import html
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import importlib.metadata
 import json
@@ -119,9 +120,13 @@ class Review:
           const overflow=[];
           if(document.documentElement.scrollWidth>innerWidth+2){
             const nodes=new Set();
-            [...document.querySelectorAll('body *')].filter(e=>{
-              const r=e.getBoundingClientRect();return r.width>0&&r.right>innerWidth+2;
-            }).slice(0,12).forEach(e=>{for(let node=e;node&&node!==document.documentElement;node=node.parentElement)nodes.add(node);});
+            const outer=[...document.querySelectorAll('body *')].filter(e=>{
+              const r=e.getBoundingClientRect();return !e.ownerSVGElement&&r.width>0&&r.right>innerWidth+2;
+            });
+            // Source pre blocks and HTML boundaries explain page overflow;
+            // SVG's clipped child paths must not fill the diagnostic budget.
+            [...document.querySelectorAll('pre.sc-source'),...outer.slice(0,12)]
+              .forEach(e=>{for(let node=e;node&&node!==document.documentElement;node=node.parentElement)nodes.add(node);});
             nodes.forEach(e=>{if(overflow.length>=20)return;
               const r=e.getBoundingClientRect(),css=getComputedStyle(e),hidden=e.closest('[hidden],[aria-hidden="true"]');
               overflow.push({tag:e.tagName,id:e.id,class:e.getAttribute('class'),
@@ -168,7 +173,12 @@ class Review:
         if phase_pair:
             for version in ("before", "after"):
                 self.screenshot(page, "mixed-ja", "progress.html", version, width, theme, region=".phases")
-        return {"paired_views": len(shots) + int(phase_pair), "data": "identical record digests and evidence bytes"}
+        english_progress = theme == "light" and width == 390
+        if english_progress:
+            for version in ("before", "after"):
+                self.screenshot(page, "mixed-en", "progress.html", version, width, theme)
+        return {"paired_views": len(shots) + int(phase_pair) + int(english_progress),
+                "data": "identical record digests and evidence bytes"}
 
     def layouts(self, page, _context, width, theme):
         checks = [("mixed-ja", filename) for filename in PAGES]
@@ -376,13 +386,23 @@ class Review:
         page.keyboard.press("Enter")
         self.expect(page.locator("#AC-050")).to_be_focused()
         self.expect(page.locator("#AC-050")).to_be_visible()
-        page.locator("[data-jump]").select_option("evidence")
+        jump.focus()
+        jump.select_option("evidence")
+        jump.press("Tab")
+        self.expect(page.locator('[data-act="jump"]')).to_be_focused()
+        page.keyboard.press("Tab")
+        require(page.evaluate("document.activeElement!==document.querySelector('[data-jump]')&&document.activeElement!==document.querySelector('[data-act=jump]')"),
+                "The pending navigation check must move focus to another control")
+        page.mouse.wheel(0, 600)
+        page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        self.expect(jump).to_have_value("evidence")
         page.locator('[data-act="jump"]').click()
         self.expect(page.locator("#evidence")).to_be_focused()
         for table in ("criteria", "evidence"):
             require(page.locator('[data-table="%s"] td:not([data-label])' % table).count() == 0,
                     "Mobile card loses column labels: " + table)
-        return {"last_criterion": "AC-050", "all_sections_accessible": True, "cell_labels": True}
+        return {"last_criterion": "AC-050", "all_sections_accessible": True, "cell_labels": True,
+                "pending_destination_survives_focus_and_scroll": True}
 
     def documents(self, page, _context):
         destinations = {"test-specification.html": "items", "test-procedure.html": "runs", "test-report.html": "conclusion"}
@@ -489,8 +509,8 @@ class Review:
         require(page.locator("tr[data-cid]:visible").count() == 5, "Printing omitted filtered criteria")
         page.emulate_media(media="screen")
         page.goto(self.url(page="test-report.html"))
-        page.pdf(path=str(self.evidence / "mixed-ja-test-report-print.pdf"), format="A4", print_background=True)
         page.emulate_media(media="print")
+        page.pdf(path=str(self.evidence / "mixed-ja-test-report-print.pdf"), format="A4", print_background=True)
         require(page.locator(".stamp").is_visible(), "Printing lost approval fields")
         require(page.locator("#history").is_visible(), "Printing lost revision history")
         require(not page.locator(".report-nav").is_visible(), "Screen navigation still occupies print")
@@ -648,6 +668,7 @@ class Review:
         # keyboard. The page must restore both focus and scroll after reload.
         refresh.evaluate("button=>button.focus({preventScroll:true})")
         scroll = page.evaluate("scrollY")
+        reading_top = page.locator("#phase-run").evaluate("section=>section.getBoundingClientRect().top")
         require(scroll > 100, "The local refresh test must exercise a nonzero reading position")
         page.evaluate("() => window.__reviewReloadTrace('before-keyboard-refresh',{})")
         with page.expect_navigation(wait_until="load"):
@@ -658,16 +679,22 @@ class Review:
         self.expect(toggle).to_have_attribute("aria-pressed", "true")
         page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
         after_scroll = page.evaluate("scrollY")
+        after_reading_top = page.locator("#phase-run").evaluate("section=>section.getBoundingClientRect().top")
         self.diagnostics.append({"check": "progress-file-reload-controls", "before_y": scroll, "after_y": after_scroll,
+                                 "before_reading_top": reading_top, "after_reading_top": after_reading_top,
                                  "events": json.loads(page.evaluate("window.name") or "[]")})
-        require(abs(after_scroll - scroll) <= 4,
-                "Manual file refresh lost reading position: before=%s, after=%s" % (scroll, after_scroll))
+        # The status message can gain or lose a wrapped line on reload. A saved
+        # section must stay at the same viewport position; absolute scrollY may
+        # correctly change by the resulting document-height difference.
+        require(abs(after_reading_top - reading_top) <= 4,
+                "Manual file refresh moved the reading target: before=%s, after=%s (scrollY %s→%s)"
+                % (reading_top, after_reading_top, scroll, after_scroll))
         toggle.click()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         return {"protocol": "file", "initially_paused": True, "explicit_start": True,
-                "active_link_deferred_reload": True, "manual_reload_focus_scroll": True, "pause_persisted": True}
+                "active_link_deferred_reload": True, "manual_reload_focus_reading_position": True, "pause_persisted": True}
 
     def theme_motion(self, page, _context):
         page.goto(self.url())
@@ -800,6 +827,23 @@ class Review:
         page.locator('[data-flow-device="mobile"]').click()
         self.expect(page.locator('[data-flow-device-panel="mobile"]')).to_be_visible()
         self.expect(page.locator('[data-flow-device-panel="desktop"]')).not_to_be_visible()
+        panel = page.locator('[data-flow-device-panel="mobile"]')
+        diagram = panel.locator(".flow-scroll").first
+        diagram.focus()
+        self.expect(diagram).to_be_focused()
+        dimensions = diagram.evaluate("e=>({visible:e.clientWidth,total:e.scrollWidth})")
+        require(dimensions["total"] > dimensions["visible"], "The narrow diagram fixture must exercise horizontal reading")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("region=>region.scrollLeft>0", arg=diagram.element_handle())
+        diagram_scroll = diagram.evaluate("e=>e.scrollLeft")
+        source = panel.locator("pre.sc-source").first
+        code = source.text_content()
+        before_markup = (self.root / "before/flows-ja/screen-transitions.html").read_text(encoding="utf-8")
+        before_sources = [html.unescape(value) for value in re.findall(r'<pre\b[^>]*class="sc-source"[^>]*>(.*?)</pre>',
+                                                                      before_markup, flags=re.S)]
+        require(code in before_sources and "classDef" in code, "The wrapped Mermaid source lost or changed original content")
+        source_dimensions = source.evaluate("e=>({visible:e.clientWidth,total:e.scrollWidth})")
+        require(source_dimensions["total"] <= source_dimensions["visible"] + 2, "The full Mermaid source does not reflow within its region")
         button = page.locator('[data-flow-device-panel="mobile"] [data-flow-save]').first
         with page.expect_download() as event:
             button.click()
@@ -814,7 +858,10 @@ class Review:
         with page.expect_download() as event:
             page.locator('a[download="screen-transitions.html"]').click()
         event.value.save_as(str(self.evidence / "screen-transitions.html"))
-        return {"device_switches": ["mobile", "desktop"], "svg_download": path.name, "html_download": True}
+        return {"device_switches": ["mobile", "desktop"], "svg_download": path.name, "html_download": True,
+                "diagram_keyboard_scroll_left": diagram_scroll, "diagram_dimensions": dimensions,
+                "source_dimensions": source_dimensions, "source_characters": len(code),
+                "source_sha256": hashlib.sha256(code.encode()).hexdigest(), "source_matches_before": True}
 
     def media(self, page, _context):
         page.goto(self.url("complete-ja", fragment="#AC-001"))
@@ -822,8 +869,9 @@ class Review:
         video = page.locator("video").first
         video.scroll_into_view_if_needed()
         self.expect(video).to_be_visible()
-        # Native media controls support keyboard play/pause and seeking. Focus
-        # the player, then operate it; observe its real decoder and currentTime.
+        # Operate the native controls; observe the real decoder and currentTime.
+        # Keyboard play/pause works on the video host. Chromium's seek timeline
+        # is a native closed-shadow control, so click its visible track instead.
         video.focus()
         page.keyboard.press("Space")
         page.wait_for_function("() => document.querySelector('video').currentTime > 0.1")
@@ -832,14 +880,20 @@ class Review:
         duration = video.evaluate("v=>v.duration")
         require(duration > 2, "Synthetic recorded media did not decode as a real video")
         before_seek = video.evaluate("v=>v.currentTime")
-        page.keyboard.press("ArrowRight")
+        video.hover()
+        box = video.bounding_box()
+        require(box is not None and box["height"] > 100, "The native player controls have no usable viewport")
+        # The pinned Chromium controls' track is visible 23 px above the bottom
+        # edge (confirmed in the retained player screenshot). No currentTime or
+        # input value is assigned by the test.
+        video.click(position={"x": box["width"] * 0.75, "y": box["height"] - 23})
         page.wait_for_function("before => document.querySelector('video').currentTime > before + 0.5", arg=before_seek)
         forward = video.evaluate("v=>v.currentTime")
-        page.keyboard.press("ArrowLeft")
+        video.click(position={"x": box["width"] * 0.25, "y": box["height"] - 23})
         page.wait_for_function("forward => document.querySelector('video').currentTime < forward - 0.5", arg=forward)
         backward = video.evaluate("v=>v.currentTime")
         return {"decoded_duration": duration, "keyboard_play_pause": True,
-                "native_keyboard_seek": {"from": before_seek, "forward": forward, "backward": backward}}
+                "native_pointer_timeline_seek": {"from": before_seek, "forward": forward, "backward": backward}}
 
 
 def main():
