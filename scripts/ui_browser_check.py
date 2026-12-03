@@ -18,6 +18,7 @@ import html
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import importlib.metadata
 import json
+import os
 from pathlib import Path
 import re
 import statistics
@@ -70,6 +71,80 @@ def contrast(foreground, background, canvas="rgb(255,255,255)"):
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    """Keep stdlib file serving, adding the byte ranges native media needs."""
+
+    def send_head(self):
+        self._range_remaining = None
+        path = Path(self.translate_path(self.path))
+        self._byte_ranges = path.is_file() and not urlparse(self.path).path.endswith("/")
+        value = ",".join(self.headers.get_all("Range", []))
+        # RFC 9110 section 14.2: Range applies to GET, after preconditions.
+        # Leave conditional requests, directories and errors to the stdlib.
+        if (self.command != "GET" or not value or not self._byte_ranges
+                or any(name in self.headers for name in
+                       ("If-Modified-Since", "If-None-Match", "If-Match", "If-Unmodified-Since"))):
+            return super().send_head()
+        match = re.fullmatch(r"bytes=[ \t]*([0-9]*)-([0-9]*)", value.strip(), re.I)
+        # Unsupported multipart/units and malformed ranges may be ignored.
+        if not match or not any(match.groups()):
+            return super().send_head()
+        try:
+            first, last = (int(part) if part else None for part in match.groups())
+        except ValueError:  # Includes decimal inputs beyond Python's safe limit.
+            return super().send_head()
+        if first is not None and last is not None and last < first:
+            return super().send_head()
+        try:
+            source = path.open("rb")
+        except OSError:
+            return super().send_head()
+        try:
+            stat = os.fstat(source.fileno())
+            modified = self.date_time_string(stat.st_mtime)
+            if_range = self.headers.get("If-Range")
+            if stat.st_size == 0 or (if_range is not None and if_range != modified):
+                source.close()
+                return super().send_head()
+            if first is None:
+                start, end = max(0, stat.st_size - last), stat.st_size - 1
+            else:
+                start, end = first, min(stat.st_size - 1, last if last is not None else stat.st_size - 1)
+            if start >= stat.st_size or end < start:
+                source.close()
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % stat.st_size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            source.seek(start)
+            self._range_remaining = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(str(path)))
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, stat.st_size))
+            self.send_header("Content-Length", str(self._range_remaining))
+            self.send_header("Last-Modified", modified)
+            self.end_headers()
+            return source
+        except Exception:
+            source.close()
+            raise
+
+    def end_headers(self):
+        if getattr(self, "_byte_ranges", False):
+            self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+    def copyfile(self, source, outputfile):
+        if self._range_remaining is None:
+            return super().copyfile(source, outputfile)
+        remaining = self._range_remaining
+        while remaining:
+            chunk = source.read(min(64 * 1024, remaining))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            remaining -= len(chunk)
+
     def log_message(self, *_args):
         pass
 
