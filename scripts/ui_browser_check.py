@@ -20,6 +20,7 @@ import importlib.metadata
 import json
 from pathlib import Path
 import re
+import statistics
 import sys
 import threading
 import time
@@ -36,6 +37,36 @@ ORDER = ["AC-001", "AC-002", "AC-003", "AC-004", "AC-005"]
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def css_color(value):
+    """Preserve fractional sRGB channels returned by Chromium color-mix."""
+    srgb = value.startswith("color(srgb ")
+    require(srgb or value.startswith(("rgb(", "rgba(")), "Unsupported computed color: " + value)
+    tokens = re.findall(r"-?(?:\d*\.)?\d+(?:e[+-]?\d+)?%?", value)
+    require(len(tokens) in (3, 4), "Unexpected computed color: " + value)
+    channels = [float(token.rstrip("%")) / (100 if token.endswith("%") else 1 if srgb else 255)
+                for token in tokens[:3]]
+    alpha = 1 if len(tokens) == 3 else float(tokens[3].rstrip("%")) / (100 if tokens[3].endswith("%") else 1)
+    return channels + [alpha]
+
+
+def over(foreground, background):
+    alpha = foreground[3] + background[3] * (1 - foreground[3])
+    return ([(foreground[i] * foreground[3] + background[i] * background[3] * (1 - foreground[3])) / alpha
+             for i in range(3)] + [alpha]) if alpha else [0, 0, 0, 0]
+
+
+def contrast(foreground, background, canvas="rgb(255,255,255)"):
+    behind = over(css_color(background), over(css_color(canvas), [1, 1, 1, 1]))
+    front = over(css_color(foreground), behind)
+
+    def luminance(color):
+        linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4 for channel in color[:3]]
+        return sum(channel * weight for channel, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    values = sorted((luminance(front), luminance(behind)))
+    return (values[1] + 0.05) / (values[0] + 0.05)
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -349,7 +380,10 @@ class Review:
         require(page.evaluate("!!document.activeElement.closest('.lb.is-open')"), "Reverse focus escaped")
         page.keyboard.press("ArrowRight")
         require(urlparse(page.url).fragment != "lb-ART-006", "Image navigation did not advance")
-        page.keyboard.press("Escape")
+        if touch:
+            page.locator('.lb.is-open a[href="#close"]').tap()
+        else:
+            page.keyboard.press("Escape")
         self.expect(opener).to_be_focused()
         self.expect(page.locator("html")).not_to_have_class(re.compile("modal-open"))
         require(page.url == before["url"], "Closing the image did not restore its original URL")
@@ -369,7 +403,7 @@ class Review:
         page.keyboard.press("Escape")
         self.expect(page.locator("#report-main")).to_be_focused()
         require(not page.evaluate("document.querySelector('.shell').inert"), "Direct image URL could not close")
-        return {"trap": True, "escape": True, "history": True, "forward_then_next_then_close": True,
+        return {"trap": True, "escape": True, "touch_close_link": touch, "history": True, "forward_then_next_then_close": True,
                 "url_and_scroll_restored": True, "touch": touch}
 
     def mobile_navigation(self, page, _context):
@@ -514,7 +548,131 @@ class Review:
         require(page.locator(".stamp").is_visible(), "Printing lost approval fields")
         require(page.locator("#history").is_visible(), "Printing lost revision history")
         require(not page.locator(".report-nav").is_visible(), "Screen navigation still occupies print")
-        return {"pdfs": 2, "all_filtered_rows_printed": True, "disclosures_restored": True, "approval_history_preserved": True}
+        page.goto(self.url("mixed-en", "test-report.html"))
+        page.emulate_media(media="print")
+        page.pdf(path=str(self.evidence / "mixed-en-test-report-print.pdf"), format="A4", print_background=True)
+        require(page.locator(".stamp").is_visible() and page.locator("#history").is_visible(),
+                "English print lost approval fields or revision history")
+        return {"pdfs": 3, "all_filtered_rows_printed": True, "disclosures_restored": True, "approval_history_preserved": True}
+
+    def small_progress(self, page, _context):
+        for version in ("before", "after"):
+            self.screenshot(page, "mixed-ja", "progress.html", version, 320, "light")
+        return {"paired_views": 1, "case": "mixed-ja", "viewport": [320, 900]}
+
+    def modal_targets(self, page, _context, width, height, portrait=False):
+        page.set_viewport_size({"width": width, "height": height})
+        case, artifact = ("flows-ja", "ART-023") if portrait else ("mixed-ja", "ART-006")
+        page.goto(self.url(case, fragment="#evidence"))
+        opener = page.locator('#%s a[href="#lb-%s"]' % (artifact, artifact)).first
+        opener.tap()
+        modal = page.locator("#lb-" + artifact)
+        self.expect(modal).to_be_visible()
+        actions = modal.locator(".lb-actions a")
+        require(actions.count() == 2, "Both original-image and close actions must remain available")
+        targets = actions.evaluate_all("nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {text:n.textContent,width:r.width,height:r.height};})")
+        require(all(target["width"] >= 44 and target["height"] >= 44 for target in targets),
+                "A modal action is smaller than its 44px touch target: " + repr(targets))
+        # Native focus scrolling and Tab trapping must make each action fully
+        # reachable at a low viewport height, as well as visibly present.
+        for _ in range(actions.count()):
+            page.keyboard.press("Tab")
+            visible = page.evaluate("""() => {const e=document.activeElement,r=e.getBoundingClientRect();
+              return {inside:!!e.closest('.lb.is-open .lb-actions'),left:r.left,right:r.right,top:r.top,bottom:r.bottom};}""")
+            require(visible["inside"] and visible["left"] >= -1 and visible["right"] <= width + 1
+                    and visible["top"] >= -1 and visible["bottom"] <= height + 1,
+                    "A focused modal action is outside the usable viewport: " + repr(visible))
+        note = modal.locator(".note").first
+        note_colors = note.evaluate("e=>({foreground:getComputedStyle(e).color,background:getComputedStyle(e.closest('.lb')).backgroundColor})") if note.count() else None
+        if note_colors:
+            # A white surface underneath the translucent black overlay gives
+            # the conservative background for the light caption text.
+            note_colors["contrast"] = contrast(note_colors["foreground"], note_colors["background"])
+            require(note_colors["contrast"] >= 4.5, "The lightbox counter is not readable on its overlay")
+        page.screenshot(path=str(self.evidence / ("modal-targets-%dx%d-%s.png" % (width, height, "portrait" if portrait else "landscape"))))
+        modal.locator('a[href="#close"]').tap()
+        self.expect(opener).to_be_focused()
+        require(not page.locator(".lb.is-open").count(), "Touch close left the dialog open")
+        return {"viewport": [width, height], "portrait_artifact": portrait, "targets": targets,
+                "caption_colors": note_colors, "keyboard_reachability": True, "touch_close": True}
+
+    def color_contrasts(self, page, _context):
+        results = []
+
+        def theme(name):
+            for _ in range(3):
+                if page.locator("html").get_attribute("data-theme") == name:
+                    return
+                page.locator('[data-act="theme"]').click()
+            self.expect(page.locator("html")).to_have_attribute("data-theme", name)
+
+        for appearance in ("light", "dark"):
+            page.goto(self.url())
+            theme(appearance)
+            for verdict in ("Verified", "Partial", "Unverified", "Failed", "NotApplicable"):
+                link = page.locator('.tally a[data-vf="%s"]' % verdict)
+                link.click()
+                self.expect(link).to_have_attribute("aria-current", "true")
+                colors = link.evaluate("e=>({foreground:getComputedStyle(e).color,background:getComputedStyle(e).backgroundColor,canvas:getComputedStyle(document.body).backgroundColor})")
+                ratio = contrast(**colors)
+                results.append({"theme": appearance, "element": "selected tally " + verdict, **colors, "ratio": ratio})
+                require(ratio >= 4.5, "Selected tally text contrast is below 4.5:1: " + repr(results[-1]))
+            page.goto(self.url("flows-states-ja"))
+            theme(appearance)
+            page.locator('[data-act="expand"]').click()
+            for state in ("breaks", "mayBreak"):
+                node = page.locator(".sc-state." + state).first
+                self.expect(node).to_be_visible()
+                colors = node.evaluate("""e=>({foreground:getComputedStyle(e.querySelector('text')).fill,
+                  background:getComputedStyle(e.querySelector('rect')).fill,
+                  canvas:getComputedStyle(e.closest('.flow-scroll')).backgroundColor})""")
+                ratio = contrast(**colors)
+                results.append({"theme": appearance, "element": "recorded statechart " + state, **colors, "ratio": ratio})
+                require(ratio >= 4.5, "Statechart text contrast is below 4.5:1: " + repr(results[-1]))
+        return {"checks": results, "threshold": 4.5, "method": "unrounded sRGB compositing and relative luminance",
+                "statechart_input": "rules recorded before capture; real recorded breaks and mayBreak states"}
+
+    def rendering_observations(self, page, context):
+        # Observe the initial load only. CLS uses the largest session window
+        # (under 1 s between shifts, up to 5 s total), not a lifetime sum.
+        # Definition: https://web.dev/articles/cls
+        context.add_init_script("""(() => {
+          const state=window.__reviewRenderMetrics={fcp_ms:null,lcp_ms:null,cls:0,unsupported:[]};
+          let start=0,last=0,windowValue=0;
+          function observe(type,callback){try{new PerformanceObserver(list=>list.getEntries().forEach(callback))
+            .observe({type,buffered:true});}catch(e){state.unsupported.push(type);}}
+          observe('paint',entry=>{if(entry.name==='first-contentful-paint')state.fcp_ms=entry.startTime;});
+          observe('largest-contentful-paint',entry=>{state.lcp_ms=entry.startTime;});
+          observe('layout-shift',entry=>{if(entry.hadRecentInput)return;
+            if(!windowValue||entry.startTime-last>=1000||entry.startTime-start>=5000){start=entry.startTime;windowValue=0;}
+            last=entry.startTime;windowValue+=entry.value;state.cls=Math.max(state.cls,windowValue);});
+        })();""")
+        samples = []
+        for repeat in range(1, 4):
+            for version in ("before", "after"):
+                started = time.monotonic()
+                response = page.goto(self.url("long-many-ja", version=version), wait_until="load")
+                load_wall = (time.monotonic() - started) * 1000
+                page.evaluate("document.fonts.ready")
+                page.wait_for_load_state("networkidle")
+                page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                measured = page.evaluate("""() => {const nav=performance.getEntriesByType('navigation')[0];
+                  return {...window.__reviewRenderMetrics,load_ms:nav.loadEventEnd,dom_content_loaded_ms:nav.domContentLoadedEventEnd,
+                    observed_until_ms:performance.now(),transfer_bytes:nav.transferSize,encoded_body_bytes:nav.encodedBodySize,
+                    elements:document.getElementsByTagName('*').length};}""")
+                require(measured["fcp_ms"] is not None and measured["lcp_ms"] is not None,
+                        "Paint observations were unavailable: " + repr(measured))
+                samples.append({"repeat": repeat, "version": version, "response_status": response.status,
+                                "load_wall_ms": load_wall,
+                                "html_bytes": (self.root / version / "long-many-ja/dashboard.html").stat().st_size,
+                                "record_sha256": self.manifest["cases"]["long-many-ja"]["record_sha256"], **measured})
+        medians = {version: {key: statistics.median(sample[key] for sample in samples if sample["version"] == version)
+                            for key in ("fcp_ms", "lcp_ms", "cls", "load_ms", "load_wall_ms")}
+                   for version in ("before", "after")}
+        return {"classification": "limited observation; no performance pass/fail threshold", "samples": samples,
+                "medians": medians, "viewport": [1440, 900], "order": "before/after repeated three times",
+                "conditions": "Same Chromium context and fixture; later repeats may use a warm browser cache; shared CI runner and no throttling",
+                "limits": "Initial load through the first network-idle window only; not field Core Web Vitals, a full-session CLS, or a user-speed study"}
 
     def copy_feedback(self, page, context, denied=False):
         if not denied:
@@ -863,37 +1021,78 @@ class Review:
                 "source_dimensions": source_dimensions, "source_characters": len(code),
                 "source_sha256": hashlib.sha256(code.encode()).hexdigest(), "source_matches_before": True}
 
-    def media(self, page, _context):
-        page.goto(self.url("complete-ja", fragment="#AC-001"))
-        page.locator('[data-act="expand"]').click()
-        video = page.locator("video").first
-        video.scroll_into_view_if_needed()
-        self.expect(video).to_be_visible()
-        # Operate the native controls; observe the real decoder and currentTime.
-        # Keyboard play/pause works on the video host. Chromium's seek timeline
-        # is a native closed-shadow control, so click its visible track instead.
-        video.focus()
-        page.keyboard.press("Space")
-        page.wait_for_function("() => document.querySelector('video').currentTime > 0.1")
-        page.keyboard.press("Space")
-        page.wait_for_function("() => document.querySelector('video').paused")
-        duration = video.evaluate("v=>v.duration")
-        require(duration > 2, "Synthetic recorded media did not decode as a real video")
-        before_seek = video.evaluate("v=>v.currentTime")
-        video.hover()
-        box = video.bounding_box()
-        require(box is not None and box["height"] > 100, "The native player controls have no usable viewport")
-        # The pinned Chromium controls' track is visible 23 px above the bottom
-        # edge (confirmed in the retained player screenshot). No currentTime or
-        # input value is assigned by the test.
-        video.click(position={"x": box["width"] * 0.75, "y": box["height"] - 23})
-        page.wait_for_function("before => document.querySelector('video').currentTime > before + 0.5", arg=before_seek)
-        forward = video.evaluate("v=>v.currentTime")
-        video.click(position={"x": box["width"] * 0.25, "y": box["height"] - 23})
-        page.wait_for_function("forward => document.querySelector('video').currentTime < forward - 0.5", arg=forward)
-        backward = video.evaluate("v=>v.currentTime")
-        return {"decoded_duration": duration, "keyboard_play_pause": True,
-                "native_pointer_timeline_seek": {"from": before_seek, "forward": forward, "backward": backward}}
+    def media(self, page, _context, local=False):
+        protocol = "file" if local else "http"
+        diagnostic = {"check": "recorded-video-playback-" + protocol, "network": [], "states": []}
+
+        def response_seen(response):
+            if ".webm" in response.url:
+                headers = response.headers
+                diagnostic["network"].append({"url": response.url, "status": response.status,
+                    "request_range": response.request.headers.get("range"),
+                    "headers": {key: headers.get(key) for key in
+                                ("accept-ranges", "content-range", "content-length", "content-type")}})
+
+        page.on("response", response_seen)
+        video = None
+        read_state = """(video,label) => {
+          const ranges=value=>Array.from({length:value.length},(_,i)=>[value.start(i),value.end(i)]);
+          return {label,time:video.currentTime,duration:Number.isFinite(video.duration)?video.duration:null,
+            buffered:ranges(video.buffered),seekable:ranges(video.seekable),readyState:video.readyState,
+            networkState:video.networkState,paused:video.paused,seeking:video.seeking,ended:video.ended,
+            source:video.currentSrc,error:video.error?{code:video.error.code,message:video.error.message}:null};
+        }"""
+        try:
+            target = ((self.root / "after/complete-ja/dashboard.html").as_uri() + "#AC-001" if local
+                      else self.url("complete-ja", fragment="#AC-001"))
+            page.goto(target)
+            page.locator('[data-act="expand"]').click()
+            video = page.locator("video").first
+            video.scroll_into_view_if_needed()
+            self.expect(video).to_be_visible()
+            video.evaluate("""video=>{
+              window.__uiMediaEvents=[];
+              ['loadedmetadata','loadeddata','progress','play','pause','seeking','seeked','timeupdate','ended','error']
+                .forEach(type=>video.addEventListener(type,()=>{
+                  window.__uiMediaEvents.push({type,time:video.currentTime,readyState:video.readyState,seeking:video.seeking});
+                  if(window.__uiMediaEvents.length>80)window.__uiMediaEvents.shift();
+                }));
+            }""")
+            diagnostic["states"].append(video.evaluate(read_state, "loaded"))
+            video.focus()
+            page.keyboard.press("Space")
+            page.wait_for_function("() => document.querySelector('video').currentTime > 0.1")
+            page.keyboard.press("Space")
+            page.wait_for_function("() => document.querySelector('video').paused")
+            duration = video.evaluate("v=>v.duration")
+            require(duration > 2, "Synthetic recorded media did not decode as a real video")
+            before_seek = video.evaluate("v=>v.currentTime")
+            diagnostic["states"].append(video.evaluate(read_state, "played-and-paused"))
+            video.hover()
+            box = video.bounding_box()
+            require(box is not None and box["height"] > 100, "The native player controls have no usable viewport")
+            # The pinned Chromium's visible native track is 23 px above the
+            # bottom (observed in retained screenshots). Read media properties
+            # only; neither currentTime nor a control's value is assigned.
+            diagnostic["player_box"] = box
+            video.click(position={"x": box["width"] * 0.75, "y": box["height"] - 23})
+            diagnostic["states"].append(video.evaluate(read_state, "clicked-forward"))
+            page.wait_for_function("before => document.querySelector('video').currentTime > before + 0.5", arg=before_seek)
+            forward = video.evaluate("v=>v.currentTime")
+            video.click(position={"x": box["width"] * 0.25, "y": box["height"] - 23})
+            page.wait_for_function("forward => document.querySelector('video').currentTime < forward - 0.5", arg=forward)
+            backward = video.evaluate("v=>v.currentTime")
+            page.screenshot(path=str(self.evidence / ("native-video-seek-" + protocol + ".png")))
+            return {"protocol": protocol, "decoded_duration": duration, "keyboard_play_pause": True,
+                    "native_pointer_timeline_seek": {"from": before_seek, "forward": forward, "backward": backward}}
+        finally:
+            if video is not None:
+                try:
+                    diagnostic["states"].append(video.evaluate(read_state, "final"))
+                    diagnostic["events"] = page.evaluate("window.__uiMediaEvents||[]")
+                except Exception as error:
+                    diagnostic["read_error"] = str(error)
+            self.diagnostics.append(diagnostic)
 
 
 def main():
@@ -921,6 +1120,7 @@ def main():
                     review.run("comparisons-%d-%s" % (width, theme),
                                lambda p, c, w=width, t=theme: review.comparisons(p, c, w, t), width, theme)
             review.run("comparisons-720-light", lambda p, c: review.comparisons(p, c, 720, "light"), width=720)
+            review.run("comparisons-progress-320-light", review.small_progress, width=320)
             review.run("before-interaction-observations", review.baseline_observations)
             review.run("D01-D03-search-keyboard-filter", review.search)
             review.run("D04-D05-sort-desktop", review.sorting)
@@ -933,6 +1133,8 @@ def main():
             review.run("D09-deep-links", review.deep_links)
             review.run("D11-D12-lightbox-keyboard-history", review.lightbox)
             review.run("D11-lightbox-touch", lambda p, c: review.lightbox(p, c, True), width=390, touch=True)
+            review.run("modal-targets-portrait-390x320", lambda p, c: review.modal_targets(p, c, 390, 320, True), width=390, touch=True)
+            review.run("modal-targets-landscape-844x390", lambda p, c: review.modal_targets(p, c, 844, 390), width=844, touch=True)
             review.run("D13-D14-mobile-navigation-data", review.mobile_navigation, width=320)
             review.run("documents-and-summary-round-trip", review.documents, width=390)
             review.run("D15-browser-print", review.printing)
@@ -952,6 +1154,9 @@ def main():
             review.run("D20-modified-links", review.modified_links)
             review.run("flow-device-downloads", review.flows, width=390)
             review.run("recorded-video-playback", review.media)
+            review.run("recorded-video-playback-file", lambda p, c: review.media(p, c, True))
+            review.run("changed-color-contrasts", review.color_contrasts)
+            review.run("rendering-observations", review.rendering_observations)
             failed = sum(check["status"] == "failed" for check in review.checks)
             browser.close()
             print("Browser checks: %d passed, %d failed; evidence: %s" %

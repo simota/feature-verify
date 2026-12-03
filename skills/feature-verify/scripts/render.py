@@ -470,8 +470,8 @@ FLOW_SVG_CSS = """.flow-svg{display:block;font:12px var(--sans)}
 .sc-state.g2 rect{fill:color-mix(in srgb,#8b5cf6 16%,var(--surface))}.sc-state.g3 rect{fill:color-mix(in srgb,#d97706 16%,var(--surface))}
 .sc-state.g4 rect{fill:color-mix(in srgb,#db2777 16%,var(--surface))}.sc-state.g5 rect{fill:color-mix(in srgb,#8d6e4f 16%,var(--surface))}
 .sc-state.bugPath rect{stroke:var(--accent);stroke-width:2.5}
-.sc-state.mayBreak rect{fill:color-mix(in srgb,var(--weak) 14%,var(--surface));stroke:var(--weak);stroke-width:2.5}.sc-state.mayBreak text{fill:var(--weak)}
-.sc-state.breaks rect{fill:color-mix(in srgb,var(--failed) 12%,var(--surface));stroke:var(--failed);stroke-width:2.5}.sc-state.breaks text{fill:var(--failed)}
+.sc-state.mayBreak rect{fill:color-mix(in srgb,var(--weak) 14%,var(--surface));stroke:var(--weak);stroke-width:2.5}.sc-state.mayBreak text{fill:var(--weak-ink)}
+.sc-state.breaks rect{fill:color-mix(in srgb,var(--failed) 12%,var(--surface));stroke:var(--failed);stroke-width:2.5}.sc-state.breaks text{fill:var(--failed-ink)}
 .sc-arrow path{fill:none;stroke:var(--muted);stroke-width:1.6}.sc-arrow text{fill:var(--fg);font-size:11px;paint-order:stroke;stroke:var(--surface);stroke-width:4px}
 .sc-start{fill:var(--fg);stroke:none}.sc-end{fill:none;stroke:var(--fg);stroke-width:1.6}
 .sc-legend .breaks{color:var(--failed)}.sc-legend .mayBreak{color:var(--weak)}.sc-legend .bugPath{color:var(--accent)}
@@ -560,7 +560,7 @@ color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
 .tally{display:flex;gap:8px;flex-wrap:wrap;margin:0}.tally a{font-size:.875rem;font-weight:600;border-radius:999px;padding:4px 12px;
 background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid color-mix(in srgb,currentColor 25%,transparent)}
 .tally a:hover{text-decoration:none;border-color:currentColor}
-.tally a[aria-current]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
+.tally a[aria-current]{border-color:currentColor;background:var(--surface-3)}
 .hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .scope{margin:14px 0 0;font-size:.9rem;color:var(--muted);max-width:64em}
 .report-links{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0}
@@ -793,10 +793,17 @@ border-radius:4px;padding:3px 8px;cursor:pointer;margin-left:6px}.copy.done{colo
 .to-top{position:fixed;right:20px;bottom:20px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s}
 .to-top.show{opacity:1;pointer-events:auto}
 .lb{display:none}html:not(.js) .lb:target,.js .lb.is-open{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
-flex-direction:column;align-items:center;justify-content:center;padding:16px}
+flex-direction:column;align-items:center;justify-content:flex-start;padding:16px;overflow:auto}
 .modal-open{overflow:hidden}
-.lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
-.lb a,.lb p{color:#fff;margin:8px 0 0}.lb .lb-hint{color:#bbb;font-size:.8rem;margin-top:4px}
+.lb img{flex:0 1 auto;min-height:0;max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:4px;margin-top:auto}
+.lb a,.lb p{color:#fff;margin:8px 0 0}.lb>p{flex:none;max-width:100%;text-align:center}
+.lb .note,.lb .lb-hint{color:#bbb}.lb .lb-hint{font-size:.8rem;margin-top:4px}
+.lb>:last-child{margin-bottom:auto}
+.lb-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.lb-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+margin:0;padding:8px 12px;border:1px solid #8b8b96;border-radius:8px;text-decoration:none;line-height:1.4}
+.lb-actions a[href="#close"]{background:#fff;border-color:#fff;color:#26233a;font-weight:650}
+.lb-actions a:hover{text-decoration:underline}.lb a:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .why-red td{background:var(--surface-2)}.why-red ul{margin:6px 0;padding-left:18px}
 .why-msg{margin:8px 0;padding:10px 12px;background:var(--surface);border-left:3px solid var(--accent);font:.875rem/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .why-warn{display:block;color:var(--weak-ink);font-size:.85rem}
@@ -862,6 +869,7 @@ th,td{padding:4px 6px;overflow-wrap:anywhere}thead th,.perf td,.perf th,.chip,.n
 pre.txt,.pair-body pre.txt{max-height:none;overflow:visible}
 .strip{flex-wrap:wrap}.dots,.flow-svg,.erd-svg,.thumb{max-width:100%;height:auto}
 .pair-head .stmt{white-space:normal;overflow:visible}.lists,.compare,.pair-body{grid-template-columns:1fr}
+.cmp-col>.state{display:block;width:fit-content;break-after:avoid}
 .cmp-col.after{border-left:0;border-top:1px solid var(--line)}
 .idiff>.v-2up{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}.idiff>.view:not(.v-2up){display:none!important}
 details{display:block}details::details-content{content-visibility:visible}}
@@ -1237,7 +1245,7 @@ def media(art, t=None, video=None, compact=False, produced=None):
 def lightbox(art, t, position):
     return (f'<div class="lb" id="lb-{esc(art["id"])}" role="dialog" aria-modal="true" aria-label="{esc(art["id"])}"><img src="{href(art)}" alt="{esc(art["id"])}">'
             f'<p>{esc(art["id"])} {esc(when(art, t))} <span class="note">{position}</span></p>'
-            f'<p><a href="{href(art)}">{esc(t["open"])}</a> · <a href="#close">{esc(t["close"])}</a></p>'
+            f'<p class="lb-actions"><a href="{href(art)}">{esc(t["open"])}</a><a href="#close">{esc(t["close"])}</a></p>'
             f'<p class="lb-hint js-only">{esc(t["lb_hint"])}</p></div>')
 
 
@@ -1686,7 +1694,7 @@ def pixel_diff(out, pair_id, before, after, t, fit, cache=None):
                      f'loading="lazy" src="{src}" alt="{esc(t["diff_alt"])}"></a>{found["marks"]}</span>'
                      f'<p class="legend"><i aria-hidden="true"></i>{esc(t["diff_legend"])}</p></div>')
     found["viewer"] = (f'<div class="lb" id="{esc(lb)}" role="dialog" aria-modal="true" aria-label="{esc(t["diff"])}"><img src="{src}" alt="{esc(t["diff_alt"])}"><p>{caption}</p>'
-                       f'<p><a href="#close">{esc(t["close"])}</a></p></div>')
+                       f'<p class="lb-actions"><a href="#close">{esc(t["close"])}</a></p></div>')
     return found
 
 

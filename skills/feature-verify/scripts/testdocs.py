@@ -325,6 +325,9 @@ footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);font-si
 .skip,.report-nav,.cover-actions,.section-return{display:none}
 .section-heading{display:block;break-after:avoid}
 .wrap table{table-layout:fixed}th,td{padding:4pt;white-space:normal}.c{white-space:normal}
+.run-log th{width:7%}.run-log th:first-child{width:8%}.run-log th:nth-child(2){width:10%}
+.run-log th:nth-child(3){width:9%}.run-log th:nth-child(4){width:19%}
+.run-log th:nth-child(5){width:9%}.run-log th:last-child{width:10%}
 .cover{break-after:page}h2,h3{break-after:avoid}tr{break-inside:avoid}thead{display:table-header-group}}
 """
 
