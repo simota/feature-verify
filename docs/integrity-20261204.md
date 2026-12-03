@@ -11,8 +11,10 @@
 
 新発見の二つの反例は最終runtimeで防止でき、新規21テストは成功した。
 全既存テストを含む最終 `make check` は1060 tests、失敗・error 0、skip 1、
-229.364秒、exit 0で終了し、14 referenceの整合検査も成功した。
-実装前に固定した完成条件を満たした。100倍高速化、コード半減、過去の全バグの
+236.378秒、exit 0で終了し、14 referenceの整合検査も成功した。
+主目標のローカル完成条件を満たした。追加で発見したUI検査の問題と修正は後述し、
+同じ最終コードに対する実ブラウザーの結果は[PR #83](https://github.com/simota/feature-verify/pull/83)本文のCI結果欄に記録する。
+100倍高速化、コード半減、過去の全バグの
 PBT化は指定されていないため、今回の達成条件にはしていない。
 
 ## 2. 基準状態
@@ -104,8 +106,9 @@ reprを残す。
 | CE-1実capture | Failed→Verified、merge=0 | Failedを維持、merge=1、record byte不変 | 反例あり→テストで修正確認 |
 | CE-2実capture | 別命題でVerified | Unverified、base failureは保持 | 反例あり→テストで修正確認 |
 | 新規21 test methods | 502 subtest failures / 0 errors | 失敗0 / errors0 / skip0 | テストで確認 |
-| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 229.364秒 | テストで確認 |
+| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 236.378秒 | テストで確認 |
 | reference整合 | 14 reference、成功 | 14 reference、成功 | 検査で確認 |
+| 修正済みDOMモデルの26操作 | 旧SCRIPTで6 failures / errors0 | 26 tests、失敗・error0 | モデル修正後の差分テスト |
 | 数値生成 | 下記の同じ生成器 | 全期待判定に一致 | テストで確認 |
 | merge操作列 | 反例を検出 | 216列 / 648遷移で違反なし | 有界検査で確認 |
 | 形式証明 | なし | なし | 未実施 |
@@ -149,8 +152,9 @@ atomic_refusalの6操作、長さ3の全6³列。各遷移で受理/拒否、十
 
 今回の主目標である2件は、2件とも一般化した生成テストあり、2件とも基準runtimeでの
 失敗と最終runtimeでの成功を確認済み。関連履歴を、この2件以外の「全過去バグ
-PBT化済み」へ水増ししていない。後述するCI起動設定の修正1件は、実サービス上の
-統合検証で確認する別項目であり、PBT化済みへ数えない。
+PBT化済み」へ水増ししていない。後述するUI製品不具合2件は既存ブラウザー回帰と
+修正したDOMモデルで保護し、PBT化済みへ数えない。CI起動設定1件と検査側の
+CSP待機・読み位置判定の修正も別項目として記録する。
 
 ## 6. 不変条件・論証・未解決
 
@@ -182,12 +186,12 @@ source hash・結果検査はtimer外。helper呼出し、例外の分類、loop
 
 | workload | 基準のwall中央値/呼出し | 最終中央値/呼出し | 最終sample範囲/呼出し | allocation peak 基準→最終 |
 |---|---:|---:|---:|---:|
-| budget / 同型 | 4.050 µs | 23.078 µs | 21.410–28.510 µs | 88→376 B |
-| budget / 同じ十進値の異型 | 4.649 µs | 365.204 µs | 347.689–404.684 µs | 88→2172 B |
-| budget / 不正な数値置換 | 3.877 µs | 28.430 µs | 26.519–31.866 µs | 88→3853 B |
-| proof / raw同一 | 2.616 µs | 1.791 µs | 1.766–5.640 µs | 1736→1736 B |
-| proof / plain折返し | 2.681 µs | 11.931 µs | 11.097–17.812 µs | 1736→2134 B |
-| proof / 異なる文字列 | 2.390 µs | 2.295 µs | 2.092–3.354 µs | 1736→2372 B |
+| budget / 同型 | 5.545 µs | 22.486 µs | 22.128–23.116 µs | 88→376 B |
+| budget / 同じ十進値の異型 | 6.026 µs | 389.871 µs | 382.222–463.802 µs | 88→2172 B |
+| budget / 不正な数値置換 | 5.682 µs | 30.631 µs | 26.231–55.528 µs | 88→3853 B |
+| proof / raw同一 | 2.918 µs | 1.857 µs | 1.806–3.320 µs | 1736→1736 B |
+| proof / plain折返し | 3.220 µs | 11.414 µs | 10.883–22.810 µs | 1736→2134 B |
+| proof / 異なる文字列 | 2.348 µs | 2.283 µs | 2.121–2.968 µs | 1736→2372 B |
 
 全6 workloadのinput digestは一致。正常4 workloadはresult digestも一致。
 不正2 workloadは基準1400回受理→最終1400回拒否であり、これは修正の意図した差。
@@ -198,11 +202,14 @@ source hash・結果検査はtimer外。helper呼出し、例外の分類、loop
 
 最初の修正は同型数値も全てFractionへ変換し、同型budgetが406.676 µsだった。
 同じ型の検証済み有限数値では通常比較が同じ意味を保つため、変換を異型だけに
-限定し、23.078 µsへ下げた。この変更後に同型の独立oracle検査と全campaignを
+限定した。その後の最終測定は22.486 µsだった。この変更後に同型の独立oracle検査と全campaignを
 取り直した。それでも元の不正確な比較より遅い正常経路があり、上表に残した。
+UI統合後の最初の測定は、process完了を回収する前に検証processを起動したため、
+CPU競合の可能性があり比較から棄却した。その記録も保存し、他の検証が止まった
+状態でbase→finalを順番に再測定した値だけを上表へ採用している。
 
-本番Pythonは15737→15783行、testは19605→20129行、開発用は5327→5750行、
-合計40669→41662行（+993）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
+本番Pythonは15737→15786行、testは19605→20133行、開発用は5327→5806行、
+合計40669→41725行（+1056）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
 物理行を、空行・comment込みで同じ規則で数えた。追加した検証コードも含む。
 Markdown・JSON data・binaryは除外。半減の達成主張はない。
 
@@ -218,6 +225,36 @@ Chromium操作、artifact保存、権限、timeoutは維持し、正味1行を�
 この設定変更はruntime・test・benchmarkのhashを変えない。修正後のworkflowの
 受付と実行結果は[PR #83のchecks](https://github.com/simota/feature-verify/pull/83/checks)
 で確認する。起動前failureのrun metadataは証拠archiveにも保存した。
+
+### 実ブラウザーで露見した既存UIと検査モデルの修正
+
+起動できた[run 47146332536](https://github.com/simota/feature-verify/actions/runs/47146332536)
+はChromium 151.0.7922.34 / Playwright 1.62.0で34 passed / 14 failedだった。
+追加の[固定条件](integrity-20261204-ui-plan.md)をlocal commit 9ff1230、
+[対応するGitHub commit](https://github.com/simota/feature-verify/commit/13fe2b55289f5d5aaf488c6045124fdb5945292d)へ保存した。
+基準と変更後の98 HTML組を比較し84組はbyte一致、14組の差異はprogress.htmlだった。
+失敗したflowページとdashboardはbyte一致し、主目標2件による表示回帰ではなかった。
+
+| 観測 | 原因・修正 | 維持する検査 |
+|---|---|---|
+| 幅768/721/720/390/320 × light/darkの10失敗 | 長いMermaidソースpreのoverflow。screenのみ内部スクロール、tabindexを追加 | 文書全体の横はみ出しなし。全ソース保持。実ArrowRightで内部scrollLeft増加、page scrollX=0 |
+| lightbox desktop/touchの2失敗 | pushStateとCSS :targetの状態不一致。JS時の表示クラスを明示同期 | 表示、focus trap、画像切替、Escape、Back/Forward、元のURL・scroll・focus復帰。非JS表示も維持 |
+| file reloadの読み位置1失敗 | 絶対scrollYをoracleにするとtoolbarの高さ変更を誤判定し得る。読書対象のviewport位置を比較 | 同じ#progress-resultsのtopを前後±4px、focus/pause保持、手動navigationちょうど1回。前後座標とtoolbar高さも保存 |
+| 動画1失敗 | wait_for_function内部のevalがCSPに拒否される。Python側の期限付きread-only観測へ変更 | currentTime > 0.1、Spaceでpause、実decode duration > 2。CSPは維持 |
+
+[MDNの仕様説明](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:target)
+はpushState/replaceStateがCSS targetを更新しないことを明記する。既存offline DOMも
+両者を同一視していたため、そのモデルを修正し、同じ26操作を旧SCRIPTと新SCRIPTへ
+実行した。旧は6 failures、新は0。SCRIPT・モデル・logのSHAと失敗名を保存した。
+有限の操作モデルであり、ブラウザー全体の形式証明ではない。
+
+file reloadの契約は既存READMEのreading position復元に基づく。製品のanchor選択を
+oracleへコピーせず、検査側が読む対象を指定して測る。旧HTMLのfile操作と動画も
+同じ修正済みoracle・fresh contextで再評価し、before-interaction-observations内へ
+結果を保存する。新旧で異なる判定基準を採用しない。トップレベル48項目を維持し、
+失敗時のexit 1も維持した。実ブラウザーの最終成否は同じ公開headに対するCIで
+判定し、PR本文にrun URLと結果を固定する。ローカルChromiumはwrapperのみで実体が
+なく、この検査をローカルで成功したとは主張しない。
 
 ## 8. 再実行
 
@@ -238,6 +275,32 @@ make check
 
 python3 scripts/benchmark_contract_identity.py --scripts /absolute/path/to/base/skills/feature-verify/scripts --samples 7 --batch 200 --metrics 50 > /absolute/path/to/results/benchmark-base.json
 python3 scripts/benchmark_contract_identity.py --samples 7 --batch 200 --metrics 50 > /absolute/path/to/results/benchmark-final.json
+```
+
+UIは同じheadのPRでBrowser UI review workflowを実行する。または、そのworkflowと
+同じPlaywright/Chromium、ffmpeg、フォントを用意して以下を実行する。
+
+```sh
+python3 scripts/ui_review_fixtures.py --base f6d47362c5e9eb40d5a7f1de0d59eb0e80bf5d8c --out /absolute/path/to/ui-evidence
+python3 scripts/ui_browser_check.py --reports /absolute/path/to/ui-evidence
+```
+
+lightboxの修正済みDOMモデルによる旧SCRIPTの検出力は、更新版checkoutから次で
+再実行できる。Nodeが必要。基準worktreeのpathは上と同じものを指定する。
+
+```sh
+python3 - <<'PY'
+import runpy, sys, unittest
+sys.path.insert(0, 'tests')
+import test_report_navigation as checks
+current = checks.render.SCRIPT
+baseline = runpy.run_path('/absolute/path/to/base/skills/feature-verify/scripts/render.py')['SCRIPT']
+for name, script, failures in [('baseline', baseline, 6), ('final', current, 0)]:
+    print(name)
+    checks.render.SCRIPT = script
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(checks))
+    assert (result.testsRun, len(result.failures), len(result.errors), len(result.skipped)) == (26, failures, 0, 0)
+PY
 ```
 
 二つのverificationコマンドは同じ更新版scriptとtestを使用する。対象runtimeの全
@@ -261,7 +324,7 @@ PY
 
 ## 9. 成果物と証拠の対応
 
-- 本番修正: record.py / vrecord.py。既存schema、capture、保存・lock方式は維持。
+- 本番修正: record.py / vrecord.py / render.py。既存schema、capture、保存・lock方式は維持。
 - 生成・回帰: `tests/test_budget_identity.py`、`tests/test_proof_statement_identity.py`、
   `tests/test_contract_identity.py`。
 - 再実行器: repository-root scriptsのverify_contract_identity.pyと
@@ -276,6 +339,7 @@ PY
 |---|---|
 | record.py | c49c7e4ca396df41ccd23668947c54f3604243de0e7e59c26849f075926c9821 |
 | vrecord.py | 91f0d3e87189a65ee3ba938d318057d1efa94b340dd3bcee2752a2352870f750 |
+| render.py | 24e6174a423f910740ea17d0ac8499743ea89eae366ff1a86bb9384597de3550 |
 
 これらは再実行結果とbenchmarkの両方に記録されている。テスト追加だけを実行済みと
 数えず、全21メソッドの出力とsource hashを結び付けた。
@@ -300,6 +364,11 @@ PY
    fast pathへ変更。変換を避けた領域も別の生成テストで確かめた。
 5. **環境の不適合を基準不具合へ混ぜない。** 最初の失敗logを保存し、保存先を
    明示した個別capture→全体suiteの順で原因を切り分けた。
+6. **モデルやoracleの前提も実機で疑う。** 実Chromiumがoffline DOMの:targetの誤りと
+   動画待機のCSP違反を明らかにした。修正済みDOMを旧SCRIPTへ戻して6失敗を確認し、
+   読み位置・動画の旧HTMLにも同じ新oracleを適用する検査を追加した。
+7. **測定processの終了を確認してから次へ進む。** CPU競合の可能性がある標本を
+   比較から除外し、終了コード0を回収してから次の測定を開始する手順で取り直した。
 
 最終全体検証のログは証拠archiveのfinal-make-check.logに保存した。
 本作業の完了後に任意Lean構文の意味同一性まで拡張する場合は、標準のprinter設定を

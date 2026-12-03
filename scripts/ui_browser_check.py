@@ -37,6 +37,17 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+def observe_until(read, accepts, message, timeout=8):
+    """Poll browser observations without evaluating a string inside the page's CSP."""
+    deadline = time.monotonic() + timeout
+    value = read()
+    while not accepts(value) and time.monotonic() < deadline:
+        time.sleep(0.05)
+        value = read()
+    require(accepts(value), "%s; last observation: %r" % (message, value))
+    return value
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -311,9 +322,11 @@ class Review:
         page.screenshot(path=str(self.evidence / ("lightbox-open-%s.png" % ("mobile" if touch else "desktop"))))
         require(page.evaluate("document.querySelector('.shell').inert"), "Lightbox background is not inert")
         page.keyboard.press("Tab")
-        require(page.evaluate("!!document.activeElement.closest('.lb:target')"), "Focus escaped the lightbox")
+        require(page.evaluate("() => {const box=document.activeElement.closest('.lb'); return !!box && box.getClientRects().length>0;}"),
+                "Focus escaped the visible lightbox")
         page.keyboard.press("Shift+Tab")
-        require(page.evaluate("!!document.activeElement.closest('.lb:target')"), "Reverse focus escaped")
+        require(page.evaluate("() => {const box=document.activeElement.closest('.lb'); return !!box && box.getClientRects().length>0;}"),
+                "Reverse focus escaped the visible lightbox")
         page.keyboard.press("ArrowRight")
         require(urlparse(page.url).fragment != "lb-ART-006", "Image navigation did not advance")
         page.keyboard.press("Escape")
@@ -322,7 +335,7 @@ class Review:
         require(page.url == before["url"], "Closing the image did not restore its original URL")
         require(abs(page.evaluate("scrollY") - before["y"]) <= 4, "Closing the image lost reading position")
         page.go_forward()
-        self.expect(page.locator(".lb:target")).to_be_visible()
+        self.expect(page.locator(".lb:visible")).to_be_visible()
         page.keyboard.press("ArrowRight")
         page.keyboard.press("Escape")
         self.expect(opener).to_be_focused()
@@ -509,11 +522,11 @@ class Review:
         self.expect(page.locator("#progress-content")).to_have_attribute("data-updated", updated)
         return {"focused_content_deferred": True, "applied_after_focus_left": True, "context_mismatch_rejected": True}
 
-    def progress_file(self, page, _context, denied=False):
+    def progress_file(self, page, _context, denied=False, version="after"):
         page.clock.install()
         navigations = []
         page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
-        page.goto((self.root / "after/mixed-ja/progress.html").as_uri())
+        page.goto((self.root / version / "mixed-ja/progress.html").as_uri())
         toggle, refresh = page.locator("#progress-toggle"), page.locator("#progress-refresh")
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         count = len(navigations)
@@ -541,20 +554,32 @@ class Review:
             page.locator("#progress-updates").get_attribute("data-update-waiting"))
         page.locator("#progress-results").scroll_into_view_if_needed()
         # Keep the reading position while activating the persistent toolbar by
-        # keyboard. The page must restore both focus and scroll after reload.
+        # keyboard. Its status text can change height on reload, so preserve the
+        # content's viewport position rather than a document scroll coordinate.
         refresh.evaluate("button=>button.focus({preventScroll:true})")
-        scroll = page.evaluate("scrollY")
+        self.expect(refresh).to_be_focused()
+        def position():
+            return page.evaluate("""() => ({scrollX, scrollY,
+              reading_top:document.querySelector('#progress-results').getBoundingClientRect().top,
+              toolbar_height:document.querySelector('#progress-updates').getBoundingClientRect().height,
+              anchors:[...document.querySelectorAll('#progress-content section[id]')]
+                .map(section=>({id:section.id,top:section.getBoundingClientRect().top}))})""")
+        before = position()
+        count = len(navigations)
         with page.expect_navigation(wait_until="load"):
-            refresh.press("Enter")
+            page.keyboard.press("Enter")
         self.expect(refresh).to_be_focused()
         self.expect(toggle).to_have_attribute("aria-pressed", "true")
-        require(abs(page.evaluate("scrollY") - scroll) <= 4, "Manual file refresh lost reading position")
+        after = observe_until(position, lambda value: abs(value["reading_top"] - before["reading_top"]) <= 4,
+                              "Manual file refresh lost the reading content's viewport position", timeout=2)
+        require(len(navigations) == count + 1, "Manual file refresh caused an extra navigation")
         toggle.click()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         return {"protocol": "file", "initially_paused": True, "explicit_start": True,
-                "active_link_deferred_reload": True, "manual_reload_focus_scroll": True, "pause_persisted": True}
+                "active_link_deferred_reload": True, "manual_reload_focus_scroll": True, "pause_persisted": True,
+                "reading_position": {"target": "#progress-results", "before": before, "after": after}}
 
     def theme_motion(self, page, _context):
         page.goto(self.url())
@@ -628,7 +653,7 @@ class Review:
         other.wait_for_load_state("load")
         self.expect(other.locator("#lb-ART-006")).to_be_visible()
         other.close()
-        require(not page.locator(".lb:target").count(), "Modified image link opened a modal in the original tab")
+        require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
         self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
         return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True}
 
@@ -676,6 +701,26 @@ class Review:
             detail["progress"]["navigation_within_6_5_seconds"] = True
         except BrowserTimeoutError:
             detail["progress"]["navigation_within_6_5_seconds"] = False
+        # Re-evaluate both historical fixtures with the same corrected oracle
+        # and fresh contexts. Keep a historical failure visible without making
+        # it a gate for the current renderer.
+        for name, width, action in (
+                ("file_reading_contract", 390, lambda p, c: self.progress_file(p, c, version="before")),
+                ("video_contract", 1440, lambda p, c: self.media(p, c, version="before"))):
+            context = self.browser.new_context(viewport={"width": width, "height": 900},
+                                               color_scheme="light", reduced_motion="reduce")
+            candidate = context.new_page()
+            candidate.set_default_timeout(8000)
+            errors = []
+            candidate.on("pageerror", lambda error: errors.append(str(error)))
+            try:
+                observed = action(candidate, context)
+                require(not errors, "Uncaught page errors: " + repr(errors))
+                detail[name] = {"status": "passed", "detail": observed}
+            except Exception as error:
+                detail[name] = {"status": "failed", "error": str(error), "page_errors": errors}
+            finally:
+                context.close()
         return detail
 
     def flows(self, page, _context):
@@ -693,14 +738,23 @@ class Review:
         require("<svg" in text and "data:image/png;base64," in text, "Saved diagram lost its image or SVG contents")
         page.locator('[data-flow-device="desktop"]').press("Enter")
         self.expect(page.locator('[data-flow-device-panel="desktop"]')).to_be_visible()
+        source = page.locator("pre.sc-source:visible").first
+        require(source.evaluate("e=>e.scrollWidth>e.clientWidth"), "Wide diagram source was lost or wrapped away")
+        source.focus()
+        self.expect(source).to_be_focused()
+        page.keyboard.press("ArrowRight")
+        source_scroll = observe_until(lambda: source.evaluate("e=>e.scrollLeft"), lambda value: value > 0,
+                                      "Keyboard input did not scroll the diagram source")
+        require(page.evaluate("scrollX") == 0, "Diagram source scrolling moved the page sideways")
         page.goto(self.url("flows-ja"))
         with page.expect_download() as event:
             page.locator('a[download="screen-transitions.html"]').click()
         event.value.save_as(str(self.evidence / "screen-transitions.html"))
-        return {"device_switches": ["mobile", "desktop"], "svg_download": path.name, "html_download": True}
+        return {"device_switches": ["mobile", "desktop"], "svg_download": path.name, "html_download": True,
+                "source_keyboard_scroll": source_scroll, "page_horizontal_scroll": 0}
 
-    def media(self, page, _context):
-        page.goto(self.url("complete-ja", fragment="#AC-001"))
+    def media(self, page, _context, version="after"):
+        page.goto(self.url("complete-ja", version=version, fragment="#AC-001"))
         page.locator('[data-act="expand"]').click()
         video = page.locator("video").first
         video.scroll_into_view_if_needed()
@@ -709,12 +763,14 @@ class Review:
         # the player, then operate it; observe its real decoder and currentTime.
         video.focus()
         page.keyboard.press("Space")
-        page.wait_for_function("document.querySelector('video').currentTime > 0.1")
+        played = observe_until(lambda: video.evaluate("v=>v.currentTime"), lambda value: value > 0.1,
+                               "The video did not advance after keyboard play")
         page.keyboard.press("Space")
-        page.wait_for_function("document.querySelector('video').paused")
+        observe_until(lambda: video.evaluate("v=>v.paused"), lambda value: value is True,
+                      "The video did not pause after keyboard input")
         duration = video.evaluate("v=>v.duration")
         require(duration > 2, "Synthetic recorded media did not decode as a real video")
-        return {"decoded_duration": duration, "keyboard_play_pause": True}
+        return {"decoded_duration": duration, "played_current_time": played, "keyboard_play_pause": True}
 
 
 def main():

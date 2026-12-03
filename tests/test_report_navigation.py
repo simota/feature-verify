@@ -21,7 +21,7 @@ function fireWindow(type){(windowEvents[type]||[]).forEach(fn=>fn(event(type,win
 function descendants(node){return node.children.flatMap(child=>[child,...descendants(child)]);}
 function simple(node,selector){
   if(selector.includes(":target")){
-    if("#"+node.id!==location.hash)return false;
+    if("#"+node.id!==targetHash)return false;
     selector=selector.replace(":target","");
   }
   const not=selector.match(/:not\(([^)]+)\)/);
@@ -97,18 +97,22 @@ const document={documentElement:root,body,activeElement:body,
   getElementById(id){return descendants(root).find(node=>node.id===id)||null;},
   createElement(tag){return new Element(tag);},
   addEventListener(name,fn){listen(documentEvents,name,fn);}};
-const location={hash:"",href:"file:///report/dashboard.html",replace(value){this.hash=value;}};
+let targetHash="";
+const location={_hash:"",href:"file:///report/dashboard.html",
+  get hash(){return this._hash;},set hash(value){this._hash=value;targetHash=value;},
+  replace(value){this.hash=value;}};
 const window={innerHeight:800,scrollX:0,scrollY:0,location,scrollTo(x,y){this.scrollX=x;this.scrollY=y;},
   addEventListener(name,fn){listen(windowEvents,name,fn);}};
-function historyURL(url){if(url){const value=new URL(String(url),location.href);location.href=value.href;
-  location.hash=value.hash;}}
+// History API URL writes do not perform native fragment navigation or change CSS :target.
+function historyURL(url,navigate=false){if(url){const value=new URL(String(url),location.href);location.href=value.href;
+  if(navigate)location.hash=value.hash;else location._hash=value.hash;}}
 const historyEntries=[{url:location.href,state:null}];let historyIndex=0;
 const history={get state(){return historyEntries[historyIndex].state;},
   replaceState(state,_title,url){historyURL(url);historyEntries[historyIndex]={url:location.href,state};},
   pushState(state,_title,url){historyEntries[historyIndex].url=location.href.split("#")[0]+location.hash;
     historyEntries.splice(historyIndex+1);historyURL(url);historyEntries.push({url:location.href,state});historyIndex++;},
-  back(){if(historyIndex>0){historyIndex--;historyURL(historyEntries[historyIndex].url);}},
-  forward(){if(historyIndex<historyEntries.length-1){historyIndex++;historyURL(historyEntries[historyIndex].url);}}};
+  back(){if(historyIndex>0){historyIndex--;historyURL(historyEntries[historyIndex].url,true);}},
+  forward(){if(historyIndex<historyEntries.length-1){historyIndex++;historyURL(historyEntries[historyIndex].url,true);}}};
 const stored={};const sessionStorage={getItem(key){return stored[key]||null;},setItem(key,value){stored[key]=value;}};
 function element(tag,attrs={},parent=body){return parent.appendChild(new Element(tag,attrs));}
 const skip=element("a",{href:"#report-main",class:"skip-link"});
