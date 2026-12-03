@@ -30,9 +30,10 @@ jobs:
     timeout-minutes: 20
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      UI_REVIEW_OUT: ${{ runner.temp }}/feature-verify-ui
       UI_REVIEW_BASE: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
     steps:
+      - name: Set report output directory
+        run: printf 'UI_REVIEW_OUT=%s/feature-verify-ui\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Check out source without persistent credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

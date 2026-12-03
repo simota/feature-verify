@@ -262,3 +262,18 @@ archive内 `REPRODUCE.md` に基準checkout作成、テストのコピー、正�
 [evidence-integrity-20261204-evidence.zip](evidence-integrity-20261204-evidence.zip) は58 files、293,490 bytes。
 archive SHA-256:
 `a881d9e920edfd52df1085ce75542869c32fa3cb447997a559f4fb619a16367f`。
+
+## 11. CI起動設定の補修
+
+PR作成後、既存のBrowser UI reviewがジョブを1件も生成せず停止した
+[実行47146620647](https://github.com/simota/feature-verify/actions/runs/47146620647)を確認した。
+同時進行の[PR #83](https://github.com/simota/feature-verify/pull/83)にこの既存設定の修正があったため、
+commit `e37c9c2e3ab0497adc376c5355983bd8f3e7e76b` のworkflow変更だけを同じ内容で適用した。
+job-level envから利用できない `runner.temp` の参照を除き、先頭のrun stepで
+`RUNNER_TEMP` から出力先を作り `GITHUB_ENV` へ設定する。
+ブラウザの検査内容、入力、権限、依存、artifact保存は維持する。
+PR #83のbudget・proof statementの実装はこのブランチへ取り込んでいない。
+
+この補修はYAMLの正味1行増で、事前固定したPython/JavaScriptのコード量とsource manifestは変わらない。
+ローカルで成功した同じ本番コードに対し、最終ブランチのGitHub ActionsでPython 3.9/3.12とブラウザ検査を確認する。
+CI実行のURLと結果はPRに紐づく。archiveはローカル検証時の固定済み証拠として保持し、後日のCI結果を実行済みと遡及して書き足さない。
