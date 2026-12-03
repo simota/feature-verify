@@ -92,6 +92,7 @@ def main():
     fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "statement": "The API returns planned values",
                                                  "levels": ["e2e"]}], "use_cases": [plan]}))
     timings, cpus, children, reads, writes, peaks, output_digests = [], [], [], [], [], [], set()
+    verified_result_digests = set()
     for phase, count in (("warmup", 1), ("timing", args.samples), ("memory", args.memory_samples)):
         for _ in range(count):
             with tempfile.TemporaryDirectory(prefix="capture-sample-", dir=directory) as temp:
@@ -139,13 +140,33 @@ def main():
                     "artifacts": [(a["id"], a["kind"], a["path"], a["bytes"], a.get("origin"))
                                   for a in data["artifacts"]], "run_artifacts": run["artifacts"],
                     "checkpoints": [(c["id"], c["actual"], c["evidence"]) for c in checkpoints]}))
+                # Added recorder artifacts can renumber attachments without changing
+                # the saved test result. Compare the verified work separately from
+                # its evidence inventory; neither digest is inside the timers.
+                artifacts = {artifact["id"]: artifact for artifact in data["artifacts"]}
+                verified_files = {}
+                for checkpoint in checkpoints:
+                    verified_files[checkpoint["id"]] = []
+                    for aid in checkpoint["evidence"]:
+                        artifact = artifacts[aid]
+                        payload = json.loads((out / artifact["path"]).read_text(encoding="utf-8"))
+                        if payload != {"correlation_id": checkpoint["correlation_id"],
+                                       "actual": checkpoint["actual"]}:
+                            raise RuntimeError("checkpoint output does not retain its same-entity actual value")
+                        verified_files[checkpoint["id"]].append(
+                            (artifact["kind"], artifact.get("origin"), payload["actual"]))
+                verified_result_digests.add(digest({
+                    "exit_code": run["exit_code"], "dirty": run["dirty"], "junit": run["junit"],
+                    "attempt_status": attempt["status"], "integrity_ok": attempt["integrity_ok"],
+                    "checkpoints": [(c["id"], c["actual"], verified_files[c["id"]])
+                                    for c in checkpoints]}))
                 if phase == "timing":
                     timings.append(elapsed)
                     cpus.append(cpu)
                     children.append(child1.ru_utime + child1.ru_stime - child0.ru_utime - child0.ru_stime)
                     reads.append(usage1.ru_inblock + child1.ru_inblock - usage0.ru_inblock - child0.ru_inblock)
                     writes.append(usage1.ru_oublock + child1.ru_oublock - usage0.ru_oublock - child0.ru_oublock)
-    if len(output_digests) != 1:
+    if len(output_digests) != 1 or len(verified_result_digests) != 1:
         raise RuntimeError("capture semantics changed between repetitions")
     # Identify the files actually imported, independently of the requested paths.
     # This metadata is outside the measurement and the semantic output digest.
@@ -155,6 +176,7 @@ def main():
     result = {"kind": "complete_scenario_capture", "scripts": str(args.scripts.resolve()),
               "python": platform.python_version(), "settings": settings, "samples": args.samples,
               "output_digest": next(iter(output_digests)), "wall_s": distribution(timings),
+              "verified_result_digest": next(iter(verified_result_digests)),
               "cpu_self_s": distribution(cpus), "cpu_children_s": distribution(children),
               "cpu_total_s": distribution([a + b for a, b in zip(cpus, children)]),
               "throughput_per_s": 1 / statistics.mean(timings), "tracemalloc_peaks_bytes": peaks,

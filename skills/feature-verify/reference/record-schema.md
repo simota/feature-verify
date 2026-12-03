@@ -348,34 +348,60 @@ root (`cwd` for old records without `cwd_in_repo`), so the same test in the head
 checkout and a base worktree is one identity.
 Relative `file` spellings with `./` or redundant `/` separators also name the
 same test when comparing runs. The stored JUnit and selector spelling are
-unchanged. Missing paths, different files and projects remain distinct; `..`
-is not collapsed because it may cross a symlink. No current checkout is needed
-to normalize relative spellings, and repeated aliases in one run stay ambiguous.
+unchanged. Missing paths, different files and projects remain distinct. A `..`
+segment cannot be collapsed lexically because it may cross a symlink: a new
+capture resolves it before freezing its identity, while a legacy record without
+that information cannot count. No current checkout is needed to evaluate the
+saved identities, and repeated aliases in one run stay ambiguous.
 Reporters disagree on what a relative `file` is relative to, so when both
 spellings are relative, a pass, a before result or a counterexample matches
 only from a run at the same `cwd_in_repo` (records from before that field
 compare as they always did); a failure, a skip or a second case of that name
 in a head run is still found from any of them.
 
-Absolute paths lexically inside the recorded checkout root are made relative
-without consulting the filesystem. Other absolute spellings, such as a symlinked
-checkout or `/var` versus `/private/var` on macOS, are resolved once during
-capture. Only those runs add `junit_paths_artifact`: an owned `other` artifact
-containing the checkout root, raw JUnit SHA-256 and the complete mapping from
-external absolute spellings to paths inside the checkout. Its ownership, hash,
-XML/root binding and mapping shape must all validate before any identity is used.
-Removing or retargeting an alias, or archiving the report after deleting the
-checkouts, cannot change the captured test identities, failures or proof.
+New captures record `junit_paths_version: 2`. Every distinct nonempty `file`
+spelling is resolved once during capture, including relative paths, `..`, and
+symlinks lexically inside the checkout. A run with file attributes adds an owned
+`other` artifact, `junit_paths_artifact`, containing `version: 2`, the checkout
+`root`, command `cwd`, raw `junit_sha256`, and `paths`, the complete mapping from
+the raw spellings to normalized checkout-relative identities. Its ownership,
+hash, version, XML/root/cwd binding and exact path set must all validate before
+any identity is used. A run without file attributes needs no mapping artifact.
+The version marker prevents a missing snapshot from silently using legacy
+lexical interpretation. Repeated aliases remain separate cases, so duplicate
+results do not become a unique pass.
 
-An external absolute path that cannot be resolved inside the checkout is recorded
-with the run, log and raw JUnit, but the capture exits 3 and that run cannot count.
-Old records with only relative or root-contained absolute paths continue to work.
-Old records with other absolute spellings have no captured mapping: their runs
-are unusable, and the reporter must emit checkout paths and be captured again in
-a new output directory. Re-evaluation never reconstructs a missing mapping from
-the current filesystem or rewrites the original JUnit. Use the updated capture,
-gate and renderer together: older evaluators do not understand this optional
-mapping and cannot provide its protection.
+For a relative spelling, capture checks both the checkout root and command cwd.
+If the existing candidates identify different files, the relative base is
+ambiguous and the run cannot count. If the existing candidates identify one
+regular file inside the checkout, its identity is fixed. Missing ordinary
+relative names may still describe generated or virtual tests: these retain
+their lexical identity and the existing cwd separation only when all candidate
+paths stay inside the checkout, without unresolved parent traversal. Missing
+targets outside the checkout, symlink loops and non-regular sources do not
+qualify for this compatibility rule.
+
+An unbound or ambiguous path is recorded as `null` in the snapshot. Capture keeps
+the run, exit code, log and raw JUnit, exits 3, and the run cannot count. Removing
+or retargeting a source alias, or archiving the report after deleting the
+checkouts, cannot change a complete captured identity. Evaluation never consults
+the current source filesystem or rewrites the original JUnit.
+
+Legacy records retain their old external-absolute snapshot format and safe
+lexical interpretation when read alone. A legacy parent-traversing spelling
+without a captured mapping cannot count. Legacy captures cannot establish the
+new format's complete binding: when file-bearing legacy and version-2 runs of
+the same level are mixed, the legacy runs cannot supply a passing test, repeat,
+before result or falsification for a unit/e2e check, and existing citations cannot be removed while
+those identities are unresolved. This is a comparison gap, not corrupt evidence:
+intact recorded failures still count, including a failure in an uncited repeat
+or an observed mismatch. Adding a new run or declaring NotApplicable cannot
+erase those failures. A clean legacy head run otherwise keeps that level from
+passing. Recapture in a new output directory instead of guessing the missing
+historical filesystem state.
+Legacy records do not acquire protection for internal symlinks that they never
+captured. Use the updated capture, gate and renderer together; older evaluators
+cannot enforce the new version marker or the complete mapping.
 
 ## Resolving violations
 

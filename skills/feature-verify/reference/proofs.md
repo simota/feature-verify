@@ -68,6 +68,9 @@ python3 <skill>/scripts/run_capture.py <out> --level unit --label head --junit o
 The report is checked for freshness like the JUnit file and kept as the run's
 `proofs` and hashed `proofs_artifact`. A missing or malformed report is a
 capture problem: the run counts as a unit run without `proofs`.
+This includes JSON nested beyond the decoder's recursion limit. A malformed
+supplement must not discard a command that already ended: its exit code, log
+and JUnit remain recorded, and an actual head failure still counts as failure.
 
 ## Fixing the statements
 

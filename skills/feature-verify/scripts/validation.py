@@ -346,6 +346,10 @@ def validate_record(record):
                 identifier(run[key], "ART", f"{run['id']}.{key}")
         if "junit_paths_artifact" in run:
             require(run["level"] in AUTOMATED_LEVELS, f"{run['id']}: JUnit file identities belong to unit/e2e runs")
+        if "junit_paths_version" in run:
+            require(type(run["junit_paths_version"]) is int and run["junit_paths_version"] == 2
+                    and run["level"] in AUTOMATED_LEVELS and "junit" in run,
+                    f"{run['id']}: JUnit file identities version must be 2 on a unit/e2e run with JUnit")
         if "proofs" in run or "proofs_artifact" in run:
             require(run["level"] == "unit" and "proofs" in run and "proofs_artifact" in run,
                     f"{run['id']}: a proof report belongs to a unit run, with its captured file")

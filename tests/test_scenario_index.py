@@ -1,4 +1,5 @@
 """Checkpoint lookup scales with captured cases without relaxing unique-test evidence."""
+import json
 import os
 import unittest
 from unittest import mock
@@ -27,6 +28,17 @@ class IndexedScenarios(unittest.TestCase):
         artifact.update(sha256=vrecord.sha256_file(path), bytes=path.stat().st_size)
         run["junit"] = parse_junit(path)
         run["exit_code"] = int(bool(run["junit"]["failures"] or run["junit"]["errors"]))
+        # This fixture rewrites a captured report. Keep its capture-time file
+        # binding consistent too, so the index tests still exercise valid
+        # evidence rather than an unrelated missing-snapshot rejection.
+        paths = vrecord.capture_junit_paths(run["junit"], vrecord.run_root(run), run["cwd"])
+        if paths:
+            snapshot = self.tmp / "rewritten-junit-paths.json"
+            snapshot.write_text(json.dumps({"version": 2, "root": vrecord.run_root(run),
+                                            "cwd": run["cwd"], "junit_sha256": artifact["sha256"],
+                                            "paths": paths}), encoding="utf-8")
+            run["junit_paths_artifact"] = vrecord.register_artifact(
+                self.out, record, snapshot, "other", run=run["id"], commit=run["commit"])["id"]
 
     def select(self, record, selector):
         plan = record["use_cases"][0]
