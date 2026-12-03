@@ -640,22 +640,58 @@ class Review:
         page.goto(self.url())
         page.locator("#criteria-search").fill("AC-001")
         original = page.url
-        with context.expect_page() as opened:
-            page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
-        other = opened.value
-        other.wait_for_load_state("load")
-        require(urlparse(other.url).fragment == "criteria", "Modified criterion link did not open its native target")
-        other.close()
-        require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
-        with context.expect_page() as opened:
-            page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
-        other = opened.value
-        other.wait_for_load_state("load")
-        self.expect(other.locator("#lb-ART-006")).to_be_visible()
-        other.close()
-        require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
-        self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
-        return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True}
+        started, popups = time.monotonic(), []
+        expected_url = self.url(fragment="#criteria")
+        log = self.evidence / "modified-link-events.json"
+
+        def watch(popup):
+            trace = {"expected_url": expected_url, "created_url": popup.url, "events": []}
+            popups.append((popup, trace))
+            def event(kind, **values):
+                trace["events"].append({"event": kind, "seconds": round(time.monotonic() - started, 6), **values})
+            popup.on("framenavigated", lambda frame: event("navigation", url=frame.url)
+                     if frame == popup.main_frame else None)
+            popup.on("domcontentloaded", lambda *_args: event("domcontentloaded", url=popup.url))
+            popup.on("load", lambda *_args: event("load", url=popup.url))
+            popup.on("console", lambda message: event("console", type=message.type, text=message.text)
+                     if message.type in ("error", "warning") else None)
+            popup.on("pageerror", lambda error: event("pageerror", error=str(error)))
+            popup.on("requestfailed", lambda request: event("requestfailed", url=request.url,
+                     resource_type=request.resource_type, failure=request.failure))
+            popup.on("response", lambda response: event("document_response", url=response.url, status=response.status)
+                     if response.request.is_navigation_request() else None)
+
+        context.on("page", watch)
+        try:
+            with context.expect_page() as opened:
+                page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
+            other = opened.value
+            # A current document's load event does not identify the destination
+            # of a newly created tab. Wait for this link's exact URL and load.
+            other.wait_for_url(expected_url, wait_until="load", timeout=8000)
+            popups[-1][1]["loaded"] = {"url": other.url, "ready_state": other.evaluate("document.readyState")}
+            require(urlparse(other.url).fragment == "criteria", "Modified criterion link did not open its native target")
+            other.close()
+            require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
+            expected_url = self.url(fragment="#lb-ART-006")
+            with context.expect_page() as opened:
+                page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
+            other = opened.value
+            other.wait_for_url(expected_url, wait_until="load", timeout=8000)
+            popups[-1][1]["loaded"] = {"url": other.url, "ready_state": other.evaluate("document.readyState")}
+            self.expect(other.locator("#lb-ART-006")).to_be_visible()
+            other.close()
+            require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
+            self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
+            return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
+                    "popup_events": str(log.relative_to(self.root))}
+        finally:
+            context.remove_listener("page", watch)
+            for popup, trace in popups:
+                trace.update(final_url=popup.url, closed=popup.is_closed())
+            log.write_text(json.dumps({"original_url": original, "final_original_url": page.url,
+                                       "popups": [trace for _, trace in popups]}, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
 
     def baseline_observations(self, page, _context):
         """Observe old behavior without treating a historical defect as a gate."""

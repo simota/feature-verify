@@ -11,7 +11,7 @@
 
 新発見の二つの反例は最終runtimeで防止でき、新規21テストは成功した。
 全既存テストを含む最終 `make check` は1060 tests、失敗・error 0、skip 1、
-236.378秒、exit 0で終了し、14 referenceの整合検査も成功した。
+215.767秒、exit 0で終了し、14 referenceの整合検査も成功した。
 主目標のローカル完成条件を満たした。追加で発見したUI検査の問題と修正は後述し、
 同じ最終コードに対する実ブラウザーの結果は[PR #83](https://github.com/simota/feature-verify/pull/83)本文のCI結果欄に記録する。
 100倍高速化、コード半減、過去の全バグの
@@ -106,7 +106,7 @@ reprを残す。
 | CE-1実capture | Failed→Verified、merge=0 | Failedを維持、merge=1、record byte不変 | 反例あり→テストで修正確認 |
 | CE-2実capture | 別命題でVerified | Unverified、base failureは保持 | 反例あり→テストで修正確認 |
 | 新規21 test methods | 502 subtest failures / 0 errors | 失敗0 / errors0 / skip0 | テストで確認 |
-| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 236.378秒 | テストで確認 |
+| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 215.767秒 | テストで確認 |
 | reference整合 | 14 reference、成功 | 14 reference、成功 | 検査で確認 |
 | 修正済みDOMモデルの26操作 | 旧SCRIPTで6 failures / errors0 | 26 tests、失敗・error0 | モデル修正後の差分テスト |
 | 数値生成 | 下記の同じ生成器 | 全期待判定に一致 | テストで確認 |
@@ -208,8 +208,8 @@ UI統合後の最初の測定は、process完了を回収する前に検証proce
 CPU競合の可能性があり比較から棄却した。その記録も保存し、他の検証が止まった
 状態でbase→finalを順番に再測定した値だけを上表へ採用している。
 
-本番Pythonは15737→15786行、testは19605→20133行、開発用は5327→5806行、
-合計40669→41725行（+1056）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
+本番Pythonは15737→15786行、testは19605→20133行、開発用は5327→5842行、
+合計40669→41761行（+1092）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
 物理行を、空行・comment込みで同じ規則で数えた。追加した検証コードも含む。
 Markdown・JSON data・binaryは除外。半減の達成主張はない。
 
@@ -255,6 +255,26 @@ oracleへコピーせず、検査側が読む対象を指定して測る。旧HT
 失敗時のexit 1も維持した。実ブラウザーの最終成否は同じ公開headに対するCIで
 判定し、PR本文にrun URLと結果を固定する。ローカルChromiumはwrapperのみで実体が
 なく、この検査をローカルで成功したとは主張しない。
+
+次の[run 47152211655](https://github.com/simota/feature-verify/actions/runs/47152211655)
+では47 passed / 1 failedとなり、初回の14失敗は全て成功した。同じ修正済みoracleで
+旧HTMLのfile reloadと動画も成功した。読書対象のtopは新旧とも250.984375→
+251.078125px、toolbar高さは183.96875→207.0625px、scrollYは590→613pxだった。
+これはtoolbarの高さ増加を補正して読書位置を保つ動作であり、絶対scrollYの不一致を
+製品の不具合として数えていない。動画は新旧ともduration=3秒、currentTimeが0.1秒を
+超えてからSpaceでpauseした。
+
+残るD20はControl-clickで開いた新tabの画像locatorを取得する際、navigation完了待ち
+で失敗した。popup自身のURL・consoleは元の検査に保存されず、製品の可視化不良か
+待機対象の問題かを、この記録だけで確定できない。単なる再試行で成功へ置き換えず、
+両popupの待機をリンク先の完全URLへの `wait_for_url(..., wait_until="load")` にした。
+[PlaywrightのAPI契約](https://playwright.dev/python/docs/api/class-page#page-wait-for-load-state)
+では `wait_for_load_state` は既に到着したdocumentの状態を待ち、現在のdocumentが
+load済みなら即座に戻る。目的URLも指定することで、検査するdocumentを明確にする。
+新tabのnavigation・load・console・pageerror・request failureと到着後readyStateを
+finallyで保存し、次回失敗の切り分けに使う。可視性、元tabのURL・検索・modal保持の
+assertionは維持し、リトライや強制tab切替は追加していない。47/48のrunは未完成として
+そのまま保存し、この待機変更の最終判定はPR本文の次のCI結果で行う。
 
 ## 8. 再実行
 
@@ -331,7 +351,7 @@ PY
   benchmark_contract_identity.py。前者は失敗log、hash、条件、capture一式を保存する。
 - [証拠一式](integrity-20261204-evidence.zip): baseline/finalの再実行結果・保存した
   artifact・test log、全体検証log、benchmark生sample、history inventory、code count、
-  source manifest。archive内のMANIFEST.jsonで全memberのSHA-256を確認する。
+  source manifest。archive内のMANIFEST.jsonで、MANIFEST自身を除く全証拠memberのSHA-256を確認する。
 
 最終runtimeのSHA-256:
 
