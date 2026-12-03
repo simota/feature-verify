@@ -754,6 +754,7 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .flow-device-panel>h4{font-size:1rem;text-transform:none;letter-spacing:0}
 .flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
 .flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media screen{.sc-source{max-width:100%;overflow-x:auto}}
 """ + FLOW_SVG_CSS + """.flow-steps td,.flow-steps th{font-size:.875rem}
 .flow-rules td{font-size:.875rem;vertical-align:top}.flow-rule-violated b,.flow-rule-still_violated b{color:var(--failed)}
 .flow-rule-fixed b,.flow-rule-held b{color:var(--ok)}.flow-rule-untested b{color:var(--weak)}
@@ -788,7 +789,7 @@ summary::marker{color:var(--accent)}
 border-radius:4px;padding:3px 8px;cursor:pointer;margin-left:6px}.copy.done{color:var(--ok-ink);border-color:var(--ok)}.copy.fail{color:var(--failed-ink);border-color:var(--failed)}
 .to-top{position:fixed;right:20px;bottom:20px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s}
 .to-top.show{opacity:1;pointer-events:auto}
-.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
+.lb{display:none}html:not(.js) .lb:target,.lb.lb-open{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .modal-open{overflow:hidden}
 .lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
@@ -971,6 +972,8 @@ var lbs=all(".lb"),pictureLinks=all("a[href^='#lb-']"),opener=null,modalBackgrou
 // Difference viewers are emitted beside comparisons. Move them outside the inert report shell.
 lbs.forEach(function(box){if(box.parentElement!==d.body)d.body.appendChild(box);});
 function syncModal(box){var opened=box&&box.classList.contains("lb");
+// History API URL updates do not update CSS :target; mirror the active dialog explicitly.
+lbs.forEach(function(item){item.classList.toggle("lb-open",!!opened&&item===box);});
 if(opened){if(modalBackground===null){modalBackground=all(".top,.shell,.to-top,.skip-link").map(function(el){var saved={el:el,inert:el.inert};el.inert=true;return saved;});}
 root.classList.add("modal-open");(box.querySelector("a[href='#close']")||box).focus();}
 else if(modalBackground!==null){modalBackground.forEach(function(saved){saved.el.inert=saved.inert;});modalBackground=null;
@@ -1047,7 +1050,7 @@ else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a
 else if(a==="reset-criteria"){resetCriteria();if(q)q.focus();}
 else if(a==="reset-evidence"){resetEvidence();if(ef.q)ef.q.focus();}
 else if(a==="print")window.print();else if(a==="top")window.scrollTo(0,0);});
-d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb:target");
+d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb.lb-open");
 if(cur){if(e.key==="Escape"){e.preventDefault();show("close");}else if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();
 var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}
 else if(e.key==="Tab"){var f=all("a[href]",cur),k=f.indexOf(d.activeElement);if(f.length){e.preventDefault();
@@ -2114,7 +2117,7 @@ def statechart_block(plan, chosen, t, prefix=None, device_label=None, standalone
                              f'<br><span class="note">{esc(text)}</span></li>')
             parts.append(f'<p class="note">{esc(t["statechart_paths"])}</p><ol class="sc-paths">{"".join(paths)}</ol>')
         parts.append(f'<details{" open" if standalone else ""}><summary>{esc(t["statechart_source"])}</summary>'
-                     f'<pre class="sc-source">{esc(statechart.mermaid(diagram, plan["systems"], title))}</pre></details></figure>')
+                     f'<pre class="sc-source" tabindex="0">{esc(statechart.mermaid(diagram, plan["systems"], title))}</pre></details></figure>')
     return "".join(parts)
 
 

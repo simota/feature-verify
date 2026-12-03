@@ -877,9 +877,30 @@ def parse_proofs(path):
     return {"checker": checker, "theorems": parsed}
 
 
-def flat_text(text):
-    """Text with its whitespace runs as single spaces: how a checker wraps a statement is not its meaning."""
-    return " ".join(text.split())
+PROOF_TEXT_SENSITIVE = re.compile(
+    r'''["'`\\«»{}λ%]|--|/-|-/|:=|=>|\b(?:by|do|match|let|where|if|then|else|with|for|while|calc|have|show|from|fun|suffices|letI|haveI)\b''')
+
+
+def same_proof_statement(declared, reported, checker):
+    """Compare report text, never infer general semantic equivalence from whitespace.
+
+    Preserve ordinary Lean printer wrapping only in plain text. Literals, escaped
+    or quoted syntax, comments and layout constructs require exact text, as do
+    other checkers. This is a conservative text guard, not a Lean parser: custom
+    syntax/notation and the wrapper's faithful printing remain trusted.
+    """
+    if declared == reported:
+        return True
+    if checker != "lean4":
+        return False
+    for text in (declared, reported):
+        if PROOF_TEXT_SENSITIVE.search(text):
+            return False
+        # Lean accepts spaces, LF and CRLF, not tabs, lone CR or Unicode spaces.
+        plain = text.replace("\r\n", "\n")
+        if any(char.isspace() and char not in " \n" for char in plain):
+            return False
+    return " ".join(declared.split()) == " ".join(reported.split())
 
 
 def without_fields(junit, fields):
@@ -1596,8 +1617,8 @@ def _proof_status(check, criterion, record, runs, invalid, index, status):
             return "weak", f"{r['id']} recorded no proof report for theorem {name}; capture it with --proof-report"
         if theorem is None:
             return "weak", f"{r['id']}'s proof report has no theorem {name}"
-        if flat_text(theorem["statement"]) != flat_text(declared[name]):
-            return "weak", f"theorem {name} in {r['id']} states {flat_text(theorem['statement'])!r}, not the declared statement"
+        if not same_proof_statement(declared[name], theorem["statement"], r["proofs"]["checker"]):
+            return "weak", f"theorem {name} in {r['id']} states {theorem['statement']!r}, not the declared statement"
         allowed = PROOF_AXIOMS.get(r["proofs"]["checker"], ())
         extra = [a for a in theorem["axioms"] if a not in allowed]
         if extra:

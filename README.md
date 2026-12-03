@@ -363,6 +363,14 @@ Missing or changed artifacts also prevent deleting or editing existing evidence
 citations until their integrity is restored; new citations and explanations can
 still be added.
 
+Fixed performance budgets compare numbers in the same exact decimal domain as
+the evaluator. A large integer and float that Python considers equal cannot
+silently replace different limits; equal decimal values such as `1` and `1.0`
+still match. Proof reports keep literal text, comments and layout-sensitive
+forms exact. Ordinary plain Lean printer wrapping remains supported; other
+checker names require identical statement text. This audits the captured text,
+not arbitrary Lean syntax or a wrapper's honesty (see the proof reference).
+
 Hashes detect changed evidence relative to the record; they are not signatures
 or an independent attestation. A party that can edit both the record and the
 files can fabricate a self-consistent bundle. Use a trusted local or disposable
@@ -389,6 +397,34 @@ make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
 
 Behaviour cases for the skill text itself live in `evals/cases.json`
 (see `evals/README.md`); they run against a model only on request.
+
+### Contract identity regression campaign
+
+The [2026-12-04 integrity report](docs/integrity-20261204.md) records the fixed
+baseline, two counterexamples, generated properties, bounded merge sequences,
+compatibility checks and measured costs. The same new test code can audit the
+old runtime and the corrected runtime:
+
+```sh
+python3 scripts/verify_contract_identity.py --scripts /absolute/path/to/base/skills/feature-verify/scripts --expect vulnerable --out /absolute/path/to/evidence/base
+python3 scripts/verify_contract_identity.py --scripts /absolute/path/to/updated/skills/feature-verify/scripts --expect protected --out /absolute/path/to/evidence/updated
+```
+
+Run the updated checkout's script for both commands; each output directory must
+be new. It saves captured evidence, source hashes, seeded generator parameters,
+counterexample results and the unittest log. `--expect vulnerable` requires
+the old implementation to reproduce both mistakes and fail the new properties;
+it does not call those failures a successful verification. The proof fixture
+tests report auditing, without claiming to execute a Lean kernel.
+
+For isolated budget and proof-check costs, run
+`python3 scripts/benchmark_contract_identity.py --scripts /absolute/path/to/revision/skills/feature-verify/scripts`.
+Keep `--samples 7 --batch 200 --metrics 50` identical and run revisions
+sequentially without other tests. Compare input digests and the valid controls'
+result digests. The two invalid workloads intentionally change acceptance to
+refusal, so their result digests differ. Wall and CPU samples and separately
+measured Python allocation peaks cover initialized helpers only, excluding
+capture, evidence I/O and rendering.
 
 ### Performance measurements
 
