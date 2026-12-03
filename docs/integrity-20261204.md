@@ -11,9 +11,9 @@
 
 新発見の二つの反例は最終runtimeで防止でき、新規21テストは成功した。
 全既存テストを含む最終 `make check` は1060 tests、失敗・error 0、skip 1、
-215.767秒、exit 0で終了し、14 referenceの整合検査も成功した。
-主目標のローカル完成条件を満たした。追加で発見したUI検査の問題と修正は後述し、
-同じ最終コードに対する実ブラウザーの結果は[PR #83](https://github.com/simota/feature-verify/pull/83)本文のCI結果欄に記録する。
+213.769秒、exit 0で終了し、14 referenceの整合検査も成功した。
+主目標の完成条件を満たし、追加で固定したUIの48項目も候補25d3a5cで全て成功した。
+問題の切り分けと修正は後述する。証拠を統合した最終headに対するCIの結果は[PR #83](https://github.com/simota/feature-verify/pull/83)本文のCI結果欄に記録する。
 100倍高速化、コード半減、過去の全バグの
 PBT化は指定されていないため、今回の達成条件にはしていない。
 
@@ -106,7 +106,7 @@ reprを残す。
 | CE-1実capture | Failed→Verified、merge=0 | Failedを維持、merge=1、record byte不変 | 反例あり→テストで修正確認 |
 | CE-2実capture | 別命題でVerified | Unverified、base failureは保持 | 反例あり→テストで修正確認 |
 | 新規21 test methods | 502 subtest failures / 0 errors | 失敗0 / errors0 / skip0 | テストで確認 |
-| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 215.767秒 | テストで確認 |
+| 全体make check | 1039 tests / 失敗・error0 / skip1 / 221.147秒 | 1060 tests / 失敗・error0 / skip1 / 213.769秒 | テストで確認 |
 | reference整合 | 14 reference、成功 | 14 reference、成功 | 検査で確認 |
 | 修正済みDOMモデルの26操作 | 旧SCRIPTで6 failures / errors0 | 26 tests、失敗・error0 | モデル修正後の差分テスト |
 | 数値生成 | 下記の同じ生成器 | 全期待判定に一致 | テストで確認 |
@@ -154,7 +154,8 @@ atomic_refusalの6操作、長さ3の全6³列。各遷移で受理/拒否、十
 失敗と最終runtimeでの成功を確認済み。関連履歴を、この2件以外の「全過去バグ
 PBT化済み」へ水増ししていない。後述するUI製品不具合2件は既存ブラウザー回帰と
 修正したDOMモデルで保護し、PBT化済みへ数えない。CI起動設定1件と検査側の
-CSP待機・読み位置判定の修正も別項目として記録する。
+CSP待機・読み位置判定・select操作のfocus・popup状態の観測の修正も、
+製品不具合やPBT化済み件数とは別項目として記録する。
 
 ## 6. 不変条件・論証・未解決
 
@@ -208,9 +209,10 @@ UI統合後の最初の測定は、process完了を回収する前に検証proce
 CPU競合の可能性があり比較から棄却した。その記録も保存し、他の検証が止まった
 状態でbase→finalを順番に再測定した値だけを上表へ採用している。
 
-本番Pythonは15737→15786行、testは19605→20133行、開発用は5327→5842行、
-合計40669→41761行（+1092）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
+本番Pythonは15737→15786行、testは19605→20133行、開発用は5327→6337行、
+合計40669→42256行（+1587）。全保守対象のpy/js/cjs/mjs/sh/yml/yamlとMakefileの
 物理行を、空行・comment込みで同じ規則で数えた。追加した検証コードも含む。
+docs配下のmobile操作実験82行とCDP adapterの対照実験113行も開発用へ計上した。
 Markdown・JSON data・binaryは除外。半減の達成主張はない。
 
 ### CI起動で見つかった既存設定の修正
@@ -265,22 +267,85 @@ oracleへコピーせず、検査側が読む対象を指定して測る。旧HT
 超えてからSpaceでpauseした。
 
 残るD20はControl-clickで開いた新tabの画像locatorを取得する際、navigation完了待ち
-で失敗した。popup自身のURL・consoleは元の検査に保存されず、製品の可視化不良か
-待機対象の問題かを、この記録だけで確定できない。単なる再試行で成功へ置き換えず、
-両popupの待機をリンク先の完全URLへの `wait_for_url(..., wait_until="load")` にした。
-[PlaywrightのAPI契約](https://playwright.dev/python/docs/api/class-page#page-wait-for-load-state)
-では `wait_for_load_state` は既に到着したdocumentの状態を待ち、現在のdocumentが
-load済みなら即座に戻る。目的URLも指定することで、検査するdocumentを明確にする。
-新tabのnavigation・load・console・pageerror・request failureと到着後readyStateを
-finallyで保存し、次回失敗の切り分けに使う。可視性、元tabのURL・検索・modal保持の
-assertionは維持し、リトライや強制tab切替は追加していない。47/48のrunは未完成として
-そのまま保存し、この待機変更の最終判定はPR本文の次のCI結果で行う。
+で失敗した。元の検査にはpopup自身のURL・consoleがなく、この記録だけでは原因を
+確定できなかった。そこで両popupの完全URL待機とイベント記録を追加し、次に失敗時
+だけのCDP診断を追加した。以下の失敗を消去せず、仮説と判断を保存した。
+
+| run / head | 観測 | 判断 |
+|---|---|---|
+| [47156364565](https://github.com/simota/feature-verify/actions/runs/47156364565) / 0d10b13 | 47/48。画像popupはPlaywright上でabout:blankのまま8秒を超過 | 完全URL待機だけでは解消しない。mediaのERR_ABORTEDは成功popupにもあり、原因とは断定しない |
+| [47158480329](https://github.com/simota/feature-verify/actions/runs/47158480329) / 0e59f60 | 47/48。D20は成功し失敗時診断は発火せず。代わりにmobileの2回目のselect後のfocus検査が失敗 | D20の成功経路は同一なので解決と数えない。selectの実操作条件を別に調査する |
+| [47160482570](https://github.com/simota/feature-verify/actions/runs/47160482570) / 87f9cec | 47/48。D20は5回必須の1回目成功、2回目失敗。残りは実行せず。CDPは目的URL・complete・lb-openを観測した一方、PlaywrightのURLは採取前後ともabout:blank | 同じpopupの保持状態と実documentが食い違う反例を得た。成功するまでの再試行で救済しない |
+| [47165931228](https://github.com/simota/feature-verify/actions/runs/47165931228) / e0b56ca | 47/48。D20の1回目・最初のCtrl-clickでpage eventの30秒待機が失敗。popup記録は空、CDP observerと8対照検査は未到達 | 実tabが未生成だったのか通知が欠落したのかを、この記録では判別できない。タブ生成の観測も実browserへ移す |
+| [47175420803](https://github.com/simota/feature-verify/actions/runs/47175420803) / 25d3a5c | 48/48。別tabの生成から実documentまで公開CDPで観測。D20の5回全てと、先に実行する8可視性対照・誤URL拒否が成功 | この条件で修正を支持。過去の失敗runは成功へ変更せず、最終統合headでも全gateを再実行する |
+
+87f9cecのCDP採取は開始から8.707488秒後である。実状態との不一致は示すが、旧runが
+8秒以内にloadしたことや5秒以内に可視だったことは遡って証明しない。また
+display:flexだけで可視性全体を確認したとは扱わない。driver内部の初期化raceの
+具体的原因は未確定である。
+
+最終検査では、両popup・全5回を同じCDP観測へ統一した。元pageのbrowserContextIdと
+click前のtarget集合を取得し、一度のControl-clickで新しく作られた同一contextの
+通常pageが30秒以内にちょうど1件であることを要求する。PlaywrightのPage通知は
+診断として記録するが、生成の合否は実browserのTarget.getTargetsで判定する。
+選んだtarget IDへTarget.attachToTargetで接続し、Target.sendMessageToTargetと
+Target.receivedMessageFromTargetを使ってRuntime評価の応答を受ける。外側のACKを
+評価結果にせず、session IDと単調増加するrequest IDを照合し、不正応答を拒否する。
+
+同じRuntime評価から完全URL、readyState、対象数、接続状態、native checkVisibility、
+computed visibility、bounding rectangleを取得する。目的URLとcompleteを8秒以内、
+画像はさらに5秒以内に対象1件・接続済み・可視・幅高さが正であることを要求する。
+可視性のsnapshotでもURLとcompleteを再確認し、重複要素は即失敗、欠損・不正型・
+非有限geometry・評価例外・期限後の応答も拒否する。
+
+[Playwrightの可視性契約](https://playwright.dev/python/docs/actionability#visible)に合わせ、
+opacity:0は可視、display:none・visibility:hidden・零寸法は不可視とする。この通常の
+light DOM上のflex要素での対応であり、任意selectorやdisplay:contents一般の同値性は
+主張しない。別の一時pageで先に8条件（通常、opacity:0、display:none、visibility:hidden、
+幅0、高さ0、対象なし、重複）と誤URL拒否を同じ判定器で検査する。製品DOMは
+書き換えず、CSP回避flagをfalseのまま保ち、元tabのURL・検索・modal保持のassertion、
+同じpage/contextで5回全て必須、失敗時exit 1を維持した。対照も同じtarget照会・
+転送・Runtime判定を通し、対照自体のエラーを期待した不可視として扱わない。
+各popupの終了時には対象を閉じ、元の集合以外の通常pageが残らないことを確認する。
+
+読み込み中に限り、整数code=-32000と完全一致するmessage
+`Cannot find default execution context` の組を準備中として扱う。
+[対象V8実装](https://chromium.googlesource.com/v8/v8/+/refs/tags/15.1.206.8-pgo/src/inspector/v8-runtime-agent-impl.cc)
+で、これはJavaScript評価前に既定contextがまだ存在しない応答である。待つ場合も
+同じtarget・同じ8秒の期限を維持する。clickの再試行、別targetへの差し替え、期限の
+リセット、tabのforeground化は行わない。他のprotocol error、評価例外、CSP拒否、
+可視性検査や対照内のcontext欠損は不合格にする。応答の型とmessageの厳密な区別は、
+独立した6件のin-memory adapter対照でも確認した。この6件は実browser検査ではない。
+
+使用する[公開CDPのTarget転送API](https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Target.pdl)
+はdeprecatedであり、将来の版への互換性は保証していない。Playwright 1.62.0の
+CDPSession.sendには外側の呼出しを中断するtimeout引数がない。全体のCI期限は維持し、
+遅れて返った結果を期限内成功へ採用しないが、通信自体の8秒・30秒での強制中断は
+保証しない。実ブラウザーで確認した版はChromium 151.0.7922.34である。
+
+候補25d3a5cでは、5回の計10popupが全て成功し、各targetの閉鎖も確認した。
+最大の生成待ちは0.267015秒、target発見後のload待ちは0.516376秒、load後の
+可視性確認は0.015903秒だった。3popupでは、実documentが目的URL・completeに
+達した成功時にもPlaywrightのPage一覧が空、またはURLがabout:blankだった。
+このrun内で観測方法の差を確認できた。全47 Runtime commandで上記の既定context欠損は
+0件だったため、この待機分岐を実browserでも通過したとは数えない。
+
+mobileのselectは、focusせずvalueを変える検査操作とscroll spyの相互作用を調べた。
+実製品SCRIPTと既存DOMモデルで、未focus時にはscroll処理が選択を現在sectionへ戻し、
+selector/buttonにfocusがある場合は選択を保つ操作列を再現した。固定geometry・3件の
+criteria・同期animation frameの実験であり、失敗した実ブラウザー内の実行順そのものを
+記録したわけではない。検査はselectorへfocusして選択する操作へ修正し、既存の到着先
+とfocus assertionを保持した。製品のscroll spyは変更していない。
+
+候補25d3a5cの実ブラウザー判定は上記runに固定し、5回それぞれの観測と判定器の
+対照検査をartifactへ保存した。証拠を統合した最終headのCI結果はPR本文へ固定し、
+候補の成功だけを最終headの実行結果へ置き換えない。
 
 ## 8. 再実行
 
 更新版checkoutから、基準worktreeを別の絶対pathに用意する。
 下記のplaceholderは実際のpathへ置換し、writable-scratchの親は事前に存在する
-書き込み可能なdirectoryを指定する。
+書き込み可能なdirectoryを指定する。結果の出力先の親directoryも先に作成する。
 
 ```sh
 git worktree add --detach /absolute/path/to/base f6d47362c5e9eb40d5a7f1de0d59eb0e80bf5d8c
@@ -288,6 +353,7 @@ verify_scratch=$(mktemp -d /absolute/path/to/writable-scratch/feature-verify.XXX
 export TMPDIR="$verify_scratch"
 export FEATURE_VERIFY_STATE_DIR="$verify_scratch"
 export PYTHONDONTWRITEBYTECODE=1
+mkdir -p /absolute/path/to/results
 
 python3 scripts/verify_contract_identity.py --scripts /absolute/path/to/base/skills/feature-verify/scripts --expect vulnerable --out /absolute/path/to/results/base
 python3 scripts/verify_contract_identity.py --expect protected --out /absolute/path/to/results/final
@@ -297,12 +363,30 @@ python3 scripts/benchmark_contract_identity.py --scripts /absolute/path/to/base/
 python3 scripts/benchmark_contract_identity.py --samples 7 --batch 200 --metrics 50 > /absolute/path/to/results/benchmark-final.json
 ```
 
-UIは同じheadのPRでBrowser UI review workflowを実行する。または、そのworkflowと
-同じPlaywright/Chromium、ffmpeg、フォントを用意して以下を実行する。
+UIは同じheadのPRでBrowser UI review workflowを実行し、fixture-manifest.jsonの
+base_commitが `f6d47362c5e9eb40d5a7f1de0d59eb0e80bf5d8c` と一致することも確認する。
+PR用workflowはその時点のbase.shaを使うため、後日mainが進んだ場合の比較元は自動で
+固定されない。workflow_dispatchを使う場合はbase_refへ上記SHAを指定する。
+または、そのworkflowと同じPlaywright 1.62.0 / Chromium 151.0.7922.34、ffmpeg、
+フォントを用意して以下を実行する。
 
 ```sh
 python3 scripts/ui_review_fixtures.py --base f6d47362c5e9eb40d5a7f1de0d59eb0e80bf5d8c --out /absolute/path/to/ui-evidence
 python3 scripts/ui_browser_check.py --reports /absolute/path/to/ui-evidence
+```
+
+mobileのscroll interleaving実験は、Nodeがある更新版checkoutから次で再実行する。
+
+```sh
+python3 docs/integrity-20261204-experiments/mobile-jump-spy-experiment.py --repo /absolute/path/to/feature-verify --output /absolute/path/to/results/mobile-jump-spy-experiment.json
+```
+
+CDP adapterの6件の決定的対照は、browserを起動せずに次で再実行する。外側ACKと
+内側結果の区別、待機対象errorの完全一致、類似errorの拒否だけを検証する。
+target生成、DOM可視性、cleanup、実Playwrightのevent配送をこの実験で確認したとは扱わない。
+
+```sh
+python3 docs/integrity-20261204-experiments/cdp-transport-controls.py --repo /absolute/path/to/feature-verify --output /absolute/path/to/results/cdp-transport-controls.json
 ```
 
 lightboxの修正済みDOMモデルによる旧SCRIPTの検出力は、更新版checkoutから次で
@@ -351,7 +435,23 @@ PY
   benchmark_contract_identity.py。前者は失敗log、hash、条件、capture一式を保存する。
 - [証拠一式](integrity-20261204-evidence.zip): baseline/finalの再実行結果・保存した
   artifact・test log、全体検証log、benchmark生sample、history inventory、code count、
-  source manifest。archive内のMANIFEST.jsonで、MANIFEST自身を除く全証拠memberのSHA-256を確認する。
+  source manifest。UIで棄却した仮説、実状態との不一致、mobile操作実験も保持する。
+  archive内のMANIFEST.jsonで、MANIFEST自身を除く全証拠memberのSHA-256を確認する。
+
+archiveの各証拠とmanifestの一致は、checkoutから次で確認できる。これは破損・変更の
+検出であり、独立した署名者によるattestationではない。
+
+```sh
+python3 - <<'PY'
+import hashlib, json, zipfile
+with zipfile.ZipFile('docs/integrity-20261204-evidence.zip') as archive:
+    expected = json.loads(archive.read('MANIFEST.json'))['files']
+    assert set(archive.namelist()) == set(expected) | {'MANIFEST.json'}
+    for name, digest in expected.items():
+        assert hashlib.sha256(archive.read(name)).hexdigest() == digest, name
+    print('verified', len(expected), 'evidence members')
+PY
+```
 
 最終runtimeのSHA-256:
 
@@ -369,7 +469,11 @@ PY
 数値の主張は有効なrecord/fragmentを通常のmergeへ渡す範囲。証拠とrecordの両方を
 直接書き換えられる主体への署名・独立attestationは追加していない。proof報告を
 作るwrapperの忠実さ、fixed theoremが利用者の要求を表すこと、任意custom notationの
-意味同一性、Python3.9実機、macOS、実Lean、音声合成skipはローカル未確認。
+意味同一性、macOS、実Lean、音声合成skipは未確認。
+Python3.9と3.12は[候補25d3a5cのCI](https://github.com/simota/feature-verify/actions/runs/47175421002)
+でも各1060 tests・失敗/error 0・skip19を確認した。CIにないffmpeg等でskipした18件は、
+同じruntimeのローカル検証で成功したことを個別のtest名で照合した。音声合成の1件は
+未実行のまま。PR本文に記録する最終headの成否と、候補版でのこの実測を混同しない。
 既知のselector曖昧化と同一atomic merge中間状態の仕様判断は変更していない。
 
 採用した行動規則と今回の適用結果:
@@ -389,6 +493,12 @@ PY
    読み位置・動画の旧HTMLにも同じ新oracleを適用する検査を追加した。
 7. **測定processの終了を確認してから次へ進む。** CPU競合の可能性がある標本を
    比較から除外し、終了コード0を回収してから次の測定を開始する手順で取り直した。
+8. **間欠失敗は成功するまでやり直さず、観測先を分離する。** D20の保持状態と実documentを
+   同じpopupで比較し、不一致を採取した。成功・失敗とも実documentを観測する方式へ
+   統一し、同じ期限と5回全必須、判定器自身の正負の対照検査で確認する。
+9. **自動操作に人の操作条件が含まれるか確認する。** mobileのselectでfocusを伴わない
+   操作を発見し、scrollとの操作順を実製品SCRIPTで再現した。focusを明示した実操作と
+   到着先の既存assertionを一緒に検査する。
 
 最終全体検証のログは証拠archiveのfinal-make-check.logに保存した。
 本作業の完了後に任意Lean構文の意味同一性まで拡張する場合は、標準のprinter設定を

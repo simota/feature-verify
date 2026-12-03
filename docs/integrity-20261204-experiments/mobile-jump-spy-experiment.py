@@ -74,7 +74,7 @@ record = {
     "observations": json.loads(result.stdout) if result.returncode == 0 else None,
     "stdout": result.stdout,
     "stderr": result.stderr,
-    "rerun": "python3 mobile-jump-spy-experiment.py --repo /path/to/feature-verify --output mobile-jump-spy-experiment.json",
+    "rerun": "python3 docs/integrity-20261204-experiments/mobile-jump-spy-experiment.py --repo /path/to/feature-verify --output mobile-jump-spy-experiment.json",
 }
 args.output.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(json.dumps({"exit_code": result.returncode, "observations": record["observations"],
