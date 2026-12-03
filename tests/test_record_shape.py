@@ -81,3 +81,26 @@ class ArtifactUseCaseShape(unittest.TestCase):
         code, message = fixtures.quiet(fixtures.render.main, str(self.out))
         self.assertEqual(code, 0, message)
         self.assertEqual(loaded["artifacts"][0]["kind"], "log")
+
+
+class JUnitIdentityVersionShape(unittest.TestCase):
+    setUp = hardening.EvidenceGate.setUp
+    add_run = hardening.EvidenceGate.add_run
+
+    def test_version_marker_is_typed_and_requires_an_automated_junit_run(self):
+        run = self.add_run()
+        for value in (None, True, False, 0, 1, 2.0, 3, "2", [], {}):
+            with self.subTest(version=value):
+                run["junit_paths_version"] = value
+                with self.assertRaisesRegex(vrecord.RecordError, "identities version"):
+                    vrecord.save(self.out, self.data)
+        run["junit_paths_version"] = 2
+        vrecord.save(self.out, self.data)
+        self.assertEqual(vrecord.load(self.out)["runs"][0]["junit_paths_version"], 2)
+        run["level"] = "output"
+        with self.assertRaisesRegex(vrecord.RecordError, "identities version"):
+            vrecord.save(self.out, self.data)
+        run["level"] = "unit"
+        run.pop("junit")
+        with self.assertRaisesRegex(vrecord.RecordError, "identities version"):
+            vrecord.save(self.out, self.data)

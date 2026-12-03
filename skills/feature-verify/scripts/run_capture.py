@@ -17,11 +17,12 @@ The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
 argv, exit code, duration, the combined stdout/stderr log, and the parsed
 JUnit XML at PATH. Results the agent types by hand are never evidence.
-An absolute JUnit file path outside the checkout's lexical root is resolved
-once here. Its mapping to a path inside the checkout is stored in a hashed
-`junit_paths_artifact`, bound to the raw XML and checkout root; later evaluation
-does not read checkout symlinks. Unresolvable paths keep the run but make it
-unusable. Ordinary relative and root-contained absolute paths need no mapping.
+Every nonempty JUnit file path is bound once here, including relative paths,
+parent traversals and symlinks inside the checkout. Its mapping to a path inside
+the checkout is stored in a hashed version-2 `junit_paths_artifact`, bound to
+the raw XML, checkout root and command cwd; later evaluation does not read
+checkout symlinks. Unresolvable or ambiguous paths keep the run but make it
+unusable. Runs without file attributes need no mapping artifact.
 
 Dirty: a changed tracked file, or an untracked file the repository does not
 ignore (a test or source file not committed yet), makes the run dirty, and a
@@ -1255,7 +1256,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                       f"({wall:.1f}-{ended:.1f})")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
-                junit_paths = capture_junit_paths(results, str(own))
+                junit_paths = capture_junit_paths(results, str(own), str(cwd))
                 if any(path is None for path in junit_paths.values()):
                     junit_path_problem = ("a JUnit file identity could not be bound to the checkout; "
                                           "capture again with paths inside the checkout in a new output directory")
@@ -1361,6 +1362,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                                run=run_id, commit=commit)["id"]
                 if results is not None:
                     run["junit"] = results
+                    run["junit_paths_version"] = 2
                 if junit_problem:
                     run["junit_problem"] = junit_problem
                 if captured_junit is not None:
@@ -1368,7 +1370,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
                 if junit_paths:
                     kept = scratch / "junit-paths.json"
-                    kept.write_text(json.dumps({"root": str(own), "junit_sha256": sha256_file(captured_junit),
+                    kept.write_text(json.dumps({"version": 2, "root": str(own), "cwd": str(cwd),
+                                                "junit_sha256": sha256_file(captured_junit),
                                                 "paths": junit_paths}), encoding="utf-8")
                     run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,
                                                                     run=run_id, commit=commit,
