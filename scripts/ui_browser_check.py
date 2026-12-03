@@ -985,29 +985,91 @@ class Review:
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
     def modified_links(self, page, context):
-        page.goto(self.url())
-        page.locator("#criteria-search").fill("AC-001")
-        original = page.url
-        with context.expect_page() as opened:
-            page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
-        other = opened.value
-        other.bring_to_front()
-        other.wait_for_url(self.url(fragment="#criteria"), wait_until="load")
-        require(urlparse(other.url).fragment == "criteria", "Modified criterion link did not open its native target")
-        other.close()
-        page.bring_to_front()
-        require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
-        with context.expect_page() as opened:
-            page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
-        other = opened.value
-        other.bring_to_front()
-        other.wait_for_url(self.url(fragment="#lb-ART-006"), wait_until="load")
-        self.expect(other.locator("#lb-ART-006")).to_be_visible()
-        other.close()
-        page.bring_to_front()
-        require(not page.locator(".lb.is-open").count(), "Modified image link opened a modal in the original tab")
-        self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
-        return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True}
+        diagnostic = {"check": "D20-modified-links", "preconditions": [], "popups": []}
+        page.on("popup", lambda popup: diagnostic["popups"].append({"url_at_event": popup.url}))
+        page.add_init_script("""(() => {
+          const entries=window.__uiModifiedEvents=[];
+          const describe=e=>e?{tag:e.tagName,id:e.id,class:e.getAttribute&&e.getAttribute('class')}:null;
+          function record(event,phase){
+            const target=event.target instanceof Element?event.target:null,anchor=target&&target.closest('a[href]');
+            entries.push({step:window.__uiModifiedStep||'setup',type:event.type,phase,time:performance.now(),
+              ctrlKey:event.ctrlKey,metaKey:event.metaKey,shiftKey:event.shiftKey,altKey:event.altKey,
+              button:event.button,buttons:event.buttons,isTrusted:event.isTrusted,defaultPrevented:event.defaultPrevented,
+              clientX:event.clientX,clientY:event.clientY,key:event.key,code:event.code,
+              href:anchor&&anchor.getAttribute('href'),resolvedHref:anchor&&anchor.href,target:describe(target),
+              active:describe(document.activeElement),focused:document.hasFocus(),visibility:document.visibilityState,
+              userActivation:navigator.userActivation?{active:navigator.userActivation.isActive,ever:navigator.userActivation.hasBeenActive}:null});
+            if(entries.length>120)entries.shift();
+          }
+          ['pointerdown','pointerup','mousedown','mouseup','click','keydown','keyup'].forEach(type=>{
+            document.addEventListener(type,event=>{
+              record(event,'capture');setTimeout(()=>record(event,'after-dispatch'),0);
+            },{capture:true,passive:true});
+            window.addEventListener(type,event=>record(event,'window-bubble'),{passive:true});
+          });
+        })();""")
+
+        def foreground_link(link, step):
+            # Establish an observable foreground tab before native activation,
+            # both on entry and after closing a popup. Creating a Page after
+            # another context closes is not itself a focus assertion.
+            diagnostic["preconditions"].append(page.evaluate("""step=>({step,phase:'before-activation',
+              url:location.href,focused:document.hasFocus(),visibility:document.visibilityState})""", step))
+            page.bring_to_front()
+            page.wait_for_function("() => document.visibilityState==='visible' && document.hasFocus()")
+            link.scroll_into_view_if_needed()
+            link.hover()
+            state = link.evaluate("""(e,step)=>{
+              window.__uiModifiedStep=step;
+              const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+              return {step,phase:'ready',url:location.href,focused:document.hasFocus(),visibility:document.visibilityState,
+                href:e.getAttribute('href'),rect:{left:r.left,top:r.top,width:r.width,height:r.height},
+                hit:{tag:hit&&hit.tagName,id:hit&&hit.id,href:hit&&hit.closest('a[href]')&&hit.closest('a[href]').getAttribute('href')},
+                hitsTarget:!!hit&&(hit===e||e.contains(hit))};
+            }""", step)
+            diagnostic["preconditions"].append(state)
+            require(state["focused"] and state["visibility"] == "visible" and state["hitsTarget"],
+                    "The native modified-click source is not active and hittable: " + repr(state))
+
+        try:
+            page.goto(self.url())
+            diagnostic["initial"] = page.evaluate("""() => ({url:location.href,
+              focused:document.hasFocus(),visibility:document.visibilityState})""")
+            page.bring_to_front()
+            page.wait_for_function("() => document.visibilityState==='visible' && document.hasFocus()")
+            page.locator("#criteria-search").fill("AC-001")
+            original = page.url
+            for step, selector, fragment in (
+                    ("criterion", '.tally a[data-vf="Failed"]', "#criteria"),
+                    ("image", '#AC-001 a[href="#lb-ART-006"]', "#lb-ART-006")):
+                link = page.locator(selector).first
+                foreground_link(link, step)
+                with context.expect_page() as opened:
+                    link.click(modifiers=["Control"])
+                other = opened.value
+                other.bring_to_front()
+                other.wait_for_url(self.url(fragment=fragment), wait_until="load")
+                require(urlparse(other.url).fragment == fragment[1:], "Modified link did not open its native target")
+                if step == "image":
+                    self.expect(other.locator("#lb-ART-006")).to_be_visible()
+                other.close()
+                page.bring_to_front()
+                require(page.url == original and self.visible_ids(page) == ["AC-001"],
+                        "Modified link changed the original report")
+                self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
+                require(not page.locator(".lb.is-open").count(), "Modified link opened a modal in the original tab")
+            return {"control_click_criterion": "new tab", "control_click_image": "new tab",
+                    "source_tab_activated_and_hit_tested": True, "original_view_retained": True}
+        finally:
+            try:
+                diagnostic["events"] = page.evaluate("window.__uiModifiedEvents||[]")
+                diagnostic["final"] = page.evaluate("""() => ({url:location.href,focused:document.hasFocus(),
+                  visibility:document.visibilityState,query:document.getElementById('criteria-search')?.value,
+                  selectedVerdict:document.querySelector('.tally a[aria-current]')?.getAttribute('data-vf')||null})""")
+                diagnostic["open_pages"] = [item.url for item in context.pages]
+            except Exception as error:
+                diagnostic["read_error"] = str(error)
+            self.diagnostics.append(diagnostic)
 
     def baseline_observations(self, page, _context):
         """Observe old behavior without treating a historical defect as a gate."""
