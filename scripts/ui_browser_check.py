@@ -37,6 +37,10 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+class PopupContextPending(Exception):
+    """The selected target has no default V8 execution context yet."""
+
+
 def observe_until(read, accepts, message, timeout=8):
     """Poll browser observations without evaluating a string inside the page's CSP."""
     deadline = time.monotonic() + timeout
@@ -638,10 +642,149 @@ class Review:
                 "magnification": "200%-equivalent reflow; native browser zoom not operated", "long_criteria": 50,
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
-    def _popup_observation(self, session, expected_url, deadline):
+    def _popup_targets(self, browser_session, context_id):
+        response = browser_session.send("Target.getTargets")
+        targets = response.get("targetInfos") if isinstance(response, dict) else None
+        require(isinstance(targets, list) and all(isinstance(item, dict) and
+                isinstance(item.get("targetId"), str) and item["targetId"] and
+                isinstance(item.get("type"), str) for item in targets), "Invalid CDP target list: %r" % response)
+        require(len({item["targetId"] for item in targets}) == len(targets), "Duplicate CDP target IDs")
+        return [item for item in targets if item.get("browserContextId") == context_id]
+
+    def _new_popup_targets(self, targets, previous):
+        return [item for item in targets if item["targetId"] not in previous and
+                item["type"] == "page" and item.get("subtype", "") == ""]
+
+    def _find_popup_target(self, browser_session, context_id, trace, deadline):
+        previous = {item["targetId"] for item in trace["targets_before"]}
+        trace["target_deadline"] = deadline
+        polls = trace.setdefault("target_polls", [])
+        while True:
+            require(time.monotonic() < deadline, "No new popup target within 30 seconds")
+            targets = self._popup_targets(browser_session, context_id)
+            new = self._new_popup_targets(targets, previous)
+            polls.append({"observed_at": time.monotonic(), "targets": targets, "new_normal_pages": new})
+            require(time.monotonic() <= deadline, "Popup target discovered after its deadline")
+            require(len(new) <= 1, "Modified link created multiple new page targets")
+            if new:
+                trace["target"] = new[0]
+                return
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+
+    def _popup_runtime(self, browser_session, context_id, trace, params, deadline):
+        require(time.monotonic() < deadline, "Popup transport deadline expired")
+        if "session_id" not in trace:
+            attached = browser_session.send("Target.attachToTarget", {"targetId": trace["target"]["targetId"], "flatten": False})
+            require(isinstance(attached.get("sessionId"), str) and attached["sessionId"], "Missing popup CDP session")
+            trace["session_id"] = attached["sessionId"]
+        self._popup_command_id = getattr(self, "_popup_command_id", 0) + 1
+        command_id, session_id = self._popup_command_id, trace["session_id"]
+        received = {}
+        command = {"id": command_id, "session_id": session_id, "deadline": deadline, "event_pumps": 0}
+        trace.setdefault("commands", []).append(command)
+
+        def receive(event):
+            if not isinstance(event, dict):
+                received.update(error="Non-object CDP event", invalid_event=event)
+                return
+            if event.get("sessionId") != session_id:
+                return
+            try:
+                message = json.loads(event["message"])
+                require(isinstance(message, dict), "Non-object nested CDP message")
+                if "id" not in message:
+                    require(isinstance(message.get("method"), str) and message["method"], "Invalid CDP notification")
+                    return  # Protocol notification, not a command response.
+                require(type(message["id"]) is int and message["id"] == command_id, "Unexpected or late CDP response ID")
+                require("reply" not in received, "Duplicate nested CDP response")
+                received.update(reply=message, received_at=time.monotonic())
+            except Exception as error:
+                received.update(error=str(error), invalid_event=event)
+
+        browser_session.on("Target.receivedMessageFromTarget", receive)
+        try:
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "Popup attach exceeded its deadline")
+            params = {**params, "timeout": min(params["timeout"], remaining * 1000)}
+            command["timeout_ms"] = params["timeout"]
+            # The outer ACK is not the Runtime result. Match the nested reply.
+            command["ack"] = browser_session.send("Target.sendMessageToTarget", {
+                "sessionId": session_id, "message": json.dumps({"id": command_id, "method": "Runtime.evaluate", "params": params})})
+            while True:
+                require(time.monotonic() <= deadline, "Popup Runtime response exceeded its deadline")
+                require("error" not in received, "Invalid nested CDP response: %r" % received)
+                if "reply" in received:
+                    require(received["received_at"] <= deadline, "Late nested CDP response")
+                    reply = received["reply"]
+                    error = reply.get("error")
+                    # V8 15.1.206.8-pgo ensureContext returns this before JS
+                    # execution when the default context does not exist yet.
+                    if (isinstance(error, dict) and "result" not in reply and
+                            type(error.get("code")) is int and error["code"] == -32000 and
+                            error.get("message") == "Cannot find default execution context"):
+                        raise PopupContextPending(error)
+                    require("error" not in reply and isinstance(reply.get("result"), dict), "CDP Runtime error: %r" % reply)
+                    return reply["result"]
+                # A public sync API call dispatches pending protocol events;
+                # sleeping alone does not advance Playwright's sync event loop.
+                self._popup_targets(browser_session, context_id)
+                command["event_pumps"] += 1
+                require(time.monotonic() <= deadline, "Popup event pump exceeded its deadline")
+                if "reply" not in received and "error" not in received:
+                    time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+        except Exception as error:
+            command["error"] = str(error)
+            raise
+        finally:
+            browser_session.remove_listener("Target.receivedMessageFromTarget", receive)
+            command.update(received)
+
+    def _close_popup_target(self, browser_session, context_id, trace):
+        errors = trace.setdefault("cleanup_errors", [])
+        target = trace.get("target")
+        if not target:
+            trace["remaining_targets"] = self._popup_targets(browser_session, context_id)
+            return
+        previous = {item["targetId"] for item in trace["targets_before"]}
+        require(target["targetId"] not in previous and target.get("browserContextId") == context_id,
+                "Refusing to close a target not owned by this operation")
+        try:
+            targets = self._popup_targets(browser_session, context_id)
+            trace["targets_before_close"] = targets
+            require([item["targetId"] for item in self._new_popup_targets(targets, previous)] == [target["targetId"]],
+                    "New popup target was not unique before close")
+        except Exception as error:
+            errors.append(str(error))
+        if "session_id" in trace:
+            try:
+                trace["detach"] = browser_session.send("Target.detachFromTarget", {"sessionId": trace["session_id"]})
+            except Exception as error:
+                errors.append("detach: " + str(error))
+        try:
+            trace["close"] = browser_session.send("Target.closeTarget", {"targetId": target["targetId"]})
+            require(trace["close"].get("success") is True, "CDP did not accept popup closure")
+        except Exception as error:
+            errors.append("close: " + str(error))
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                require(time.monotonic() < deadline, "New popup targets remain after close")
+                targets = self._popup_targets(browser_session, context_id)
+                trace["remaining_targets"] = targets
+                require(time.monotonic() <= deadline, "Popup cleanup observation exceeded its deadline")
+                if (all(item["targetId"] != target["targetId"] for item in targets) and
+                        not self._new_popup_targets(targets, previous)):
+                    trace["closed"] = True
+                    break
+                time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        except Exception as error:
+            errors.append(str(error))
+        require(not errors, "Popup cleanup failed: " + repr(errors))
+
+    def _popup_observation(self, runtime, expected_url, deadline):
         remaining = deadline - time.monotonic()
         require(remaining > 0, "Popup observation deadline expired")
-        response = session.send("Runtime.evaluate", {"expression": """(() => {
+        response = runtime({"expression": """(() => {
           const targets=document.querySelectorAll('#lb-ART-006'),e=targets[0];
           const rect=e&&e.getBoundingClientRect();
           return {url:location.href,ready_state:document.readyState,target_count:targets.length,
@@ -649,7 +792,7 @@ class Review:
             visibility:e?getComputedStyle(e).visibility:null,
             rect:rect?{x:rect.x,y:rect.y,width:rect.width,height:rect.height}:null};
         })()""", "returnByValue": True, "timeout": min(2000, remaining * 1000),
-                                 "allowUnsafeEvalBlockedByCSP": False})
+                            "allowUnsafeEvalBlockedByCSP": False}, deadline)
         require(time.monotonic() <= deadline, "Popup observation completed after its deadline: %r" % response)
         require(isinstance(response, dict) and "exceptionDetails" not in response,
                 "Invalid CDP observation: %r" % response)
@@ -672,53 +815,98 @@ class Review:
                             state["visibility"] == "visible" and rect["width"] > 0 and rect["height"] > 0)
         return state
 
-    def _popup_oracle_controls(self, context):
+    def _popup_oracle_controls(self, context, browser_session, context_id):
         cases = (("visible", "", 1, True), ("opacity-zero", "opacity:0", 1, True),
                  ("display-none", "display:none", 1, False), ("visibility-hidden", "visibility:hidden", 1, False),
                  ("zero-width", "width:0", 1, False), ("zero-height", "height:0", 1, False),
                  ("missing", "", 0, False), ("duplicate", "", 2, False))
         log = self.evidence / "popup-oracle-controls.json"
-        record = {"scope": "separate synthetic page; product DOM unchanged", "required_cases": len(cases), "cases": []}
-        control = context.new_page()
+        record = {"scope": "separate synthetic page; product DOM unchanged", "required_cases": len(cases),
+                  "browser_context_id": context_id, "cases": []}
         try:
-            session = context.new_cdp_session(control)
+            record["targets_before"] = self._popup_targets(browser_session, context_id)
+            deadline = time.monotonic() + 30
+            control = context.new_page()
+            self._find_popup_target(browser_session, context_id, record, deadline)
+            runtime = lambda params, limit: self._popup_runtime(browser_session, context_id, record, params, limit)
             for name, style, count, expected in cases:
                 box = '<div id="lb-ART-006" style="width:20px;height:20px;%s"></div>' % style
                 control.set_content("<!doctype html><html><body>" + box * count + "</body></html>", timeout=8000)
-                state = self._popup_observation(session, "about:blank", time.monotonic() + 2)
+                state = self._popup_observation(runtime, "about:blank", time.monotonic() + 2)
                 state["playwright_url"] = control.url
                 record["cases"].append({"name": name, "expected_visible": expected, "observation": state})
                 require(state["ready"] and state["visible"] == expected, "Popup oracle control failed: " + name)
                 if name == "visible":
-                    wrong = self._popup_observation(session, "about:blank#wrong-target", time.monotonic() + 2)
+                    wrong = self._popup_observation(runtime, "about:blank#wrong-target", time.monotonic() + 2)
                     record["wrong_url"] = wrong
                     require(wrong["visible"] and not wrong["ready"], "Popup oracle accepted the wrong destination URL")
-            return {**record, "evidence": str(log.relative_to(self.root))}
+            record["evidence"] = str(log.relative_to(self.root))
+            return record
         except Exception as error:
             record["error"] = str(error)
             raise
         finally:
+            failed = sys.exc_info()[0] is not None
             try:
-                control.close()
+                self._close_popup_target(browser_session, context_id, record)
+            except Exception as error:
+                record["cleanup_error"] = str(error)
+                if not failed:
+                    raise
             finally:
                 log.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def modified_links(self, page, context):
-        samples = [self._modified_links_once(page, context, sample) for sample in range(1, 6)]
-        return {"required_samples": 5, "execution": "consecutive operations in the same page and context",
-                "samples": samples, "oracle_controls": self._popup_oracle_controls(context)}
+        log = self.evidence / "modified-link-transport.json"
+        record = {"required_samples": 5, "execution": "consecutive operations in the same page and context",
+                  "oracle_controls_first": True, "cleanup_errors": [], "detached_sessions": [],
+                  "transport_events": str(log.relative_to(self.root)),
+                  "transport_limit": "Playwright 1.62.0 has no public timeout for outer CDP sends; late replies fail the deadline check"}
+        source_session = browser_session = None
+        try:
+            source_session = context.new_cdp_session(page)
+            source = source_session.send("Target.getTargetInfo")["targetInfo"]
+            record["source_target"] = source
+            context_id = source.get("browserContextId")
+            require(isinstance(context_id, str) and context_id and source.get("type") == "page" and
+                    source.get("subtype", "") == "", "Cannot identify the original page's browser context")
+            browser_session = self.browser.new_browser_cdp_session()
+            record["oracle_controls"] = self._popup_oracle_controls(context, browser_session, context_id)
+            record["samples"] = []
+            for sample in range(1, 6):
+                record["samples"].append(self._modified_links_once(page, context, sample, browser_session, context_id))
+            return record
+        except Exception as error:
+            record["error"] = str(error)
+            raise
+        finally:
+            failed = sys.exc_info()[0] is not None
+            for name, session in (("browser", browser_session), ("source", source_session)):
+                if session is not None:
+                    try:
+                        session.detach()
+                        record["detached_sessions"].append(name)
+                    except Exception as error:
+                        record["cleanup_errors"].append(name + ": " + str(error))
+            try:
+                log.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except Exception:
+                if not failed:
+                    raise
+            if not failed:
+                require(not record["cleanup_errors"], "Popup session cleanup failed: " + repr(record["cleanup_errors"]))
 
-    def _modified_links_once(self, page, context, sample):
+    def _modified_links_once(self, page, context, sample, browser_session, context_id):
         page.goto(self.url())
         page.locator("#criteria-search").fill("AC-001")
         original = page.url
-        started, popups = time.monotonic(), []
+        started, popups, playwright_pages = time.monotonic(), [], []
         expected_url = self.url(fragment="#criteria")
         log = self.evidence / ("modified-link-events-%02d.json" % sample)
 
         def watch(popup):
-            trace = {"expected_url": expected_url, "created_url": popup.url, "events": []}
-            popups.append((popup, trace))
+            trace = {"expected_url_when_reported": expected_url, "created_url": popup.url, "events": []}
+            playwright_pages.append((popup, trace))
             def event(kind, **values):
                 trace["events"].append({"event": kind, "seconds": round(time.monotonic() - started, 6), **values})
             popup.on("framenavigated", lambda frame: event("navigation", url=frame.url)
@@ -733,18 +921,34 @@ class Review:
             popup.on("response", lambda response: event("document_response", url=response.url, status=response.status)
                      if response.request.is_navigation_request() else None)
 
-        def observe(popup, target_url, image=False):
-            trace = next(trace for current, trace in popups if current is popup)
-            trace["observations"] = []
-            deadline = time.monotonic() + 8
+        def open_popup(link, target_url, image=False):
+            trace = {"expected_url": target_url, "observations": []}
+            popups.append(trace)
             try:
-                session = context.new_cdp_session(popup)
+                trace["targets_before"] = self._popup_targets(browser_session, context_id)
+                deadline = time.monotonic() + 30
+                trace["click_commands"] = 1
+                link.click(modifiers=["Control"])
+                self._find_popup_target(browser_session, context_id, trace, deadline)
+                runtime = lambda params, limit: self._popup_runtime(browser_session, context_id, trace, params, limit)
+                deadline = time.monotonic() + 8
                 for phase in (("loaded", "visible") if image else ("loaded",)):
                     if phase == "visible":
                         deadline = time.monotonic() + 5
                     while True:
-                        state = self._popup_observation(session, target_url, deadline)
-                        state.update(phase=phase, seconds=round(time.monotonic() - started, 6), playwright_url=popup.url)
+                        try:
+                            state = self._popup_observation(runtime, target_url, deadline)
+                        except PopupContextPending as error:
+                            require(phase == "loaded" and time.monotonic() <= deadline,
+                                    "Default execution context unavailable outside the load deadline")
+                            trace["observations"].append({"phase": phase, "ready": False,
+                                                         "seconds": round(time.monotonic() - started, 6),
+                                                         "protocol_error": error.args[0],
+                                                         "target_id": trace["target"]["targetId"]})
+                            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                            continue
+                        state.update(phase=phase, seconds=round(time.monotonic() - started, 6),
+                                     playwright_urls=[item.url for item, _trace in playwright_pages if not item.is_closed()])
                         trace["observations"].append(state)
                         if phase == "visible" and state["ready"]:
                             require(state["target_count"] <= 1, "Modified image target is not unique")
@@ -756,35 +960,37 @@ class Review:
             except Exception as error:
                 trace["observation_error"] = str(error)
                 raise
+            finally:
+                failed = sys.exc_info()[0] is not None
+                try:
+                    self._close_popup_target(browser_session, context_id, trace)
+                except Exception as error:
+                    trace["cleanup_error"] = str(error)
+                    if not failed:
+                        raise
 
         context.on("page", watch)
         try:
-            with context.expect_page() as opened:
-                page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
-            other = opened.value
-            # Chromium can finish this navigation while Playwright retains an
-            # about:blank frame. Inspect the real document for every popup.
-            state = observe(other, expected_url)
+            # Page events and cached frame URLs can both lag the real tab.
+            # Identify each Ctrl-click's target through the browser protocol.
+            state = open_popup(page.locator('.tally a[data-vf="Failed"]'), expected_url)
             require(urlparse(state["url"]).fragment == "criteria", "Modified criterion link did not open its native target")
-            other.close()
             require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
             expected_url = self.url(fragment="#lb-ART-006")
-            with context.expect_page() as opened:
-                page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
-            other = opened.value
-            observe(other, expected_url, image=True)
-            other.close()
+            open_popup(page.locator('#AC-001 a[href="#lb-ART-006"]').first, expected_url, image=True)
             require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
             self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
             return {"sample": sample, "control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
                     "popup_events": str(log.relative_to(self.root))}
         finally:
             context.remove_listener("page", watch)
-            for popup, trace in popups:
+            for popup, trace in playwright_pages:
                 trace.update(final_url=popup.url, closed=popup.is_closed())
             log.write_text(json.dumps({"sample": sample, "required_samples": 5,
+                                       "browser_context_id": context_id,
                                        "original_url": original, "final_original_url": page.url,
-                                       "popups": [trace for _, trace in popups]}, ensure_ascii=False, indent=2) + "\n",
+                                       "popups": popups, "playwright_page_events": [trace for _, trace in playwright_pages]},
+                                      ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
 
     def baseline_observations(self, page, _context):
