@@ -366,7 +366,9 @@ class Review:
         page.keyboard.press("Enter")
         self.expect(page.locator("#AC-050")).to_be_focused()
         self.expect(page.locator("#AC-050")).to_be_visible()
-        page.locator("[data-jump]").select_option("evidence")
+        jump.focus()
+        jump.select_option("evidence")
+        self.expect(jump).to_be_focused()
         page.locator('[data-act="jump"]').click()
         self.expect(page.locator("#evidence")).to_be_focused()
         for table in ("criteria", "evidence"):
@@ -637,12 +639,17 @@ class Review:
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
     def modified_links(self, page, context):
+        samples = [self._modified_links_once(page, context, sample) for sample in range(1, 6)]
+        return {"required_samples": 5, "execution": "consecutive operations in the same page and context",
+                "samples": samples}
+
+    def _modified_links_once(self, page, context, sample):
         page.goto(self.url())
         page.locator("#criteria-search").fill("AC-001")
         original = page.url
         started, popups = time.monotonic(), []
         expected_url = self.url(fragment="#criteria")
-        log = self.evidence / "modified-link-events.json"
+        log = self.evidence / ("modified-link-events-%02d.json" % sample)
 
         def watch(popup):
             trace = {"expected_url": expected_url, "created_url": popup.url, "events": []}
@@ -683,7 +690,7 @@ class Review:
             other.close()
             require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
             self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
-            return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
+            return {"sample": sample, "control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
                     "popup_events": str(log.relative_to(self.root))}
         finally:
             failed = sys.exc_info()[0] is not None
@@ -725,7 +732,8 @@ class Review:
                             except Exception as error:
                                 diagnostic["errors"]["detach"] = str(error)
                         diagnostic["playwright_url_after"] = popup.url
-            log.write_text(json.dumps({"original_url": original, "final_original_url": page.url,
+            log.write_text(json.dumps({"sample": sample, "required_samples": 5,
+                                       "original_url": original, "final_original_url": page.url,
                                        "popups": [trace for _, trace in popups]}, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
 
