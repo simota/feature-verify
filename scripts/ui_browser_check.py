@@ -33,6 +33,7 @@ WIDTHS = (1440, 1001, 1000, 768, 721, 720, 390, 320)
 PAGES = ("dashboard.html", "summary.html", "progress.html", "screen-transitions.html",
          "test-specification.html", "test-procedure.html", "test-report.html")
 ORDER = ["AC-001", "AC-002", "AC-003", "AC-004", "AC-005"]
+BROWSER_CHANNEL = "chromium"  # Regular Chromium in new headless mode, not headless shell.
 
 
 def require(condition, message):
@@ -198,6 +199,8 @@ class Review:
 
     def save(self):
         result = {"browser": "Chromium", "browser_version": self.browser.version,
+                  "browser_distribution": "Playwright bundled Chromium (regular browser)",
+                  "browser_channel": BROWSER_CHANNEL, "browser_mode": "new headless",
                   "playwright_version": importlib.metadata.version("playwright"),
                   "base_commit": self.manifest["base_commit"], "head_commit": self.manifest["head_commit"],
                   "fixed_render_epoch": self.manifest.get("fixed_render_epoch"),
@@ -985,8 +988,63 @@ class Review:
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
     def modified_links(self, page, context):
-        diagnostic = {"check": "D20-modified-links", "preconditions": [], "popups": []}
-        page.on("popup", lambda popup: diagnostic["popups"].append({"url_at_event": popup.url}))
+        diagnostic = {"check": "D20-modified-links", "preconditions": [], "popups": [],
+                      "context_events": [], "opened_pages": [], "dropped_context_events": 0,
+                      "cdp_targets": {"events": [], "dropped_events": 0}}
+        started = time.monotonic()
+        current_step = {"name": "setup"}
+        listeners, page_labels = [], {}
+        cdp = None
+
+        def listen(emitter, event, callback):
+            emitter.on(event, callback)
+            listeners.append((emitter, event, callback))
+
+        def context_event(event, observed=None):
+            item = {"event": event, "step": current_step["name"],
+                    "elapsed_ms": round((time.monotonic() - started) * 1000, 3)}
+            if observed is not None:
+                item.update(page=page_labels[id(observed)], url=observed.url[:2048])
+            if len(diagnostic["context_events"]) < 80:
+                diagnostic["context_events"].append(item)
+            else:
+                diagnostic["dropped_context_events"] += 1
+
+        def watch_page(observed, label=None):
+            page_labels[id(observed)] = label or "new-%d" % len(page_labels)
+            context_event("page", observed)
+            listen(observed, "close", lambda *_args: context_event("page-close", observed))
+            listen(observed, "crash", lambda *_args: context_event("page-crash", observed))
+            listen(observed, "framenavigated", lambda frame: context_event("navigation", observed)
+                   if frame == observed.main_frame else None)
+
+        def target_info(info):
+            # Keep the identifiers needed to correlate native targets with
+            # contexts; omit potentially large titles and unrelated metadata.
+            return {key: value[:2048] if isinstance(value, str) else value
+                    for key, value in info.items() if key in
+                    ("targetId", "type", "url", "attached", "openerId", "openerFrameId",
+                     "browserContextId", "subtype", "canAccessOpener", "status", "errorCode")}
+
+        def target_event(event, payload):
+            item = {"event": event, "step": current_step["name"],
+                    "elapsed_ms": round((time.monotonic() - started) * 1000, 3),
+                    **target_info(payload.get("targetInfo", payload))}
+            target_log = diagnostic["cdp_targets"]
+            if len(target_log["events"]) < 120:
+                target_log["events"].append(item)
+            else:
+                target_log["dropped_events"] += 1
+
+        def targets_snapshot():
+            infos = cdp.send("Target.getTargets")["targetInfos"]
+            return {"targets": [target_info(info) for info in infos[:40]],
+                    "omitted": max(0, len(infos) - 40)}
+
+        watch_page(page, "source")
+        listen(context, "page", watch_page)
+        listen(context, "close", lambda *_args: context_event("context-close"))
+        listen(page, "popup", lambda popup: diagnostic["popups"].append({"url_at_event": popup.url[:2048]}))
         page.add_init_script("""(() => {
           const entries=window.__uiModifiedEvents=[];
           const describe=e=>e?{tag:e.tagName,id:e.id,class:e.getAttribute&&e.getAttribute('class')}:null;
@@ -1010,6 +1068,7 @@ class Review:
         })();""")
 
         def foreground_link(link, step):
+            current_step["name"] = step
             # Establish an observable foreground tab before native activation,
             # both on entry and after closing a popup. Creating a Page after
             # another context closes is not itself a focus assertion.
@@ -1032,6 +1091,16 @@ class Review:
                     "The native modified-click source is not active and hittable: " + repr(state))
 
         try:
+            # Observe target lifecycle without attaching to, activating, or
+            # creating a target. These diagnostics never replace native input.
+            try:
+                cdp = self.browser.new_browser_cdp_session()
+                for event in ("Target.targetCreated", "Target.targetInfoChanged", "Target.targetDestroyed", "Target.targetCrashed"):
+                    listen(cdp, event, lambda payload, name=event: target_event(name, payload))
+                cdp.send("Target.setDiscoverTargets", {"discover": True})
+                diagnostic["cdp_targets"]["before"] = targets_snapshot()
+            except Exception as error:
+                diagnostic["cdp_targets"]["start_error"] = str(error)
             page.goto(self.url())
             diagnostic["initial"] = page.evaluate("""() => ({url:location.href,
               focused:document.hasFocus(),visibility:document.visibilityState})""")
@@ -1052,6 +1121,8 @@ class Review:
                 require(urlparse(other.url).fragment == fragment[1:], "Modified link did not open its native target")
                 if step == "image":
                     self.expect(other.locator("#lb-ART-006")).to_be_visible()
+                diagnostic["opened_pages"].append({"step": step, "url": other.url,
+                                                   "page": page_labels.get(id(other))})
                 other.close()
                 page.bring_to_front()
                 require(page.url == original and self.visible_ids(page) == ["AC-001"],
@@ -1069,6 +1140,25 @@ class Review:
                 diagnostic["open_pages"] = [item.url for item in context.pages]
             except Exception as error:
                 diagnostic["read_error"] = str(error)
+            if cdp is not None:
+                try:
+                    diagnostic["cdp_targets"]["after"] = targets_snapshot()
+                except Exception as error:
+                    diagnostic["cdp_targets"]["read_error"] = str(error)
+                try:
+                    cdp.send("Target.setDiscoverTargets", {"discover": False})
+                except Exception as error:
+                    diagnostic["cdp_targets"]["stop_error"] = str(error)
+                finally:
+                    try:
+                        cdp.detach()
+                    except Exception as error:
+                        diagnostic["cdp_targets"]["detach_error"] = str(error)
+            for emitter, event, callback in listeners:
+                try:
+                    emitter.remove_listener(event, callback)
+                except Exception as error:
+                    diagnostic.setdefault("listener_cleanup_errors", []).append(str(error))
             self.diagnostics.append(diagnostic)
 
     def baseline_observations(self, page, _context):
@@ -1245,7 +1335,7 @@ def main():
     review = None
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = playwright.chromium.launch(channel=BROWSER_CHANNEL, headless=True)
             review = Review(root, browser, origin, expect)
             review.save()
             for width in WIDTHS:
