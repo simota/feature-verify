@@ -117,6 +117,12 @@ starting state can collect metrics normally.
 - A budget cannot change once recorded, and `record.py` refuses one first
   merged after any perf run: a budget chosen after seeing the numbers fits them.
   A wrong budget means a new output directory
+  - Re-sending a budget compares `max_regression` and `limit` as the exact
+    decimal values written in the JSON record, just as the evaluator does.
+    Equal values such as `1` and `1.0` remain interchangeable. A large integer
+    and float that Python considers equal but that have different decimal
+    values are different budgets and are refused. Metric names, rule keys,
+    directions and derived expressions must also stay the same
 
 Cite a head run: `{"run": "RUN-007", "level": "perf"}` (no `test`, no `proof`).
 
