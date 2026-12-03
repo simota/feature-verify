@@ -18,7 +18,10 @@ Before trusting this README, run `make demo`: it verifies a throwaway app with
 the same scripts, renders its dashboard and client summary, runs the gate and
 prints the record's SHA-256 with the commands to check it yourself.
 Open **Test documents** on the dashboard to choose the specification, procedure
-or report. The **Contents** link on each cover takes you to its chapter list.
+or report. Each cover links directly to that document's main task: test items,
+execution steps or the conclusion. The document navigation keeps the current
+document marked and links to the other two documents and the dashboard.
+**Contents** opens the chapter list, and each chapter links back to it.
 
 Design rationale: `docs/design.md` (Japanese).
 
@@ -75,7 +78,7 @@ python3 $S/contract_check.py out --json > gate.json  # the same result as one fe
 | `record.py` | Creating the record, pinning commits and optional required-use-case mode (`--previous <old out>` pins the output directory a new one replaces, with its record's SHA-256 and verdicts); merging criteria and immutable use-case plans. Every merge prints its effect: each criterion whose verdict it moves (`Unverified → Partial`, with each level's status) and the gate violations it adds and resolves; `merge --dry-run` checks a fragment and prints that effect without writing, and statement or expectation text that would leak internal detail into the client summary is refused while it can still be reworded |
 | `diff_profile.py` | The diff profile `record.py init --profile auto` pins when the requester asks for a lighter check: each file `git diff <base> <head>` lists classified by fixed rules (screens, config and dependencies, schema, tests, documents, styles, logic; unknown files count as screens), and the output-wide requirements those surfaces need (use cases, the output's before/after screenshot and video, a schema snapshot pair). `contract_check.py` classifies the pinned files again and compares them with `git diff` |
 | `run_capture.py` | Running a test command in an isolated per-capture environment; the run record, log, JUnit and fresh media. `--proof-report` keeps a proof checker's report of each theorem's statement and axioms beside its JUnit. Repeatable `--port NAME` allocates leased local ports for application/runner configuration. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. Each collected file is listed with the test case that attached it, read from the JUnit's `[[ATTACHMENT|path]]` lines (Playwright's JUnit reporter writes them). For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
-| `progress.py` | `progress.html`, a self-reloading progress page: each phase's items (criteria, expectations, runs, proofs, observations, verdicts, videos, pages) counted from the record against what the phases need, the captures running now with elapsed and expected time, and the run time left from the recorded runs' median durations. Rewritten on every save of the record, by `render.py`, and by a watcher process every 5 s while `run_capture.py` runs a command (none for perf, so timings stay undisturbed); `record.py init --open` or `progress.py out --open` opens it. Counts only: the gate decides what is verified |
+| `progress.py` | `progress.html`: named phases with recorded and outstanding items, running captures with elapsed and expected time, estimated run time left, and links to the dashboard, client summary and test report with their source-record freshness. The reader controls automatic updates, manual updates and retries. Rewritten on every save of the record, by `render.py`, and by a watcher process every 5 s while `run_capture.py` runs a command (none for perf, so timings stay undisturbed); `record.py init --open` or `progress.py out --open` opens it. Counts only: the gate decides what is verified |
 | `run_environment.py` | Internal helper for `run_capture.py`: unique checkout/capture namespaces, private temporary/profile directories, scoped child environment and per-user host port leases; leases outlive the command's process group and are released when capture unwinds |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
@@ -88,6 +91,28 @@ python3 $S/contract_check.py out --json > gate.json  # the same result as one fe
 | `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; under each picture and in the evidence index, the test that attached it and its status, with a flag on an observation whose picture a test the criterion does not cite attached; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. Generates `screen-transitions.html` with embedded screen-transition diagrams and full steps for HTML export and printing/PDF. Also writes the test specification, test procedure and test report (`test-specification.html`, `test-procedure.html`, `test-report.html`) in a conventional, print-ready format, and `test-llm-instructions.md` for an LLM agent to re-run the same steps, operate each use case's screens in the recorded order and report each item and screen step as JSON, through `testdocs.py`. The chat summary uses the selected language and lists the dashboard, summary and DEMO video's full absolute paths, with an explicit status when the DEMO is unavailable; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `pack-criteria` gives one the source texts and the criteria's statements only, to find requirements the criteria miss or weaken, each quoted verbatim from a source; `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` (observations, or decisions for a criteria review) |
 | `contract_check.py` | The gate: integrity, a diff profile no lighter than its files, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output (unless the diff profile waives them), each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows. `--json` prints the result as one `feature-verify-gate/1` object (pass/fail, the judged record's SHA-256, every criterion's declared, computed and effective verdict with its level statuses, and the violations) for CI or a reviewer's tooling |
+
+The progress page checks for updates every 5 seconds over HTTP(S), replacing
+the progress content without reloading the page. **Pause automatic updates**,
+**Update now** and **Retry update** control that process. A focused report link
+or a text selection keeps an incoming update pending; a failed request keeps
+the displayed content and stops polling until a retry. The pause setting is
+kept for the same output location in the current browser tab.
+
+Opening the page as a local file requires a full reload to update it, so
+automatic reloads start paused with an explanation. Use **Reload the page**
+or **Start automatic reloads**. Automatic reloads wait during interaction,
+text selection and while the tab is hidden, and restore the reading position.
+If browser session storage is unavailable, automatic reloads stay paused and
+manual reload remains available. Without JavaScript, the saved progress and a
+reload link remain readable.
+
+Progress links distinguish reports matching the current record from outputs
+needing regeneration, files not generated yet and files that cannot be read.
+The REPORT phase counts the dashboard and summary as rendered only when their
+source stamps match the current record's SHA-256. That establishes freshness,
+not a passing verdict or evidence integrity; complete records still need the
+reports and gate result to determine what was verified.
 
 The conclusion is limited to the declared acceptance criteria and recorded builds.
 When every criterion is out of scope, the reports say so without claiming that a
@@ -113,8 +138,17 @@ output paths. The final chat handoff includes that artifact list separately.
 
 Both HTML reports provide section navigation and a keyboard skip link to the
 main content. The dashboard shows the number of criteria matching its filters
-and a reset control. Following a criterion link reveals its details even when
-the current filter would hide it. The reports remain readable without JavaScript.
+and a reset control. Search, filters and sorting for the criteria and evidence
+indexes are retained while the same tab displays the same source record, when
+browser session storage is available. Table headings cycle through ascending,
+descending and recorded order; the **Sort by** selector exposes the same
+choices. Reset clears that index's filters and restores recorded order.
+Following a criterion link reveals its details even when the current filter
+would hide it. Closing an image viewer returns to its opener and reading
+position. The client summary links each result to its rendered image
+comparisons and performance rows, with links back to that criterion's result.
+These links retain missing-evidence notices and do not change any verdict.
+The reports remain readable without JavaScript.
 
 Both HTML reports use a 16px reading size, clearly separated headings and cards,
 and wrap long names, paths, requirements and observations instead of truncating
@@ -123,11 +157,13 @@ cards and fit within 70% of the viewport height (up to 720px), with the complete
 frame visible. The native full-screen control removes that preview size limit.
 DEMO chapter links show each use case's title separately from video, caption and
 digest metadata. On small screens, the dashboard keeps its expand, collapse,
-theme and print controls available and stacks before/after panes; the client
-summary keeps each result and performance value labelled when tables become
-cards at 720px and below. Wide tables scroll inside the page; the criteria and
-evidence indexes and the summary's result/performance tables expose named,
-keyboard-accessible scroll regions.
+theme and print controls available and stacks before/after panes. At 1000px
+and below, its **Jump to** selector includes every report section and criterion.
+At 720px and below, the dashboard's criteria, evidence and run tables become
+labelled cards; sorting remains available through the selector. The client
+summary's result and performance tables and the test documents' data tables
+also retain each value's column label when presented as cards. Wide tables
+scroll inside named, keyboard-accessible regions where needed.
 Printing the dashboard uses the light palette, expands folded evidence and
 removes scroll-only limits from tables and text previews; the reader's expanded
 sections are restored after printing. Text preview truncation limits still apply.

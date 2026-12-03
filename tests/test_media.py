@@ -1486,7 +1486,7 @@ class Dashboard(unittest.TestCase):
         page, _ = self.page()
         self.assertIn('<dl class="kpi cool"><dt>Runs that count</dt><dd>0<small> / 1</small>', page)
         row = page.split('<tr id="RUN-001">', 1)[1].split("</tr>", 1)[0]
-        self.assertIn('<td class="note"><span class="chip failed">✕</span> RUN-001 ran on a changed checkout; '
+        self.assertIn('<td data-label="Why it does not count" class="note"><span class="chip failed">✕</span> RUN-001 ran on a changed checkout; '
                       'a dirty head run never counts</td>', row)
 
     def test_summary_names_each_criterion_that_is_not_verified(self):

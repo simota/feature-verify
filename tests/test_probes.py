@@ -746,7 +746,10 @@ class Probes(unittest.TestCase):
         # The client summary has the same numbers, without the runs that produced them.
         client = (self.out / "summary.html").read_text()
         self.assertIn('<h2 id="performance">Performance</h2>', client)
-        self.assertIn('<td class="cid" data-label="ID">AC-002</td><td data-label="Metric"><code>wall_s</code></td>', client)
+        self.assertIn('<td class="cid" data-label="ID"><a class="criterion-return" href="#summary-AC-002" '
+                      'aria-label="Back to AC-002 results">AC-002</a></td>'
+                      '<td data-label="Metric"><code>wall_s</code></td>', client)
+        self.assertIn('id="summary-AC-002" tabindex="-1"', client)
         self.assertNotIn("RUN-00", client)
         self.assertNotIn("<th>Before (base)</th><th>After (head)</th>", page)  # no test table for perf alone
         self.assertEqual(page.count("<script"), 1)
