@@ -12,16 +12,17 @@ import render
 DOM = r'''
 const assert=require("assert"),vm=require("vm"),fs=require("fs");
 const script=JSON.parse(fs.readFileSync(0,"utf8"));
-const windowEvents={},documentEvents={};
+const windowEvents={},documentEvents={};let targetHash="";
 function listen(events,name,fn){(events[name]||(events[name]=[])).push(fn);}
 function event(type,target,extra={}){return Object.assign({type,target,button:0,
   ctrlKey:false,metaKey:false,shiftKey:false,altKey:false,defaultPrevented:false,
   preventDefault(){this.defaultPrevented=true;},stopPropagation(){}},extra);}
-function fireWindow(type){(windowEvents[type]||[]).forEach(fn=>fn(event(type,window)));}
+function fireWindow(type){if(type==="hashchange")targetHash=location.hash;
+  (windowEvents[type]||[]).forEach(fn=>fn(event(type,window)));}
 function descendants(node){return node.children.flatMap(child=>[child,...descendants(child)]);}
 function simple(node,selector){
   if(selector.includes(":target")){
-    if("#"+node.id!==location.hash)return false;
+    if("#"+node.id!==targetHash)return false;
     selector=selector.replace(":target","");
   }
   const not=selector.match(/:not\(([^)]+)\)/);
@@ -167,7 +168,7 @@ function shown(){return rows.filter(row=>!row.classList.contains("is-filtered"))
 function evidenceShown(){return evidenceRows.filter(row=>!row.classList.contains("is-filtered")).map(row=>row.id);}
 function focusIs(expected,message="focus should move to the expected element"){
   assert(document.activeElement===expected,message+" (actual: "+document.activeElement.tagName+"#"+document.activeElement.id+")");}
-function start(){vm.runInNewContext(script,{document,window,location,history,sessionStorage,
+function start(){targetHash=location.hash;vm.runInNewContext(script,{document,window,location,history,sessionStorage,
   requestAnimationFrame(fn){fn();},setTimeout(fn){fn();return 1;},clearTimeout(){},console,navigator:{}});}
 '''
 
@@ -362,6 +363,19 @@ focusIs(secondClose);assert(shell.inert);
 assert(keydown("Tab",{shiftKey:true}).defaultPrevented);focusIs(secondClose);
 click(secondClose);fireWindow("hashchange");
 focusIs(opener);assert(!shell.inert);
+''')
+
+    def test_image_controls_work_without_native_hashchange_after_history_api_updates(self):
+        self.run_script(r'''
+// pushState/replaceState change the URL but do not dispatch hashchange or update CSS :target.
+opener.focus();click(opener);
+assert.strictEqual(location.hash,"#lb-ART-001");assert.strictEqual(document.querySelector(".lb:target"),null);
+focusIs(firstClose);assert(keydown("Tab").defaultPrevented);focusIs(firstClose);
+assert(keydown("ArrowRight").defaultPrevented);
+assert.strictEqual(location.hash,"#lb-ART-002");focusIs(secondClose);
+assert(keydown("Tab",{shiftKey:true}).defaultPrevented);focusIs(secondClose);
+assert(keydown("Escape").defaultPrevented);fireWindow("hashchange");
+focusIs(opener);assert(!shell.inert);assert(!root.classList.contains("modal-open"));
 ''')
 
     def test_direct_lightbox_link_returns_focus_to_main_when_closed(self):

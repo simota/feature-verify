@@ -311,6 +311,10 @@ footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);font-si
 .wrap tr{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:14px}
 .wrap td,.wrap td.c{border:0;padding:6px 0;white-space:normal;text-align:left}
 .wrap td[data-label]::before{content:attr(data-label);display:block;margin-bottom:2px;font-size:13px;font-weight:600;color:var(--muted)}
+.wrap .run-log tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
+.wrap .run-log td:first-child,.wrap .run-log td:nth-child(4),.wrap .run-log td:last-child{grid-column:1/-1}
+.wrap .run-log td:first-child{padding-bottom:10px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.wrap .run-log td:last-child{padding-top:10px;margin-top:4px;border-top:1px solid var(--line)}
 .wrap table.info{display:table}.wrap table.info tbody{display:table-row-group}.wrap table.info tr{display:table-row;padding:0;border:0;margin:0}
 .wrap table.info th,.wrap table.info td{display:table-cell;width:auto;padding:9px 12px;border-bottom:1px solid var(--line)}
 .wrap table.info th{width:33%}
@@ -397,7 +401,7 @@ def result_cell(item, t):
     return f'<span class="r-{status}">{t["status_marks"][status]} {esc(t["status_names"][status])}</span>'
 
 
-def table(headers, rows, num=(), nowrap=(), caption=""):
+def table(headers, rows, num=(), nowrap=(), caption="", css_class=""):
     """A named, keyboard-scrollable table whose cells retain their labels on narrow screens."""
     def cls(i):
         names = [n for n, cols in (("num", num), ("c", nowrap)) if i in cols]
@@ -408,7 +412,8 @@ def table(headers, rows, num=(), nowrap=(), caption=""):
                                               for i, cell in enumerate(row))
                    + "</tr>" for row in rows)
     # Explicit roles preserve table semantics when the screen layout becomes labelled cards.
-    return (f'<div class="wrap" tabindex="0" role="region" aria-label="{esc(title)}"><table role="table">'
+    table_class = f' class="{esc(css_class)}"' if css_class else ""
+    return (f'<div class="wrap" tabindex="0" role="region" aria-label="{esc(title)}"><table role="table"{table_class}>'
             f'<caption class="sr-only">{esc(title)}</caption><thead role="rowgroup"><tr role="row">{head}</tr></thead>'
             f'<tbody role="rowgroup">{body}</tbody></table></div>')
 
@@ -664,7 +669,8 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
                          *(esc(str(junit.get(k, t["dash"]))) if junit else esc(t["dash"]) for k in ("tests", "passed")),
                          esc(str(failed)) if junit else esc(t["dash"]),
                          esc(str(junit.get("skipped", t["dash"]))) if junit else esc(t["dash"]), used])
-    run_log = table(t["run_cols"], run_rows, num=(4, 5, 6, 7, 8, 9), nowrap=(0, 1, 2, 3, 4), caption=t["r_runs"]) if run_rows else f'<p>{esc(t["no_runs"])}</p>'
+    run_log = table(t["run_cols"], run_rows, num=(4, 5, 6, 7, 8, 9), nowrap=(0, 1, 2, 3, 4),
+                    caption=t["r_runs"], css_class="run-log") if run_rows else f'<p>{esc(t["no_runs"])}</p>'
 
     sections = [("outline", t["r_outline"], outline), ("conclusion", t["r_conclusion"], concl),
                 ("counts", t["r_counts"], counts_html), ("verdicts", t["r_verdicts"], verdicts),

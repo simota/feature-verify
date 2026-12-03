@@ -563,7 +563,7 @@ background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid colo
 .tally a[aria-current]{border-color:currentColor;background:color-mix(in srgb,currentColor 24%,transparent)}
 .hero .meta{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .scope{margin:14px 0 0;font-size:.9rem;color:var(--muted);max-width:64em}
-.report-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.report-links{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0}
 .doc-shelf{margin:20px 0}.doc-shelf h2{margin:0 0 10px;font-size:1.05rem}
 .doc-shelf ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;list-style:none;margin:0;padding:0}
 .doc-shelf a{display:flex;align-items:center;gap:12px;min-height:58px;height:100%;padding:10px 14px;border:1px solid var(--line);
@@ -599,7 +599,8 @@ padding:12px 16px;border:0;background:none;box-shadow:none;border-radius:0}
 background:var(--surface-3);border-radius:8px}.seg .btn{border:0;box-shadow:none;background:transparent;color:var(--muted)}
 .seg .btn[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(31,35,40,.15)}
 .toolbar input[type=search],.toolbar select{font:inherit;font-size:1rem;color:var(--fg);background:var(--surface);
-border:1px solid var(--line-strong);border-radius:8px;padding:8px 12px;min-width:0;max-width:100%;min-height:42px}.toolbar input[type=search]{flex:1 1 240px}
+border:1px solid var(--line-strong);border-radius:8px;padding:8px 12px;min-width:0;max-width:100%;min-height:44px}.toolbar input[type=search]{flex:1 1 240px}
+.toolbar input::placeholder{color:var(--muted);opacity:1}
 .toolbar label{font-size:.9rem;display:flex;gap:6px;align-items:center;min-height:36px;cursor:pointer}
 .toolbar .search-field{display:flex;flex:1 1 240px;flex-direction:column;align-items:stretch;gap:4px}
 .toolbar .search-field input{flex:none;width:100%}.toolbar:has(.search-field){align-items:end}
@@ -752,7 +753,7 @@ border-top:1px solid var(--line);font-size:.875rem;color:var(--muted)}.media-met
 .uc-flow{margin:12px 0}.flow{margin:12px 0}.flow figcaption{font-size:.85rem;margin-bottom:6px}
 .flow-device-panel{min-width:0}.flow-device-panel+.flow-device-panel{margin-top:24px}
 .flow-device-panel>h4{font-size:1rem;text-transform:none;letter-spacing:0}
-.flow-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
+.flow-scroll{overflow:auto;width:100%;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)}
 .flow-scroll:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 """ + FLOW_SVG_CSS + """.flow-steps td,.flow-steps th{font-size:.875rem}
 .flow-rules td{font-size:.875rem;vertical-align:top}.flow-rule-violated b,.flow-rule-still_violated b{color:var(--failed)}
@@ -788,7 +789,7 @@ summary::marker{color:var(--accent)}
 border-radius:4px;padding:3px 8px;cursor:pointer;margin-left:6px}.copy.done{color:var(--ok-ink);border-color:var(--ok)}.copy.fail{color:var(--failed-ink);border-color:var(--failed)}
 .to-top{position:fixed;right:20px;bottom:20px;z-index:6;opacity:0;pointer-events:none;transition:opacity .2s}
 .to-top.show{opacity:1;pointer-events:auto}
-.lb{display:none}.lb:target{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
+.lb{display:none}html:not(.js) .lb:target,.js .lb.is-open{display:flex;position:fixed;inset:0;z-index:30;background:rgba(1,4,9,.92);
 flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .modal-open{overflow:hidden}
 .lb img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#fff;border-radius:4px}
@@ -822,10 +823,10 @@ main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height
 .responsive-table>tbody>tr:last-child{border-bottom:0}.responsive-table>tbody>tr>td{display:block;min-width:0;max-width:none;width:auto;
 padding:10px 0;border-bottom:1px solid var(--line);text-align:left;white-space:normal;overflow-wrap:anywhere}
 .responsive-table>tbody>tr>td::before{content:attr(data-label);display:block;color:var(--muted);font:.8125rem/1.5 var(--sans);margin-bottom:5px}
-.responsive-table>tbody>tr>td:first-child,.evidence-table>tbody>tr>td,.runs>tbody>tr>td{grid-column:1/-1}
+.responsive-table>tbody>tr>td:first-child,.responsive-table>tbody>tr>td.span-wide{grid-column:1/-1}
 .responsive-table td .sub,.responsive-table td .why{min-width:0;max-width:none}
 .responsive-table .nw{white-space:normal}.responsive-table td.lv{padding:10px;border-radius:6px;margin:4px 0}
-.responsive-table .detail{padding-top:0}.responsive-table .detail>td{padding-top:0;border:0}
+.responsive-table .detail{padding-top:0}.responsive-table .detail>td{padding-top:0;border:0;grid-column:1/-1}
 .responsive-table .detail>td::before{display:none}.runs>tbody>tr[id]{border-bottom:0}
 .responsive-table .thumb{width:144px;max-width:100%}
 }
@@ -971,6 +972,8 @@ var lbs=all(".lb"),pictureLinks=all("a[href^='#lb-']"),opener=null,modalBackgrou
 // Difference viewers are emitted beside comparisons. Move them outside the inert report shell.
 lbs.forEach(function(box){if(box.parentElement!==d.body)d.body.appendChild(box);});
 function syncModal(box){var opened=box&&box.classList.contains("lb");
+// History API changes do not update CSS :target. Keep the visible dialog in step with focus.
+lbs.forEach(function(item){item.classList.toggle("is-open",!!opened&&item===box);});
 if(opened){if(modalBackground===null){modalBackground=all(".top,.shell,.to-top,.skip-link").map(function(el){var saved={el:el,inert:el.inert};el.inert=true;return saved;});}
 root.classList.add("modal-open");(box.querySelector("a[href='#close']")||box).focus();}
 else if(modalBackground!==null){modalBackground.forEach(function(saved){saved.el.inert=saved.inert;});modalBackground=null;
@@ -1047,7 +1050,7 @@ else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a
 else if(a==="reset-criteria"){resetCriteria();if(q)q.focus();}
 else if(a==="reset-evidence"){resetEvidence();if(ef.q)ef.q.focus();}
 else if(a==="print")window.print();else if(a==="top")window.scrollTo(0,0);});
-d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb:target");
+d.addEventListener("keydown",function(e){var cur=d.querySelector(".lb.is-open");
 if(cur){if(e.key==="Escape"){e.preventDefault();show("close");}else if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();
 var i=lbs.indexOf(cur)+(e.key==="ArrowRight"?1:-1);show(lbs[(i+lbs.length)%lbs.length].id);}
 else if(e.key==="Tab"){var f=all("a[href]",cur),k=f.indexOf(d.activeElement);if(f.length){e.preventDefault();
@@ -2454,18 +2457,19 @@ def evidence_index(record, arts, broken, cited_arts, t, produced=None):
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr data-kind="{esc(art["kind"])}" data-uncited="{int(uncited)}" data-broken="{int(not intact)}" id="{esc(art["id"])}">'
-                     f'<td data-label="ID"><a href="{href(art)}">{esc(art["id"])}</a></td><td data-label="{esc(t["preview"])}">{thumb or "—"}</td>'
+                     f'<td data-label="ID"><a href="{href(art)}">{esc(art["id"])}</a></td>'
+                     f'<td data-label="{esc(t["preview"])}" class="{"span-wide" if thumb else ""}">{thumb or "—"}</td>'
                      f'<td data-label="{esc(t["kind"])}" class="nw">{esc(art["kind"])}</td>'
                      f'<td data-label="{esc(t["run"])}" class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else "")) or "—"}</td>'
                      f'<td data-label="{esc(t["size"])}" class="nw" data-sort="{art["bytes"]}">{esc(human_bytes(art["bytes"]))}</td><td data-label="{esc(t["dims"])}">{dims or "—"}</td>'
                      f'<td data-label="{esc(t["time"])}">{esc(when(art, t)) or "—"}</td>'
-                     f'<td data-label="{esc(t["origin"])}" class="note" title="{esc(origin)}">{esc(origin) or "—"}'
+                     f'<td data-label="{esc(t["origin"])}" class="note span-wide" title="{esc(origin)}">{esc(origin) or "—"}'
                      + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "")
                      + (producers(produced[art["id"]], t) if produced and produced.get(art["id"]) else "") + "</td>"
-                     f'<td data-label="SHA-256"><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code>'
+                     f'<td data-label="SHA-256" class="span-wide"><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code>'
                      f'<details class="digest"><summary>{esc(t["full_digest"])}</summary><code>{esc(art["sha256"])}</code>{copy_button(art["sha256"], t)}</details></td>'
-                     f'<td data-label="{esc(t["cited"])}">{cited_cell or "—"}</td>'
-                     f'<td data-label="{esc(t["status"])}">{chip("ok") if intact else chip("failed")}'
+                     f'<td data-label="{esc(t["cited"])}" class="span-wide">{cited_cell or "—"}</td>'
+                     f'<td data-label="{esc(t["status"])}" class="{"" if intact else "span-wide"}">{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
     parts.append(f'</tbody></table></div><p class="empty js-only" role="status" data-empty="evidence" data-label="{esc(t["no_match"])}"></p>')
     return "".join(parts)
@@ -2507,12 +2511,12 @@ def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
         state = (t["counter"] if run["label"] != "head" else t["dirty"]) if run.get("dirty") else ""
         problem = invalid.get(run["id"], "")
         parts.append(f'<tr id="{esc(run["id"])}"><td data-label="ID" class="nw">{esc(run["id"])}</td><td data-label="{esc(t["level"])}">{esc(run["level"])}</td>'
-                     f'<td data-label="{esc(t["label"])}" class="nw">{esc(run["label"])}</td><td data-label="{esc(t["commit"])}"><code>{esc(run["commit"][:12])}</code>'
+                     f'<td data-label="{esc(t["label"])}" class="nw">{esc(run["label"])}</td><td data-label="{esc(t["commit"])}" class="span-wide"><code>{esc(run["commit"][:12])}</code>'
                      + (f' ({esc(state)})' if state else "") + overlays + "</td>"
-                     f'<td data-label="{esc(t["exit"])}">{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td data-label="{esc(t["tests"])}">{results}</td>'
+                     f'<td data-label="{esc(t["exit"])}">{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td data-label="{esc(t["tests"])}" class="span-wide">{results}</td>'
                      f'<td data-label="{esc(t["duration"])}" data-sort="{esc(run.get("duration_s") if run.get("duration_s") is not None else "")}">'
                      f'{esc(run.get("duration_s"))}</td>'
-                     f'<td data-label="{esc(t["log"])}" class="nw">{log_cell}</td><td data-label="{esc(t["problem"])}" class="note">'
+                     f'<td data-label="{esc(t["log"])}" class="nw">{log_cell}</td><td data-label="{esc(t["problem"])}" class="note span-wide">'
                      + (f'<span class="chip failed">✕</span> {esc(problem)}' if problem else "—") + "</td></tr>")
         parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t, produced)}</td></tr>')
     parts.append("</tbody></table></div>")
@@ -2798,6 +2802,11 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
              f'<p class="feature-name">{esc(meta.get("feature", ""))}</p>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
              f'<p class="lead">{esc(lead)}</p></div></div>',
+             '<p class="report-links">'
+             + (f'<a class="btn primary" href="#attention">{esc(t["review_attention"])}</a>'
+                if gate or any(e["effective"] not in ("Verified", "NotApplicable") for e in evaluation.values())
+                else f'<a class="btn primary" href="#criteria">{esc(t["review_criteria"])}</a>')
+             + f'<a class="btn" href="summary.html">{esc(t["client_summary"])}</a></p>',
              '<div class="kpis">' + "".join(
                  f'<dl class="kpi{" " + mood if mood else ""}"><dt>{esc(label)}</dt><dd>{value}</dd></dl>'
                  for label, value, mood in kpis) + "</div>"]
@@ -2813,12 +2822,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
                  f'<p class="meta">{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
                  + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
                  + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
-                 + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p>"
-                 + '<p class="report-links">'
-                 + (f'<a class="btn primary" href="#attention">{esc(t["review_attention"])}</a>'
-                    if gate or any(e["effective"] not in ("Verified", "NotApplicable") for e in evaluation.values())
-                    else f'<a class="btn primary" href="#criteria">{esc(t["review_criteria"])}</a>')
-                 + f'<a class="btn" href="summary.html">{esc(t["client_summary"])}</a></p></section>')
+                 + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p></section>")
     # What a reader must look at, most urgent first; nothing when the conclusion is good.
     pending = sorted((c for c in record["criteria"] if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")),
                      key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]])

@@ -47,7 +47,7 @@ class Review:
         self.root, self.browser, self.origin, self.expect = root, browser, origin, expect
         self.evidence = root / "browser-evidence"
         self.evidence.mkdir(exist_ok=True)
-        self.checks, self.pictures, self.console, self.layout = [], [], [], []
+        self.checks, self.pictures, self.console, self.layout, self.diagnostics = [], [], [], [], []
         self.manifest = json.loads((root / "fixture-manifest.json").read_text(encoding="utf-8"))
 
     def url(self, case="mixed-ja", page="dashboard.html", version="after", fragment=""):
@@ -74,6 +74,7 @@ class Review:
             result.update(status="passed", detail=detail)
         except Exception as error:
             result.update(status="failed", error=str(error), traceback=traceback.format_exc(), page_errors=errors)
+            result["open_pages"] = [item.url for item in context.pages]
             try:
                 path = self.evidence / (ident + "-failure.png")
                 page.screenshot(path=str(path), full_page=False)
@@ -92,10 +93,12 @@ class Review:
         result = {"browser": "Chromium", "browser_version": self.browser.version,
                   "playwright_version": importlib.metadata.version("playwright"),
                   "base_commit": self.manifest["base_commit"], "head_commit": self.manifest["head_commit"],
+                  "fixed_render_epoch": self.manifest.get("fixed_render_epoch"),
                   "synthetic_inputs": True, "source_worktree_dirty": self.manifest["source_worktree_dirty"],
                   "limitations": ["No human user study or usage analytics", "No screen-reader speech review",
                                   "Chromium only; screenshots require human visual review"],
                   "checks": self.checks, "screenshots": self.pictures, "layout": self.layout,
+                  "diagnostics": self.diagnostics,
                   "console": self.console,
                   "passed": sum(x["status"] == "passed" for x in self.checks),
                   "failed": sum(x["status"] == "failed" for x in self.checks)}
@@ -113,25 +116,40 @@ class Review:
         return page.evaluate("""() => {
           const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);
           const links=[...document.querySelectorAll('a[href^="#"]')];
+          const overflow=[];
+          if(document.documentElement.scrollWidth>innerWidth+2){
+            const nodes=new Set();
+            [...document.querySelectorAll('body *')].filter(e=>{
+              const r=e.getBoundingClientRect();return r.width>0&&r.right>innerWidth+2;
+            }).slice(0,12).forEach(e=>{for(let node=e;node&&node!==document.documentElement;node=node.parentElement)nodes.add(node);});
+            nodes.forEach(e=>{if(overflow.length>=20)return;
+              const r=e.getBoundingClientRect(),css=getComputedStyle(e),hidden=e.closest('[hidden],[aria-hidden="true"]');
+              overflow.push({tag:e.tagName,id:e.id,class:e.getAttribute('class'),
+                left:r.left,right:r.right,width:r.width,clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,
+                style:{display:css.display,overflowX:css.overflowX,minWidth:css.minWidth,maxWidth:css.maxWidth,width:css.width},
+                svg:e.tagName.toLowerCase()==='svg'?{width:e.getAttribute('width'),height:e.getAttribute('height'),viewBox:e.getAttribute('viewBox')}:null,
+                hiddenParent:hidden?{tag:hidden.tagName,id:hidden.id,class:hidden.getAttribute('class')}:null});
+            });
+          }
           return {duplicates:ids.filter((id,i)=>ids.indexOf(id)!==i),
             missing:links.map(a=>a.getAttribute('href')).filter(h=>h!=='#'&&h!=='#close')
               .filter(h=>{try{return !document.getElementById(decodeURIComponent(h.slice(1)));}catch(e){return true;}}),
             main:document.querySelectorAll('main').length,
             width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
-            overflow:[...document.querySelectorAll('body *')].filter(e=>{
-              const r=e.getBoundingClientRect();return r.width>0&&r.right>innerWidth+2&&
-                !e.closest('.wrap,.table-wrap,.flow-scroll,.strip,.side');
-            }).slice(0,8).map(e=>({tag:e.tagName,id:e.id,class:e.className}))};
+            overflow};
         }""")
 
-    def screenshot(self, page, case, filename, version, width, theme, fragment=""):
+    def screenshot(self, page, case, filename, version, width, theme, fragment="", region=""):
         page.goto(self.url(case, filename, version, fragment), wait_until="load")
         page.evaluate("document.fonts.ready")
-        anchor = fragment.replace("#", "") or "top"
+        if region:
+            page.locator(region).evaluate("e=>{e.scrollIntoView({block:'start'});window.scrollBy(0,-48);}")
+        anchor = re.sub(r"[^a-zA-Z0-9-]", "", region or fragment) or "top"
         path = self.evidence / ("%s-%s-%s-%s-%s-%d.png" % (version, case, filename[:-5], anchor, theme, width))
         page.screenshot(path=str(path), full_page=False)
         self.pictures.append({"path": str(path.relative_to(self.root)), "version": version,
                               "case": case, "page": filename, "fragment": fragment, "width": width,
+                              "region": region, "region_offset": 48 if region else None,
                               "height": 900, "theme": theme, "device_scale_factor": 1,
                               "record_sha256": self.manifest["cases"][case]["record_sha256"],
                               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -146,12 +164,17 @@ class Review:
         for case, filename, fragment in shots:
             for version in ("before", "after"):
                 self.screenshot(page, case, filename, version, width, theme, fragment)
-        return {"paired_views": len(shots), "data": "identical record digests and evidence bytes"}
+        phase_pair = theme == "light" and width in (1440, 390)
+        if phase_pair:
+            for version in ("before", "after"):
+                self.screenshot(page, "mixed-ja", "progress.html", version, width, theme, region=".phases")
+        return {"paired_views": len(shots) + int(phase_pair), "data": "identical record digests and evidence bytes"}
 
     def layouts(self, page, _context, width, theme):
         checks = [("mixed-ja", filename) for filename in PAGES]
         checks += [("long-many-ja", filename) for filename in ("dashboard.html", "summary.html", "test-report.html")]
-        checks += [("flows-ja", "screen-transitions.html"), ("mixed-en", "dashboard.html")]
+        checks += [("flows-ja", "screen-transitions.html")]
+        checks += [("mixed-en", filename) for filename in PAGES]
         failures = []
         for case, filename in checks:
             page.goto(self.url(case, filename), wait_until="load")
@@ -311,9 +334,9 @@ class Review:
         page.screenshot(path=str(self.evidence / ("lightbox-open-%s.png" % ("mobile" if touch else "desktop"))))
         require(page.evaluate("document.querySelector('.shell').inert"), "Lightbox background is not inert")
         page.keyboard.press("Tab")
-        require(page.evaluate("!!document.activeElement.closest('.lb:target')"), "Focus escaped the lightbox")
+        require(page.evaluate("!!document.activeElement.closest('.lb.is-open')"), "Focus escaped the lightbox")
         page.keyboard.press("Shift+Tab")
-        require(page.evaluate("!!document.activeElement.closest('.lb:target')"), "Reverse focus escaped")
+        require(page.evaluate("!!document.activeElement.closest('.lb.is-open')"), "Reverse focus escaped")
         page.keyboard.press("ArrowRight")
         require(urlparse(page.url).fragment != "lb-ART-006", "Image navigation did not advance")
         page.keyboard.press("Escape")
@@ -322,7 +345,7 @@ class Review:
         require(page.url == before["url"], "Closing the image did not restore its original URL")
         require(abs(page.evaluate("scrollY") - before["y"]) <= 4, "Closing the image lost reading position")
         page.go_forward()
-        self.expect(page.locator(".lb:target")).to_be_visible()
+        self.expect(page.locator(".lb.is-open")).to_be_visible()
         page.keyboard.press("ArrowRight")
         page.keyboard.press("Escape")
         self.expect(opener).to_be_focused()
@@ -393,11 +416,65 @@ class Review:
         page.locator(".reading-guide summary").click()
         require(page.locator(".reading-guide").get_attribute("open") is not None, "Native disclosure stopped working")
         page.screenshot(path=str(self.evidence / "no-javascript-mobile.png"))
+        page.locator('label[for="m-AC-001-visual-diff"]').click()
+        self.expect(page.locator("#m-AC-001-visual-diff")).to_be_checked()
+        self.expect(page.locator(".idiff").first.locator(".v-diff")).to_be_visible()
         page.goto(self.url(page="progress.html"))
         require(page.locator("noscript").inner_text().strip(), "Progress no-JS fallback is missing")
         page.locator('noscript a[href="progress.html"]').click()
         self.expect(page.locator("#progress-main")).to_be_visible()
-        return {"all_criteria": 5, "native_details": True, "manual_progress_refresh": True}
+        return {"all_criteria": 5, "native_details": True, "native_comparison_modes": True,
+                "manual_progress_refresh": True}
+
+    def image_modes(self, page, _context):
+        page.goto(self.url(fragment="#compare"))
+        pair = page.locator(".idiff").first
+        self.expect(page.locator("#m-AC-001-visual-2up")).to_be_checked()
+        self.expect(pair.locator(".v-2up")).to_be_visible()
+        page.wait_for_function("""() => {
+          const images=[...document.querySelector('.idiff .v-2up').querySelectorAll('img')];
+          return images.length===2&&images.every(image=>image.complete&&image.naturalWidth===1280);
+        }""")
+        page.locator('label[for="m-AC-001-visual-swipe"]').click()
+        self.expect(pair.locator(".v-swipe")).to_be_visible()
+        self.expect(pair.locator(".v-2up")).not_to_be_visible()
+        swipe = pair.locator('[data-mix="swipe"]')
+        clipped = pair.locator(".v-swipe .top-img").evaluate("image=>getComputedStyle(image).clipPath")
+        swipe.press("Home")
+        page.keyboard.press("ArrowRight")
+        self.expect(swipe).to_have_value("1")
+        require(pair.locator(".v-swipe .top-img").evaluate("image=>getComputedStyle(image).clipPath") != clipped,
+                "The swipe slider moved without changing the image reveal")
+        # Native radio-key navigation should switch the corresponding view.
+        page.locator("#m-AC-001-visual-swipe").press("ArrowRight")
+        self.expect(page.locator("#m-AC-001-visual-onion")).to_be_checked()
+        self.expect(pair.locator(".v-onion")).to_be_visible()
+        self.expect(pair.locator(".v-swipe")).not_to_be_visible()
+        onion = pair.locator('[data-mix="onion"]')
+        opacity = float(pair.locator(".v-onion .top-img").evaluate("image=>getComputedStyle(image).opacity"))
+        onion.press("End")
+        page.keyboard.press("ArrowLeft")
+        self.expect(onion).to_have_value("99")
+        require(float(pair.locator(".v-onion .top-img").evaluate("image=>getComputedStyle(image).opacity")) > opacity,
+                "The opacity slider changed without changing the visible overlay")
+        page.locator('label[for="m-AC-001-visual-diff"]').click()
+        self.expect(pair.locator(".v-diff")).to_be_visible()
+        self.expect(pair.locator(".v-onion")).not_to_be_visible()
+        opener = pair.locator('a[href="#lb-diff-AC-001-visual"]')
+        opener.press("Enter")
+        self.expect(page.locator("#lb-diff-AC-001-visual")).to_be_visible()
+        require(page.evaluate("document.querySelector('.shell').inert"), "Nested diff did not isolate the background")
+        page.screenshot(path=str(self.evidence / "image-difference-lightbox-mobile.png"))
+        page.keyboard.press("Escape")
+        self.expect(opener).to_be_focused()
+        self.expect(pair.locator(".v-diff")).to_be_visible()
+        require(urlparse(page.url).fragment == "compare", "Closing the diff lost its comparison location")
+        page.locator('label[for="m-AC-001-visual-2up"]').click()
+        self.expect(pair.locator(".v-2up")).to_be_visible()
+        self.expect(swipe).to_have_value("1")
+        self.expect(onion).to_have_value("99")
+        return {"modes": ["2-up", "swipe", "onion", "difference", "2-up"], "slider_input": "keyboard",
+                "native_radio_keyboard": True, "nested_diff_escape_focus": True, "slider_values_preserved": True}
 
     def printing(self, page, _context):
         page.goto(self.url())
@@ -509,7 +586,34 @@ class Review:
         self.expect(page.locator("#progress-content")).to_have_attribute("data-updated", updated)
         return {"focused_content_deferred": True, "applied_after_focus_left": True, "context_mismatch_rejected": True}
 
-    def progress_file(self, page, _context, denied=False):
+    def progress_file(self, page, context, denied=False):
+        if not denied:
+            # Read-only event observations survive this test's same-origin
+            # reload in window.name. They help separate saved coordinates,
+            # browser restoration and layout shifts without changing the UI.
+            context.add_init_script("""(() => {
+              function trace(event, extra) {
+                let entries;try{entries=JSON.parse(window.name||'[]');}catch(e){entries=[];}
+                if(!Array.isArray(entries))entries=[];
+                const section=document.getElementById('progress-results');
+                const target=document.getElementById('phase-run');
+                entries.push({event,time:performance.now(),y:scrollY,focus:document.activeElement&&document.activeElement.id,
+                  resultsTop:section?section.getBoundingClientRect().top:null,
+                  readingTargetTop:target?target.getBoundingClientRect().top:null,...extra});
+                window.name=JSON.stringify(entries.slice(-60));
+              }
+              window.__reviewReloadTrace=trace;
+              const save=Storage.prototype.setItem;
+              Storage.prototype.setItem=function(key,value){
+                if(String(key).endsWith(':position')){let saved;try{saved=JSON.parse(value);}catch(e){saved=value;}
+                  trace('save-position',{saved});}
+                return save.call(this,key,value);
+              };
+              ['keydown','click','scroll','load','pageshow'].forEach(type=>addEventListener(type,event=>{
+                trace(type,{key:event.key,target:event.target&&event.target.id});
+                if(type==='load'||type==='pageshow')requestAnimationFrame(()=>requestAnimationFrame(()=>trace(type+'-paint',{})));
+              },true));
+            })();""")
         page.clock.install()
         navigations = []
         page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
@@ -539,16 +643,25 @@ class Review:
         require(len(navigations) == count, "Automatic file reload interrupted an active link")
         self.expect(page.locator("#progress-status")).to_have_text(
             page.locator("#progress-updates").get_attribute("data-update-waiting"))
-        page.locator("#progress-results").scroll_into_view_if_needed()
+        page.locator("#phase-run").evaluate("e=>e.scrollIntoView({block:'start'})")
         # Keep the reading position while activating the persistent toolbar by
         # keyboard. The page must restore both focus and scroll after reload.
         refresh.evaluate("button=>button.focus({preventScroll:true})")
         scroll = page.evaluate("scrollY")
+        require(scroll > 100, "The local refresh test must exercise a nonzero reading position")
+        page.evaluate("() => window.__reviewReloadTrace('before-keyboard-refresh',{})")
         with page.expect_navigation(wait_until="load"):
-            refresh.press("Enter")
+            # Locator.press focuses the element again without preventScroll;
+            # operate the keyboard after the explicit focus above instead.
+            page.keyboard.press("Enter")
         self.expect(refresh).to_be_focused()
         self.expect(toggle).to_have_attribute("aria-pressed", "true")
-        require(abs(page.evaluate("scrollY") - scroll) <= 4, "Manual file refresh lost reading position")
+        page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        after_scroll = page.evaluate("scrollY")
+        self.diagnostics.append({"check": "progress-file-reload-controls", "before_y": scroll, "after_y": after_scroll,
+                                 "events": json.loads(page.evaluate("window.name") or "[]")})
+        require(abs(after_scroll - scroll) <= 4,
+                "Manual file refresh lost reading position: before=%s, after=%s" % (scroll, after_scroll))
         toggle.click()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
@@ -618,17 +731,21 @@ class Review:
         with context.expect_page() as opened:
             page.locator('.tally a[data-vf="Failed"]').click(modifiers=["Control"])
         other = opened.value
-        other.wait_for_load_state("load")
+        other.bring_to_front()
+        other.wait_for_url(self.url(fragment="#criteria"), wait_until="load")
         require(urlparse(other.url).fragment == "criteria", "Modified criterion link did not open its native target")
         other.close()
+        page.bring_to_front()
         require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
         with context.expect_page() as opened:
             page.locator('#AC-001 a[href="#lb-ART-006"]').first.click(modifiers=["Control"])
         other = opened.value
-        other.wait_for_load_state("load")
+        other.bring_to_front()
+        other.wait_for_url(self.url(fragment="#lb-ART-006"), wait_until="load")
         self.expect(other.locator("#lb-ART-006")).to_be_visible()
         other.close()
-        require(not page.locator(".lb:target").count(), "Modified image link opened a modal in the original tab")
+        page.bring_to_front()
+        require(not page.locator(".lb.is-open").count(), "Modified image link opened a modal in the original tab")
         self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
         return {"control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True}
 
@@ -709,12 +826,20 @@ class Review:
         # the player, then operate it; observe its real decoder and currentTime.
         video.focus()
         page.keyboard.press("Space")
-        page.wait_for_function("document.querySelector('video').currentTime > 0.1")
+        page.wait_for_function("() => document.querySelector('video').currentTime > 0.1")
         page.keyboard.press("Space")
-        page.wait_for_function("document.querySelector('video').paused")
+        page.wait_for_function("() => document.querySelector('video').paused")
         duration = video.evaluate("v=>v.duration")
         require(duration > 2, "Synthetic recorded media did not decode as a real video")
-        return {"decoded_duration": duration, "keyboard_play_pause": True}
+        before_seek = video.evaluate("v=>v.currentTime")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("before => document.querySelector('video').currentTime > before + 0.5", arg=before_seek)
+        forward = video.evaluate("v=>v.currentTime")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function("forward => document.querySelector('video').currentTime < forward - 0.5", arg=forward)
+        backward = video.evaluate("v=>v.currentTime")
+        return {"decoded_duration": duration, "keyboard_play_pause": True,
+                "native_keyboard_seek": {"from": before_seek, "forward": forward, "backward": backward}}
 
 
 def main():
@@ -762,6 +887,7 @@ def main():
                        init="Object.defineProperty(navigator,'clipboard',{value:{writeText(){return Promise.reject(new Error('Permission denied'));}}});")
             review.run("D17-honest-empty-missing-excluded", review.state_pages)
             review.run("D18-no-javascript", review.no_javascript, width=390, javascript=False)
+            review.run("image-comparison-modes-sliders-diff", review.image_modes, width=390)
             review.run("progress-pause-error-retry-results", review.progress_controls)
             review.run("progress-focus-and-context", review.progress_focus)
             review.run("progress-file-reload-controls", review.progress_file, width=390)

@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 import zlib
 
@@ -209,6 +210,16 @@ def prepare_inputs(out):
 
 
 def render_all(out, manifest, baseline):
+    # The progress view displays elapsed time and a rendering timestamp. Freeze
+    # only the renderer process clock so visual pairs describe the same instant,
+    # even though before and after are rendered sequentially. Capture timestamps,
+    # source records, evidence bytes and the browser clock remain untouched.
+    runner = ("import runpy, sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n"
+              "script, report, epoch = sys.argv[1:]\n"
+              "sys.path.insert(0, str(Path(script).parent))\n"
+              "sys.argv = [script, report]\n"
+              "with patch('time.time', return_value=float(epoch)):\n"
+              "    runpy.run_path(script, run_name='__main__')\n")
     for label, scripts in (("before", baseline), ("after", SCRIPTS)):
         destination = out / label
         destination.mkdir()
@@ -217,7 +228,8 @@ def render_all(out, manifest, baseline):
             target = destination / name
             shutil.copytree(out / "inputs" / name, target)
             before = (target / "verification.json").read_bytes()
-            result = subprocess.run([sys.executable, str(scripts / "render.py"), str(target)],
+            result = subprocess.run([sys.executable, "-c", runner, str(scripts / "render.py"), str(target),
+                                     str(manifest["fixed_render_epoch"])],
                                     text=True, capture_output=True)
             (destination / (name + ".log")).write_text(result.stdout + result.stderr, encoding="utf-8")
             if result.returncode:
@@ -252,6 +264,7 @@ def main():
     baseline = out / "baseline-scripts"
     base_sha = baseline_modules(args.base, baseline)
     manifest = prepare_inputs(out)
+    manifest["fixed_render_epoch"] = round(time.time(), 6)
     manifest["base_commit"] = base_sha
     manifest["head_commit"] = git("rev-parse", "HEAD").decode().strip()
     manifest["source_worktree_dirty"] = bool(git("status", "--porcelain"))
