@@ -285,7 +285,16 @@ TEXT["ja"].update({
     "na_body": "受け入れ基準 {n} 件はすべて対象外です。検証済みの基準はありません。",
     "report_scope": "この結論は、記録したコミットと宣言した受け入れ基準の範囲に限ります。対象外の機能や運用環境まで保証するものではありません。",
     "skip": "本文へ移動", "client_summary": "共有用サマリー", "statement": "要件",
-    "showing": "全 {total} 件中 {shown} 件を表示", "reset": "絞り込みを解除",
+    "showing": "全 {total} 件中 {shown} 件を表示", "reset": "表示をリセット",
+    "sort_by": "並べ替え", "sort_default": "記録順", "sort_asc": "{label}：昇順", "sort_desc": "{label}：降順",
+    "jump_to": "移動先", "jump_action": "移動", "review_criteria": "基準と証拠を確認", "review_attention": "要対応の項目を確認",
+    "back_criteria": "基準一覧へ戻る", "not_recorded": "記録はありません。",
+    "criteria_empty": "受け入れ基準はまだ記録されていません。対象の要件と必要な検証レベルを記録してから、レポートを生成し直してください。",
+    "evidence_empty": "証拠はまだ収集されていません。検証を実行し、生成した証拠を記録してからレポートを更新してください。",
+    "runs_empty": "実行記録はありません。検証の実行結果は、記録された後にここへ表示されます。",
+    "view_saved": "検索・絞り込み・並べ替えは、このタブで同じ記録を開いている間は保持されます。",
+    "search_label": "要件・ID・理由を検索", "evidence_search_label": "証拠のID・出典・引用先を検索",
+    "full_digest": "ハッシュ値をすべて表示",
     "reading_guide": "判定の読み方", "criteria_caption": "要件・判定・必要な検証レベルの一覧",
     "level_legend": "ok：証拠が基準を満たしています。weak：証拠が不十分です。failed：失敗または不一致があります。missing：証拠がありません。—：計画に含まれていないレベルです。",
     "verdict_legend": "Verified：必要な検証を満たしています。Partial：一部が未確認です。Unverified：確認できていません。Failed：失敗があります。NotApplicable：理由を記録して対象外としています。",
@@ -356,7 +365,16 @@ TEXT["en"].update({
                 "All {n} acceptance criteria are out of scope. No criterion was verified."),
     "report_scope": "This conclusion covers the recorded commit and declared acceptance criteria only. It does not establish correctness for other features or operating environments.",
     "skip": "Skip to main content", "client_summary": "Client summary", "statement": "Requirement",
-    "showing": "Showing {shown} of {total}", "reset": "Reset filters",
+    "showing": "Showing {shown} of {total}", "reset": "Reset view",
+    "sort_by": "Sort by", "sort_default": "Recorded order", "sort_asc": "{label}: ascending", "sort_desc": "{label}: descending",
+    "jump_to": "Go to", "jump_action": "Go", "review_criteria": "Review criteria and evidence", "review_attention": "Review items needing attention",
+    "back_criteria": "Back to criteria", "not_recorded": "Nothing has been recorded.",
+    "criteria_empty": "No acceptance criteria have been recorded. Record the requirements and required verification levels, then generate the report again.",
+    "evidence_empty": "No evidence has been collected. Run the verification, register its evidence, then update the report.",
+    "runs_empty": "No runs have been recorded. Recorded verification runs will appear here.",
+    "view_saved": "Search, filters and sorting are kept while this tab displays the same record.",
+    "search_label": "Search requirements, IDs and reasons", "evidence_search_label": "Search evidence IDs, sources and citations",
+    "full_digest": "Show the full hash",
     "reading_guide": "How to read the verdicts", "criteria_caption": "Requirements, verdicts and required verification levels",
     "level_legend": "ok: evidence meets the criterion. weak: evidence is insufficient. failed: a failure or mismatch was found. missing: evidence is absent. —: the level is not in the plan.",
     "verdict_legend": "Verified: required verification is satisfied. Partial: some verification remains. Unverified: verification is not established. Failed: a failure was found. NotApplicable: excluded with a recorded rationale.",
@@ -487,9 +505,17 @@ color:#fff;background:var(--tone)}
 .brand-t span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tools{display:flex;gap:6px;flex-wrap:nowrap}
 .btn{font:inherit;font-size:.875rem;font-weight:550;line-height:1.4;border:1px solid var(--line);background:var(--surface);
-color:var(--fg);border-radius:8px;padding:7px 12px;min-height:36px;cursor:pointer;white-space:nowrap;box-shadow:var(--shadow)}
+color:var(--fg);border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer;white-space:nowrap;box-shadow:var(--shadow)}
 .btn:hover{background:var(--surface-3);border-color:var(--line-strong)}
 .btn[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface);font-weight:650}
+.btn.primary:hover{filter:brightness(.94)}
+.feature-name{margin:0 0 12px;font-size:1rem;font-weight:650;line-height:1.65;color:inherit}
+.mobile-jump{display:none}.sort-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem}
+.sort-field select,.mobile-jump select{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line-strong);
+border-radius:8px;min-height:44px;padding:8px 12px;min-width:0;max-width:100%}
+.sort-field{margin:0 0 12px}.view-memory{margin:0 0 12px;font-size:.8125rem;color:var(--muted)}
+.return-link{margin:18px 0 0;border-top:1px solid var(--line);padding-top:12px}.return-link a{display:inline-flex;align-items:center;min-height:44px}
 .shell{display:grid;grid-template-columns:252px minmax(0,1fr)}
 .side{position:sticky;top:var(--top);height:calc(100vh - var(--top));overflow-y:auto;padding:16px 10px 40px;
 border-right:1px solid var(--line);background:var(--surface);scrollbar-width:thin}
@@ -564,12 +590,20 @@ background:var(--surface-2);border:1px solid var(--line-strong)}
 .lists{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.lists>section{min-width:0;padding:20px}
 .lists h3{font:650 1rem/1.5 var(--sans);margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .lists ul{margin:0;padding-left:20px}.lists li{margin:8px 0}
+.lists.compact{display:flex;flex-wrap:wrap;gap:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+.lists.compact>section{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;
+padding:12px 16px;border:0;background:none;box-shadow:none;border-radius:0}
+.lists.compact h3,.lists.compact p{margin:0}.lists.compact h3{font-size:.9rem}.lists.compact .count{font-size:.75rem}
+.empty-state{padding:20px;border:1px dashed var(--line-strong);border-radius:var(--radius);background:var(--surface-2);color:var(--muted)}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;
 background:var(--surface-3);border-radius:8px}.seg .btn{border:0;box-shadow:none;background:transparent;color:var(--muted)}
 .seg .btn[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(31,35,40,.15)}
 .toolbar input[type=search],.toolbar select{font:inherit;font-size:1rem;color:var(--fg);background:var(--surface);
 border:1px solid var(--line-strong);border-radius:8px;padding:8px 12px;min-width:0;max-width:100%;min-height:42px}.toolbar input[type=search]{flex:1 1 240px}
 .toolbar label{font-size:.9rem;display:flex;gap:6px;align-items:center;min-height:36px;cursor:pointer}
+.toolbar .search-field{display:flex;flex:1 1 240px;flex-direction:column;align-items:stretch;gap:4px}
+.toolbar .search-field input{flex:none;width:100%}.toolbar:has(.search-field){align-items:end}
+.toolbar label:has(input[type=checkbox]){min-height:44px}.toolbar input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
 .empty{padding:16px 0;color:var(--muted)}.empty:empty{padding:0}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .wrap{overflow-x:auto;max-width:100%;overscroll-behavior-x:contain}
@@ -583,10 +617,12 @@ td.lv-failed{background:color-mix(in srgb,var(--failed) 11%,transparent)}
 td.lv-missing{background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--missing) 12%,transparent) 5px 6px)}
 td.lv-none{color:var(--muted)}
 th .sort{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;
-min-width:24px;min-height:24px}
+min-width:44px;min-height:44px}
 th .sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.js table.sortable th:after{content:" ↕";opacity:.3}
 th[aria-sort=ascending]:after{content:" ↑"!important;opacity:1!important}th[aria-sort=descending]:after{content:" ↓"!important;opacity:1!important}
 td:first-child>a{font-family:var(--mono);font-size:.875rem}
+.digest{margin-top:6px;max-width:24em}.digest summary{font-size:.8125rem;min-height:44px;cursor:pointer}
+.digest code{overflow-wrap:anywhere;white-space:normal}
 td .sub{display:block;color:var(--muted);font-size:.875rem;min-width:150px;max-width:360px;white-space:normal;margin-top:4px}
 td .why{display:block;margin-top:8px;padding-left:10px;border-left:3px solid var(--line-strong);font-size:.875rem;min-width:200px;max-width:460px}
 .chip{display:inline-block;font:650 .8125rem/1.7 var(--mono);border-radius:999px;padding:2px 10px;white-space:nowrap;
@@ -766,7 +802,9 @@ flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .attention .disagree{display:block;margin-top:4px;color:var(--failed-ink);font-size:.85rem}
 footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:.8125rem}
 @media screen and (max-width:1000px){.shell{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);
-padding:6px 12px;overflow-x:auto}.side nav{flex-direction:row}.side-label,nav a.cl{display:none}}
+padding:12px 16px}.side nav{flex-direction:row;flex-wrap:wrap}.side-label{flex-basis:100%;margin:12px 10px 4px}
+.js .side nav{display:none}.mobile-jump{display:flex;gap:10px;align-items:center;font-size:.9rem}
+.mobile-jump select{flex:1;max-width:100%}.side nav a{white-space:normal}}
 @media screen and (max-width:720px){:root{--top:0px}.top{position:static;height:auto}
 .top-in{height:auto;padding:12px 16px;flex-wrap:wrap;gap:12px}.brand{flex:1 1 100%}.brand-t b{white-space:normal}
 .tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}.tools .btn{min-height:44px;white-space:normal}
@@ -776,11 +814,25 @@ main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height
 .brand-t span{display:none}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:12px}
 .lists{grid-template-columns:1fr}.pair-body{grid-template-columns:1fr}.obs dl{grid-template-columns:1fr}.obs dd+dt{margin-top:6px}
 .crit,.uc-demo,.use-case,.schema,.lineage{padding:18px 16px}.uc-checkpoint{padding:14px}.cmp-col{padding:14px}
-.toolbar .btn{min-height:44px}.toolbar input[type=search]{flex-basis:100%}h2{margin-top:36px}}
+.toolbar .btn{min-height:44px}.toolbar input[type=search],.toolbar .search-field{flex-basis:100%}h2{margin-top:36px}
+.report-links .btn{white-space:normal}.sort-field{align-items:stretch}.sort-field select{flex:1;max-width:100%}
+.responsive-table,.responsive-table tbody{display:block;width:100%;min-width:0!important}
+.responsive-table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.responsive-table>tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:0 12px;border-bottom:1px solid var(--line-strong)}
+.responsive-table>tbody>tr:last-child{border-bottom:0}.responsive-table>tbody>tr>td{display:block;min-width:0;max-width:none;width:auto;
+padding:10px 0;border-bottom:1px solid var(--line);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.responsive-table>tbody>tr>td::before{content:attr(data-label);display:block;color:var(--muted);font:.8125rem/1.5 var(--sans);margin-bottom:5px}
+.responsive-table>tbody>tr>td:first-child,.evidence-table>tbody>tr>td,.runs>tbody>tr>td{grid-column:1/-1}
+.responsive-table td .sub,.responsive-table td .why{min-width:0;max-width:none}
+.responsive-table .nw{white-space:normal}.responsive-table td.lv{padding:10px;border-radius:6px;margin:4px 0}
+.responsive-table .detail{padding-top:0}.responsive-table .detail>td{padding-top:0;border:0}
+.responsive-table .detail>td::before{display:none}.runs>tbody>tr[id]{border-bottom:0}
+.responsive-table .thumb{width:144px;max-width:100%}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{
 :root,:root[data-theme]{""" + LIGHT + """}
-.doc-shelf{display:none}
+.doc-shelf,.mobile-jump,.sort-field,.view-memory,.return-link{display:none}
 .modal-open{overflow:visible}
 .top,.side,.toolbar,.to-top,.lb,.copy,video,.video-chapters,#demo-chapters,.video-hint,.idiff-bar .tabs,[data-empty],.filter-count,.skip-link,.report-links,.flow-tools{display:none!important}.shell{display:block}
 body{background:#fff;color:var(--fg)}main{max-width:none;width:auto;padding:0}
@@ -851,33 +903,71 @@ printDetails=all("details").map(function(el){var saved={el:el,open:el.open};el.o
 window.addEventListener("afterprint",function(){
 if(printDetails===null)return;
 printDetails.forEach(function(saved){saved.el.open=saved.open;});printDetails=null;});
-var vf="all",rows=all("tr[data-cid]"),q=d.querySelector("[data-search=criteria]");
+var vf="all",rows=all("tr[data-cid]"),q=d.querySelector("[data-search=criteria]"),sorts={},viewReady=false;
+var stamp=d.querySelector("meta[name='feature-verify-source']"),viewKey="feature-verify-view:"
++(location.pathname||location.href||"").split("#")[0]+":"+(stamp?stamp.getAttribute("content"):"");
+function object(value){return value&&typeof value==="object"&&!Array.isArray(value)?value:{};}
+function readView(){try{var value=object(JSON.parse(sessionStorage.getItem(viewKey)||"null"));return value.version===1?value:{};}catch(e){return {};}}
+var savedView=readView();
+function textValue(value){return typeof value==="string"&&value.length<=8192?value:"";}
+function saveView(){if(!viewReady)return;var saved=false;
+try{sessionStorage.setItem(viewKey,JSON.stringify({version:1,criteria:{query:q?q.value:"",verdict:vf,sort:sorts.criteria?sorts.criteria.value:""},
+evidence:{query:ef.q?ef.q.value:"",kind:ef.kind?ef.kind.value:"",uncited:!!(ef.uncited&&ef.uncited.checked),
+broken:!!(ef.broken&&ef.broken.checked),sort:sorts.evidence?sorts.evidence.value:""}}));saved=true;}catch(e){}
+all("[data-view-memory]").forEach(function(el){el.hidden=!saved;});}
 function filterCriteria(){var text=(q?q.value:"").trim().toLowerCase(),shown=0;
 rows.forEach(function(r){var v=r.getAttribute("data-verdict"),ok=(vf==="all"||(vf==="issues"?(v!=="Verified"&&v!=="NotApplicable"):v===vf))
 &&(!text||r.getAttribute("data-text").indexOf(text)>=0),card=d.getElementById(r.getAttribute("data-cid"));
 r.classList.toggle("is-filtered",!ok);if(card)card.classList.toggle("is-filtered",!ok);
 var nl=byId&&byId[r.getAttribute("data-cid")];if(nl)nl.classList.toggle("is-filtered",!ok);if(ok)shown++;});
 empty("criteria",shown>0||!rows.length);count("criteria",shown,rows.length);
-all("[data-vf]").forEach(function(b){var on=b.getAttribute("data-vf")===vf;if(b.tagName==="A"){if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}else b.setAttribute("aria-pressed",String(on));});}
-function resetCriteria(){vf="all";if(q)q.value="";filterCriteria();}
+all("[data-vf]").forEach(function(b){var on=b.getAttribute("data-vf")===vf;if(b.tagName==="A"){if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}else b.setAttribute("aria-pressed",String(on));});saveView();}
+function resetCriteria(){vf="all";if(q)q.value="";if(sorts.criteria)sorts.criteria.apply("");filterCriteria();}
 if(q)q.addEventListener("input",filterCriteria);
 var ef={};all("[data-ef]").forEach(function(x){ef[x.getAttribute("data-ef")]=x;x.addEventListener("input",filterEvidence);x.addEventListener("change",filterEvidence);});
 function filterEvidence(){var k=ef.kind?ef.kind.value:"",text=ef.q?ef.q.value.trim().toLowerCase():"",shown=0,rs=all("tr[data-kind]");
 rs.forEach(function(r){var ok=(!k||r.getAttribute("data-kind")===k)&&(!ef.uncited||!ef.uncited.checked||r.getAttribute("data-uncited")==="1")
 &&(!ef.broken||!ef.broken.checked||r.getAttribute("data-broken")==="1")&&(!text||r.textContent.toLowerCase().indexOf(text)>=0);
 r.classList.toggle("is-filtered",!ok);if(ok)shown++;});
-empty("evidence",shown>0||!rs.length);count("evidence",shown,rs.length);}
-function resetEvidence(){Object.keys(ef).forEach(function(k){if(k==="kind"||k==="q")ef[k].value="";else ef[k].checked=false;});filterEvidence();}
+empty("evidence",shown>0||!rs.length);count("evidence",shown,rs.length);saveView();}
+function resetEvidence(){Object.keys(ef).forEach(function(k){if(k==="kind"||k==="q")ef[k].value="";else ef[k].checked=false;});
+if(sorts.evidence)sorts.evidence.apply("");filterEvidence();}
 function key(c){var s=c?c.getAttribute("data-sort"):null;if(s!==null&&s!==""&&!isNaN(s))return Number(s);return c?c.textContent.trim().toLowerCase():"";}
-all("table.sortable").forEach(function(tb){var ths=all("thead th",tb);ths.forEach(function(th,i){
-var btn=d.createElement("button");btn.type="button";btn.className="sort";while(th.firstChild)btn.appendChild(th.firstChild);th.appendChild(btn);
-function go(){var dir=th.getAttribute("aria-sort")==="ascending"?-1:1,body=tb.tBodies[0],rs=all("tr",body);
-ths.forEach(function(x){x.removeAttribute("aria-sort");});th.setAttribute("aria-sort",dir>0?"ascending":"descending");
-rs.sort(function(a,b){var x=key(a.cells[i]),y=key(b.cells[i]);return (x<y?-1:x>y?1:0)*dir;});rs.forEach(function(r){body.appendChild(r);});}
-btn.addEventListener("click",go);});});
+all("table.sortable").forEach(function(tb){var ths=all("thead th",tb),body=tb.tBodies[0];if(!body)return;
+var original=all("tr",body),name=tb.getAttribute("data-table"),picker=name?d.querySelector("[data-sort-table="+name+"]"):null,
+sort={value:"",apply:function(value,announce){
+var match=typeof value==="string"&&value.match(/^(\\d+):(asc|desc)$/),index=match?Number(match[1]):-1;
+if(index<0||index>=ths.length){value="";match=null;}
+sort.value=value;ths.forEach(function(th){th.removeAttribute("aria-sort");});
+var ordered=original.slice();if(match){var dir=match[2]==="asc"?1:-1;ths[index].setAttribute("aria-sort",dir===1?"ascending":"descending");
+ordered.sort(function(a,b){var x=key(a.cells[index]),y=key(b.cells[index]);return (x<y?-1:x>y?1:0)*dir
+||Number(a.getAttribute("data-record-order"))-Number(b.getAttribute("data-record-order"));});}
+ordered.forEach(function(row){body.appendChild(row);});if(picker){picker.value=value;
+if(announce){var option=all("option",picker).find(function(item){return item.getAttribute("value")===value;});if(option)say(option.textContent);}}
+saveView();}};
+original.forEach(function(row,index){row.setAttribute("data-record-order",String(index));});if(name)sorts[name]=sort;
+ths.forEach(function(th,i){var btn=d.createElement("button");btn.type="button";btn.className="sort";
+while(th.firstChild)btn.appendChild(th.firstChild);th.appendChild(btn);
+btn.addEventListener("click",function(){var order=th.getAttribute("aria-sort");sort.apply(order==="descending"?"":i+":"+(order==="ascending"?"desc":"asc"),true);});});
+if(picker)picker.addEventListener("change",function(){sort.apply(picker.value,true);});});
+// On narrow screens the native selector replaces the clipped header buttons.
+// Keep table headers available to assistive technology without invisible tab stops.
+if(window.matchMedia){var narrowTables=window.matchMedia("(max-width:720px)");
+function syncSortFocus(){all("table.responsive-table th .sort").forEach(function(button){
+if(narrowTables.matches)button.setAttribute("tabindex","-1");else button.removeAttribute("tabindex");});}
+syncSortFocus();if(narrowTables.addEventListener)narrowTables.addEventListener("change",syncSortFocus);
+else if(narrowTables.addListener)narrowTables.addListener(syncSortFocus);}
+function restoreView(){var criteria=object(savedView.criteria),evidence=object(savedView.evidence);
+if(q)q.value=textValue(criteria.query);
+if(["all","issues","Verified","Partial","Failed","Unverified","NotApplicable"].indexOf(criteria.verdict)>=0)vf=criteria.verdict;
+if(ef.q)ef.q.value=textValue(evidence.query);
+if(ef.kind&&all("option",ef.kind).some(function(item){return item.getAttribute("value")===evidence.kind;}))ef.kind.value=evidence.kind;
+if(ef.uncited)ef.uncited.checked=evidence.uncited===true;if(ef.broken)ef.broken.checked=evidence.broken===true;
+if(sorts.criteria)sorts.criteria.apply(criteria.sort);if(sorts.evidence)sorts.evidence.apply(evidence.sort);}
 d.addEventListener("input",function(e){var t=e.target,m=t.getAttribute&&t.getAttribute("data-mix"),v=t.closest&&t.closest(".view");
 if(!m||!v)return;if(m==="swipe")v.style.setProperty("--pos",t.value+"%");else v.style.setProperty("--op",String(t.value/100));});
-var lbs=all(".lb"),opener=null,modalBackground=null;
+// Capture record order before restoring table sorts, so an opener index survives a reload.
+var lbs=all(".lb"),pictureLinks=all("a[href^='#lb-']"),opener=null,modalBackground=null,modalReturn=null,closingReturn=null;
 // Difference viewers are emitted beside comparisons. Move them outside the inert report shell.
 lbs.forEach(function(box){if(box.parentElement!==d.body)d.body.appendChild(box);});
 function syncModal(box){var opened=box&&box.classList.contains("lb");
@@ -886,15 +976,43 @@ root.classList.add("modal-open");(box.querySelector("a[href='#close']")||box).fo
 else if(modalBackground!==null){modalBackground.forEach(function(saved){saved.el.inert=saved.inert;});modalBackground=null;
 root.classList.remove("modal-open");var back=opener||d.querySelector("main");if(back)back.focus();opener=null;}}
 function targetFor(hash){if(!hash||hash.charAt(0)!=="#")return null;try{return d.getElementById(decodeURIComponent(hash.slice(1)));}catch(e){return null;}}
+function pictureState(){return {featureVerifyImage:1,source:viewKey,hash:modalReturn.hash,
+x:modalReturn.x,y:modalReturn.y,opener:pictureLinks.indexOf(opener)};}
+// Forward/reload can revisit an image after the live return state was cleared on close.
+function restorePicture(){try{var saved=history.state;
+if(!saved||saved.featureVerifyImage!==1||saved.source!==viewKey||typeof saved.hash!=="string"||saved.hash.length>8192
+||(saved.hash!==""&&saved.hash.charAt(0)!=="#")||!Number.isFinite(saved.x)||!Number.isFinite(saved.y)
+||!Number.isInteger(saved.opener)||saved.opener<0||saved.opener>=pictureLinks.length)return;
+var target=targetFor(saved.hash);if(target&&target.classList.contains("lb"))return;
+opener=pictureLinks[saved.opener];
+modalReturn={hash:saved.hash,url:(location.href||"").split("#")[0]+saved.hash,x:saved.x,y:saved.y,pushed:true};
+}catch(e){}}
 function reveal(target){
 if(target.closest(".crit.is-filtered"))resetCriteria();
 if(target.closest("tr[data-kind].is-filtered"))resetEvidence();
 for(var parent=target;parent;parent=parent.parentElement){if(parent.tagName==="DETAILS")parent.open=true;}
 if(!target.matches("a[href],button,input,select,textarea,summary,[tabindex]"))target.setAttribute("tabindex","-1");
 target.focus({preventScroll:true});target.scrollIntoView({block:"start"});}
-function followHash(hash){var target=targetFor(hash);syncModal(target);
+function followHash(hash){
+var returning=closingReturn||(modalReturn&&hash===modalReturn.hash?modalReturn:null);
+if(returning&&hash===returning.hash){closingReturn=null;modalReturn=null;syncModal(null);window.scrollTo(returning.x,returning.y);return;}
+var target=targetFor(hash);if(target&&target.classList.contains("lb")&&!modalReturn)restorePicture();syncModal(target);
+if(!target||!target.classList.contains("lb"))modalReturn=null;
 if(target&&!target.classList.contains("lb"))reveal(target);}
-function show(id){location.replace("#"+id);followHash("#"+id);}
+function show(id){
+if(id==="close"&&modalReturn){var saved=modalReturn;closingReturn=saved;
+if(saved.pushed&&typeof history!=="undefined"&&typeof history.back==="function"){history.back();return;}
+if(typeof history!=="undefined"&&history.replaceState)history.replaceState(null,"",saved.url);else location.replace(saved.hash||"#close");
+followHash(saved.hash);return;}
+if(modalReturn&&modalReturn.pushed&&typeof history!=="undefined")history.replaceState(pictureState(),"","#"+id);
+else location.replace("#"+id);followHash("#"+id);}
+function openPicture(link){opener=link;var hash=location.hash||"";
+modalReturn={hash:hash,url:(location.href||"").split("#")[0]+hash,x:window.scrollX||0,y:window.scrollY||0,pushed:false};
+var target=link.getAttribute("href");
+try{if(typeof history!=="undefined"&&history.pushState){history.pushState(pictureState(),"",target);modalReturn.pushed=true;followHash(target);return;}}catch(e){}
+show(target.slice(1));}
+var jump=d.querySelector("[data-jump]"),jumpButton=d.querySelector("[data-act=jump]");
+if(jump)jump.addEventListener("change",function(){if(jumpButton)jumpButton.disabled=!targetFor("#"+jump.value);});
 var pendingReviewSeek=null;
 function seekReview(link,e){
 if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -915,7 +1033,7 @@ e.preventDefault();player.load();}
 d.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;
 if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
 var chapter=t.closest("a[data-review-player]");if(chapter){seekReview(chapter,e);return;}
-var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();opener=lb;show(lb.getAttribute("href").slice(1));return;}
+var lb=t.closest("a[href^='#lb-']");if(lb){e.preventDefault();openPicture(lb);return;}
 if(t.closest("a[href='#close']")||(t.classList&&t.classList.contains("lb"))){e.preventDefault();show("close");return;}
 var f=t.closest("[data-vf]");if(f){var want=f.getAttribute("data-vf");vf=(f.tagName==="A"&&vf===want)?"all":want;if(q&&f.tagName==="A")q.value="";filterCriteria();}
 var anchor=t.closest("a[href^='#']");if(anchor)followHash(anchor.getAttribute("href"));
@@ -924,6 +1042,7 @@ c.textContent=c.getAttribute(key);c.classList.add(cls);say(c.textContent);setTim
 if(!navigator.clipboard)flash("data-fail","fail");else navigator.clipboard.writeText(c.getAttribute("data-copy")).then(function(){flash("data-done","done");},function(){flash("data-fail","fail");});}
 var b=t.closest("[data-act]");if(!b)return;var a=b.getAttribute("data-act");
 if(a==="theme"){theme=themes[(themes.indexOf(theme)+1)%3];store("feature-verify-theme",theme==="auto"?null:theme);applyTheme();}
+else if(a==="jump"&&jump){var hash="#"+jump.value;if(targetFor(hash)){location.hash=hash;followHash(hash);}}
 else if(a==="expand"||a==="collapse")all("details").forEach(function(x){x.open=a==="expand";});
 else if(a==="reset-criteria"){resetCriteria();if(q)q.focus();}
 else if(a==="reset-evidence"){resetEvidence();if(ef.q)ef.q.focus();}
@@ -939,9 +1058,11 @@ var links=all("nav a"),byId={};links.forEach(function(l){byId[l.getAttribute("hr
 function spy(){var line=window.innerHeight*.3,best={};links.forEach(function(l){var el=d.getElementById(l.getAttribute("href").slice(1));
 if(!el||!el.offsetParent)return;var r=el.getBoundingClientRect(),g=l.classList.contains("cl")?"c":"s";if(r.top>line||(g==="c"&&r.bottom<line))return;
 if(!best[g]||r.top>best[g].top)best[g]={top:r.top,link:l};});links.forEach(function(l){l.removeAttribute("aria-current");});
-Object.keys(best).forEach(function(g){best[g].link.setAttribute("aria-current","true");});}
+Object.keys(best).forEach(function(g){best[g].link.setAttribute("aria-current","true");});
+var current=best.c||best.s;if(jump&&current&&d.activeElement!==jump&&d.activeElement!==jumpButton){
+jump.value=current.link.getAttribute("href").slice(1);if(jumpButton)jumpButton.disabled=false;}}
 var spying=false;window.addEventListener("scroll",function(){if(!spying){spying=true;requestAnimationFrame(function(){spying=false;spy();});}},{passive:true});spy();
-filterCriteria();filterEvidence();
+restoreView();filterCriteria();filterEvidence();viewReady=true;saveView();
 window.addEventListener("hashchange",function(){followHash(location.hash);});followHash(location.hash);
 })();
 """
@@ -1358,7 +1479,7 @@ def criterion_section(c, result, arts, broken, t, run_ids=(), texts=None, tracks
     for video_id in videos:
         parts.append(filmstrip(arts[video_id], arts, broken, cited, t,
                                (tracks or {}).get(video_id, ("", None, False)), captions_lang))
-    parts.append("</section>")
+    parts.append(f'<p class="return-link"><a href="#criteria">↑ {esc(t["back_criteria"])}</a></p></section>')
     return "".join(parts)
 
 
@@ -2288,16 +2409,23 @@ def evidence_index(record, arts, broken, cited_arts, t, produced=None):
         if parent:
             derived_citations.setdefault(parent, []).extend((cid, art["id"]) for cid in cited_arts.get(art["id"], []))
     kinds = sorted({a["kind"] for a in record["artifacts"]})
+    if not record["artifacts"]:
+        return (f'<h2 id="evidence">{esc(t["index"])} <span class="count">0</span></h2>'
+                f'<p class="empty-state">{esc(t["evidence_empty"])}</p>')
+    headers = ["ID", t["preview"], t["kind"], t["run"], t["size"], t["dims"],
+               t["time"], t["origin"], "SHA-256", t["cited"], t["status"]]
     parts = [f'<h2 id="evidence">{esc(t["index"])} <span class="count">{len(record["artifacts"])}</span></h2>',
              f'<div class="toolbar js-only"><select data-ef="kind" aria-label="{esc(t["kind"])}">'
              f'<option value="">{esc(t["kind_all"])}</option>'
              + "".join(f'<option value="{esc(k)}">{esc(k)}</option>' for k in kinds) + "</select>"
              f'<label><input type="checkbox" data-ef="uncited"> {esc(t["uncited_only"])}</label>'
              f'<label><input type="checkbox" data-ef="broken"> {esc(t["broken_only"])}</label>'
-             f'<input type="search" data-ef="q" placeholder="{esc(t["ev_search"])}" aria-label="{esc(t["ev_search"])}" aria-describedby="evidence-count">'
+             f'<label class="search-field" for="evidence-search">{esc(t["evidence_search_label"])}'
+             f'<input id="evidence-search" type="search" data-ef="q" placeholder="{esc(t["ev_search"])}" aria-describedby="evidence-count"></label>'
              f'<button type="button" class="btn" data-act="reset-evidence">{esc(t["reset"])}</button></div>',
+             sort_picker("evidence", headers, t),
              filter_status("evidence", len(record["artifacts"]), t),
-             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="evidence"><table class="sortable">'
+             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="evidence"><table class="sortable responsive-table evidence-table" data-table="evidence" role="table">'
              f'<caption class="sr-only">{esc(t["index"])}</caption><thead><tr><th scope="col">ID</th><th scope="col">{esc(t["preview"])}</th>'
              f'<th scope="col">{esc(t["kind"])}</th><th scope="col">{esc(t["run"])}</th><th scope="col">{esc(t["size"])}</th><th scope="col">{esc(t["dims"])}</th>'
              f'<th scope="col">{esc(t["time"])}</th><th scope="col">{esc(t["origin"])}</th><th scope="col">SHA-256</th><th scope="col">{esc(t["cited"])}</th>'
@@ -2326,27 +2454,33 @@ def evidence_index(record, arts, broken, cited_arts, t, produced=None):
         else:
             origin = art.get("origin") or (art.get("source", "") if art.get("manual") else "")
         parts.append(f'<tr data-kind="{esc(art["kind"])}" data-uncited="{int(uncited)}" data-broken="{int(not intact)}" id="{esc(art["id"])}">'
-                     f'<td><a href="{href(art)}">{esc(art["id"])}</a></td><td>{thumb}</td>'
-                     f'<td class="nw">{esc(art["kind"])}</td>'
-                     f'<td class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else ""))}</td>'
-                     f'<td class="nw" data-sort="{art["bytes"]}">{esc(human_bytes(art["bytes"]))}</td><td>{dims}</td>'
-                     f'<td>{esc(when(art, t))}</td>'
-                     f'<td class="note" title="{esc(origin)}">{esc("/".join(Path(origin).parts[-2:]))}'
+                     f'<td data-label="ID"><a href="{href(art)}">{esc(art["id"])}</a></td><td data-label="{esc(t["preview"])}">{thumb or "—"}</td>'
+                     f'<td data-label="{esc(t["kind"])}" class="nw">{esc(art["kind"])}</td>'
+                     f'<td data-label="{esc(t["run"])}" class="nw">{esc(art.get("run", t["manual"] if art.get("manual") else "")) or "—"}</td>'
+                     f'<td data-label="{esc(t["size"])}" class="nw" data-sort="{art["bytes"]}">{esc(human_bytes(art["bytes"]))}</td><td data-label="{esc(t["dims"])}">{dims or "—"}</td>'
+                     f'<td data-label="{esc(t["time"])}">{esc(when(art, t)) or "—"}</td>'
+                     f'<td data-label="{esc(t["origin"])}" class="note" title="{esc(origin)}">{esc(origin) or "—"}'
                      + (f'<br>{esc(t["note"])}: {esc(art["note"])}' if art.get("note") else "")
                      + (producers(produced[art["id"]], t) if produced and produced.get(art["id"]) else "") + "</td>"
-                     f'<td><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code></td><td>{cited_cell}</td>'
-                     f'<td>{chip("ok") if intact else chip("failed")}'
+                     f'<td data-label="SHA-256"><code title="{esc(art["sha256"])}">{esc(art["sha256"][:12])}</code>'
+                     f'<details class="digest"><summary>{esc(t["full_digest"])}</summary><code>{esc(art["sha256"])}</code>{copy_button(art["sha256"], t)}</details></td>'
+                     f'<td data-label="{esc(t["cited"])}">{cited_cell or "—"}</td>'
+                     f'<td data-label="{esc(t["status"])}">{chip("ok") if intact else chip("failed")}'
                      + ("" if intact else f' <span class="note">{esc(broken[art["id"]])}</span>') + "</td></tr>")
     parts.append(f'</tbody></table></div><p class="empty js-only" role="status" data-empty="evidence" data-label="{esc(t["no_match"])}"></p>')
     return "".join(parts)
 
 
 def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
+    if not record["runs"]:
+        return (f'<h2 id="runs">{esc(t["runs"])} <span class="count">0</span></h2>'
+                f'<p class="empty-state">{esc(t["runs_empty"])}</p>')
     parts = [f'<h2 id="runs">{esc(t["runs"])} <span class="count">{len(record["runs"])}</span></h2>'
-             f'<div class="wrap"><table class="runs"><thead><tr><th>ID</th>'
-             f'<th>{esc(t["level"])}</th><th>{esc(t["label"])}</th><th>{esc(t["commit"])}</th><th>{esc(t["exit"])}</th>'
-             f'<th>{esc(t["tests"])}</th><th>{esc(t["duration"])}</th><th>{esc(t["log"])}</th>'
-             f'<th>{esc(t["problem"])}</th></tr></thead><tbody>']
+             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="runs"><table class="runs responsive-table" role="table">'
+             f'<caption class="sr-only">{esc(t["runs"])}</caption><thead><tr><th scope="col">ID</th>'
+             f'<th scope="col">{esc(t["level"])}</th><th scope="col">{esc(t["label"])}</th><th scope="col">{esc(t["commit"])}</th><th scope="col">{esc(t["exit"])}</th>'
+             f'<th scope="col">{esc(t["tests"])}</th><th scope="col">{esc(t["duration"])}</th><th scope="col">{esc(t["log"])}</th>'
+             f'<th scope="col">{esc(t["problem"])}</th></tr></thead><tbody>']
     for run in record["runs"]:
         j = run.get("junit")
         results = (esc(t["junit"].format(passed=j["passed"], tests=j["tests"], failing=j["failures"] + j["errors"] + j.get("flaky", 0),
@@ -2372,14 +2506,14 @@ def runs_section(record, arts, broken, invalid, cited_tests, t, produced=None):
         # A base or mutant run is a counterexample: changed on purpose, so "dirty" is expected there.
         state = (t["counter"] if run["label"] != "head" else t["dirty"]) if run.get("dirty") else ""
         problem = invalid.get(run["id"], "")
-        parts.append(f'<tr id="{esc(run["id"])}"><td class="nw">{esc(run["id"])}</td><td>{esc(run["level"])}</td>'
-                     f'<td class="nw">{esc(run["label"])}</td><td><code>{esc(run["commit"][:12])}</code>'
+        parts.append(f'<tr id="{esc(run["id"])}"><td data-label="ID" class="nw">{esc(run["id"])}</td><td data-label="{esc(t["level"])}">{esc(run["level"])}</td>'
+                     f'<td data-label="{esc(t["label"])}" class="nw">{esc(run["label"])}</td><td data-label="{esc(t["commit"])}"><code>{esc(run["commit"][:12])}</code>'
                      + (f' ({esc(state)})' if state else "") + overlays + "</td>"
-                     f'<td>{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td>{results}</td>'
-                     f'<td data-sort="{esc(run.get("duration_s") if run.get("duration_s") is not None else "")}">'
+                     f'<td data-label="{esc(t["exit"])}">{esc("—" if run.get("exit_code") is None else run["exit_code"])}</td><td data-label="{esc(t["tests"])}">{results}</td>'
+                     f'<td data-label="{esc(t["duration"])}" data-sort="{esc(run.get("duration_s") if run.get("duration_s") is not None else "")}">'
                      f'{esc(run.get("duration_s"))}</td>'
-                     f'<td class="nw">{log_cell}</td><td class="note">'
-                     + (f'<span class="chip failed">✕</span> {esc(problem)}' if problem else "") + "</td></tr>")
+                     f'<td data-label="{esc(t["log"])}" class="nw">{log_cell}</td><td data-label="{esc(t["problem"])}" class="note">'
+                     + (f'<span class="chip failed">✕</span> {esc(problem)}' if problem else "—") + "</td></tr>")
         parts.append(f'<tr class="detail"><td colspan="9">{run_details(run, arts, broken, cited_tests, t, produced)}</td></tr>')
     parts.append("</tbody></table></div>")
     return "".join(parts)
@@ -2661,6 +2795,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
             (t["gate"], esc(counted(t, "gate_n", len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
     parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main masthead">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
+             f'<p class="feature-name">{esc(meta.get("feature", ""))}</p>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
              f'<p class="lead">{esc(lead)}</p></div></div>',
              '<div class="kpis">' + "".join(
@@ -2675,13 +2810,15 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
         f'<a href="#criteria" class="{esc(v)}" data-vf="{esc(v)}">{esc(t["tally"].format(verdict=v, count=n, total=total))}</a>'
         for v, n in tally.items() if n) + "</p>")
     parts.append(f'<p class="scope">{esc(t["report_scope"])}</p>'
-                 f'<p class="meta">{esc(t["feature"])}: <strong>{esc(meta.get("feature", ""))}</strong><br>'
-                 f'{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
+                 f'<p class="meta">{esc(t["head"])}: <code title="{esc(meta["head"])}">{esc(meta["head"][:12])}</code>{copy_button(meta["head"], t)}'
                  + (f' · {esc(t["base"])}: <code title="{esc(meta["base"])}">{esc(meta["base"][:12])}</code>' if meta.get("base") else "")
                  + (f' · {esc(t["assessor"])}: {esc(meta["assessor"])}' if meta.get("assessor") else "")
                  + (f' · {esc(t["created"])}: {esc(meta["created"])}' if meta.get("created") else "") + "</p>"
-                 + f'<p class="report-links"><a class="btn" href="summary.html">{esc(t["client_summary"])}</a>'
-                 + f'<a class="btn" href="#criteria">{esc(t["criteria"])}</a></p></section>')
+                 + '<p class="report-links">'
+                 + (f'<a class="btn primary" href="#attention">{esc(t["review_attention"])}</a>'
+                    if gate or any(e["effective"] not in ("Verified", "NotApplicable") for e in evaluation.values())
+                    else f'<a class="btn primary" href="#criteria">{esc(t["review_criteria"])}</a>')
+                 + f'<a class="btn" href="summary.html">{esc(t["client_summary"])}</a></p></section>')
     # What a reader must look at, most urgent first; nothing when the conclusion is good.
     pending = sorted((c for c in record["criteria"] if evaluation[c["id"]]["effective"] not in ("Verified", "NotApplicable")),
                      key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]])
@@ -2770,12 +2907,14 @@ def profile_section(record, t):
 def action_lists(record, t):
     """Decisions, limitations and next steps: what a reader acts on, so they follow the conclusion
     instead of trailing the evidence they are drawn from."""
-    parts = [f'<section class="actions"><h2>{esc(t["actions"])}</h2><div class="lists">']
+    compact = not any(record.get(key) for key in ("decisions", "limitations", "next_steps"))
+    parts = [f'<section class="actions"><h2>{esc(t["actions"])}</h2>'
+             f'<div class="lists{" compact" if compact else ""}">']
     for section in ("decisions", "limitations", "next_steps"):
         items = record.get(section, [])
         parts.append(f'<section id="{section}"><h3>{esc(t[section])} <span class="count">{len(items)}</span></h3>'
                      + ("<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>" if items
-                        else f'<p class="note">{esc(t["none"])}</p>') + "</section>")
+                        else f'<p class="note">{esc(t["not_recorded"])}</p>') + "</section>")
     return "".join(parts) + "</div></section>"
 
 
@@ -2785,28 +2924,48 @@ def filter_status(kind, total, t):
             f'{esc(t["showing"].format(shown=total, total=total))}</p>')
 
 
+def sort_picker(kind, headers, t):
+    """A native control keeps every sort available when the table becomes cards."""
+    options = [f'<option value="">{esc(t["sort_default"])}</option>']
+    for index, label in enumerate(headers):
+        for direction in ("asc", "desc"):
+            options.append(f'<option value="{index}:{direction}">'
+                           f'{esc(t["sort_" + direction].format(label=label))}</option>')
+    return (f'<label class="sort-field js-only" for="{kind}-sort">{esc(t["sort_by"])}'
+            f'<select id="{kind}-sort" data-sort-table="{kind}" '
+            f'aria-label="{esc(t["sort_by"])}: {esc(t["criteria"] if kind == "criteria" else t["index"])}">'
+            + "".join(options) + '</select></label>')
+
+
 def criteria_matrix(record, evaluation, tally, t):
     # Only levels some criterion requires get a column, and the reason sits under the criterion,
     # so a verdict and why it holds stay in one view at desktop widths.
     used = [lvl for lvl in LEVELS if any(lvl in r["levels"] for r in evaluation.values())]
+    if not record["criteria"]:
+        return (f'<h2 id="criteria">{esc(t["criteria"])} <span class="count">0</span></h2>'
+                f'<p class="empty-state">{esc(t["criteria_empty"])}</p>')
+    headers = ["ID", t["effective"], *used]
     parts = [f'<h2 id="criteria">{esc(t["criteria"])} <span class="count">{len(record["criteria"])}</span></h2>',
              f'<details class="reading-guide"><summary>{esc(t["reading_guide"])}</summary>'
              + "".join(f'<p class="note">{esc(t[key])}</p>' for key in ("verdict_legend", "level_legend", "gate_legend")) + "</details>",
              f'<div class="toolbar js-only"><div class="seg" role="group" aria-label="{esc(t["verdicts_label"])}">'
              f'<button type="button" class="btn" data-vf="all" aria-pressed="true">{esc(t["all"])}</button>'
              f'<button type="button" class="btn" data-vf="issues" aria-pressed="false">{esc(t["issues"])}</button></div>'
-             f'<input type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-label="{esc(t["search"])}" aria-describedby="criteria-count">'
+             f'<label class="search-field" for="criteria-search">{esc(t["search_label"])}'
+             f'<input id="criteria-search" type="search" data-search="criteria" placeholder="{esc(t["search"])}" aria-describedby="criteria-count"></label>'
              f'<button type="button" class="btn" data-act="reset-criteria">{esc(t["reset"])}</button></div>',
+             sort_picker("criteria", headers, t),
              filter_status("criteria", len(record["criteria"]), t),
-             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="criteria"><table class="sortable">'
+             f'<p class="view-memory js-only" data-view-memory hidden>{esc(t["view_saved"])}</p>',
+             f'<div class="wrap" tabindex="0" role="region" aria-labelledby="criteria"><table class="sortable responsive-table" data-table="criteria" role="table">'
              f'<caption class="sr-only">{esc(t["criteria_caption"])}</caption><thead><tr><th scope="col">ID</th><th scope="col">{esc(t["effective"])}</th>'
              + "".join(f'<th scope="col">{esc(lvl)}</th>' for lvl in used) + '</tr></thead><tbody>']
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         cells = "".join(
-            f'<td class="lv lv-{esc(result["levels"][lvl][0])}" title="{esc(result["levels"][lvl][1])}">'
+            f'<td data-label="{esc(lvl)}" class="lv lv-{esc(result["levels"][lvl][0])}" title="{esc(result["levels"][lvl][1])}">'
             f'{chip(result["levels"][lvl][0])}</td>'
-            if lvl in result["levels"] else '<td class="lv lv-none">–</td>' for lvl in used)
+            if lvl in result["levels"] else f'<td data-label="{esc(lvl)}" class="lv lv-none">–</td>' for lvl in used)
         reason = verdict_reason(c, result)
         declared = c.get("verdict")
         differs = ("" if declared == result["computed"] else
@@ -2814,9 +2973,9 @@ def criteria_matrix(record, evaluation, tally, t):
                    f'{esc(t["computed"])} {esc(result["computed"])}</span>')
         text = " ".join((c["id"], c.get("statement", ""), reason)).lower()
         parts.append(f'<tr data-cid="{esc(c["id"])}" data-verdict="{esc(result["effective"])}" data-text="{esc(text)}">'
-                     f'<td><a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="sub">{esc(c.get("statement", ""))}</span>'
+                     f'<td data-label="ID"><a href="#{esc(c["id"])}">{esc(c["id"])}</a><span class="sub">{esc(c.get("statement", ""))}</span>'
                      + (f'<span class="why">{esc(t["reason"])}: {esc(reason)}</span>' if reason else "")
-                     + f'</td><td data-sort="{SEVERITY[result["effective"]]}">{chip(result["effective"])}{differs}</td>{cells}</tr>')
+                     + f'</td><td data-label="{esc(t["effective"])}" data-sort="{SEVERITY[result["effective"]]}">{chip(result["effective"])}{differs}</td>{cells}</tr>')
     parts.append(f'</tbody></table></div><p class="empty js-only" role="status" data-empty="criteria" data-label="{esc(t["no_match"])}"></p>')
     return "".join(parts)
 
@@ -2907,11 +3066,22 @@ def render_locked(out, lang, markdown=False):
                 ("runs", t["runs"], len(record["runs"]))]
     sections = [s for s in sections if s[0] not in ("attention", "compare", "details") or s[2]]
     # The sidebar: every section with its count, then every criterion by verdict, followed as the page scrolls.
-    side = (f'<aside class="side"><nav aria-label="{esc(t["sections"])}"><p class="side-label">{esc(t["sections"])}</p>'
+    jump = (f'<div class="mobile-jump js-only"><label for="report-jump">{esc(t["jump_to"])}</label>'
+            '<select id="report-jump" data-jump><option value="">—</option>'
+            f'<optgroup label="{esc(t["sections"])}">'
+            + "".join(f'<option value="{esc(sid)}">{esc(label)}'
+                      + ("" if n is None else f' ({n})') + '</option>' for sid, label, n in sections)
+            + '</optgroup>'
+            + (f'<optgroup label="{esc(t["criteria"])}">'
+               + "".join(f'<option value="{esc(c["id"])}">{esc(c["id"])} · {esc(c.get("statement", ""))}</option>'
+                         for c in record["criteria"]) + '</optgroup>' if record["criteria"] else "")
+            + f'</select><button type="button" class="btn" data-act="jump" disabled>{esc(t["jump_action"])}</button></div>')
+    side = (f'<aside class="side">{jump}<nav aria-label="{esc(t["sections"])}"><p class="side-label">{esc(t["sections"])}</p>'
             + "".join(f'<a href="#{sid}"><span>{esc(label)}</span>'
                       + ("" if n is None else f'<span class="count">{n}</span>') + "</a>" for sid, label, n in sections)
             + (f'<p class="side-label">{esc(t["criteria"])}</p>' if record["criteria"] else "")
-            + "".join(f'<a class="cl" href="#{esc(c["id"])}" title="{esc(c.get("statement", ""))}">'
+            + "".join(f'<a class="cl" href="#{esc(c["id"])}" title="{esc(c.get("statement", ""))}" '
+                      f'aria-label="{esc(c["id"])}: {esc(c.get("statement", ""))}">'
                       f'<span class="vdot v-{esc(evaluation[c["id"]]["effective"])}" aria-hidden="true"></span>'
                       f'<span>{esc(c["id"])}</span></a>' for c in record["criteria"])
             + "</nav></aside>")

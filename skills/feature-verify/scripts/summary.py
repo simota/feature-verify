@@ -88,6 +88,7 @@ TEXT = {
            "not_required": "今回の検証範囲外として合意済み", "unplanned": "必要な検証の種類が未指定",
            "none": "受け入れ基準はありません。",
            "compare": "変更前後の比較",
+           "compare_level": "{level}の比較", "perf_result": "性能の結果", "back_result": "{id} の結果へ戻る",
            "compare_note": "記録された観察をそのまま並べた提示です。判定は上の表のとおりで、この比較が判定を変えることはありません。",
            "before": "変更前", "after": "変更後", "expected": "期待", "observed": "観察",
            "matches": "一致", "mismatch": "不一致", "not_captured": "未収集",
@@ -152,6 +153,7 @@ TEXT = {
            "not_required": "agreed to be out of scope for this verification",
            "unplanned": "Required evidence kinds have not been specified", "none": "There are no acceptance criteria.",
            "compare": "Before and after",
+           "compare_level": "Compare {level}", "perf_result": "Performance results", "back_result": "Back to {id} results",
            "compare_note": "The recorded observations, shown as they were written. The verdicts are those in the table above; this comparison never changes them.",
            "before": "Before", "after": "After", "expected": "Expected", "observed": "Observed",
            "matches": "matches", "mismatch": "does not match", "not_captured": "not captured",
@@ -224,6 +226,9 @@ ol.pending{list-style:none;padding:0;margin:0;display:grid;gap:16px}
 .v.Unverified{background:var(--grey-chip);color:var(--muted)}.v.Failed{background:var(--bad-chip);color:var(--bad)}
 .v.NotApplicable{background:var(--na-chip);color:var(--na)}
 .table-wrap{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.evidence-links{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px}
+.evidence-links a,.criterion-return{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+.evidence-links a{font-weight:600}
 table{width:100%;min-width:680px;border-collapse:collapse;font-size:15px}.performance-table{min-width:800px}
 th{font-size:14px;color:var(--fg);background:var(--soft);font-weight:600;text-align:left;border-bottom:2px solid var(--line);padding:12px}
 td{border-bottom:1px solid var(--line);padding:14px 12px;vertical-align:top}
@@ -236,7 +241,8 @@ ul.lv li{display:contents}.lvn{color:var(--muted)}.st{font-weight:600}
 .note{color:var(--muted);font-size:14px}
 .pairs{display:grid;gap:20px}.pair{border:1px solid var(--line);border-radius:12px;padding:20px;break-inside:avoid}
 .pair .head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line)}
-.pair .stmt{flex:1 1 260px;font-weight:600}
+.pair .stmt{flex:1 1 260px;margin:0;font-size:16px;line-height:1.6;font-weight:600}
+.pair:target{border-color:var(--link);box-shadow:0 0 0 2px var(--row-target)}
 .pair .sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
 figure{margin:0}figure img{display:block;width:100%;max-width:100%;height:auto;object-fit:contain;
 object-position:top;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
@@ -257,7 +263,7 @@ tr{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 
 td{border:0;padding:6px 0}td[data-label]::before{content:attr(data-label);display:block;margin-bottom:2px;font-size:14px;font-weight:600;color:var(--muted)}
 td.num{text-align:left}.pair .sides{grid-template-columns:1fr}}
 @media print{body{background:var(--surface)}main{width:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;max-width:none}
-.skip,.doc-nav{display:none}a{color:inherit;text-decoration:none}
+.skip,.doc-nav,.evidence-links{display:none}a{color:inherit;text-decoration:none}
 .table-wrap{overflow:visible;border:0}.table-wrap table{min-width:0;table-layout:fixed}th,td{padding:8px 6px}.cid{white-space:normal}
 .pair{break-inside:auto}figure img{max-height:180mm}.pend,tr,.concl,figure{break-inside:avoid}
 h2,.pair .head{break-after:avoid}thead{display:table-header-group}}
@@ -356,10 +362,18 @@ def criteria_table(record, evaluation, t):
                          f'{esc(t["status_names"][result["levels"][lvl][0]])}</span></li>'
                          for lvl in LEVELS if lvl in result["levels"])
         empty = t["not_required"] if result["effective"] == "NotApplicable" else t["unplanned"]
+        destinations = [(f'summary-comparison-{c["id"]}-{level}', t["compare_level"].format(level=t["level_names"][level]))
+                        for level, _ in by_level(c, result) if level in MEDIA_LEVELS]
+        if any(check["level"] == PERF_LEVEL and details
+               for check, details in zip(c.get("checks", []), result["perf"])):
+            destinations.append((f'summary-performance-{c["id"]}', t["perf_result"]))
+        links = ('<div class="evidence-links">'
+                 + "".join(f'<a href="#{esc(anchor)}" aria-label="{esc(c["id"] + ": " + label)}">{esc(label)}</a>'
+                           for anchor, label in destinations) + '</div>') if destinations else ""
         rows.append(f'<tr id="summary-{esc(c["id"])}" tabindex="-1"><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
                     f'<td data-label="{esc(labels[1])}">{esc(c.get("statement", ""))}</td>'
                     f'<td data-label="{esc(labels[2])}">{verdict(result["effective"], t)}</td>'
-                    f'<td data-label="{esc(labels[3])}">{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}</td></tr>')
+                    f'<td data-label="{esc(labels[3])}">{"<ul class=lv>" + levels + "</ul>" if levels else esc(empty)}{links}</td></tr>')
     legend = "".join(f'<span><b class="s-{s}">{esc(t["status_names"][s])}</b> {esc(t["status_notes"][s])}</span>'
                      for s in STATUSES)
     return (f'<h2 id="criteria">{esc(t["criteria"])}</h2>'
@@ -415,8 +429,10 @@ def comparisons(out, record, evaluation, broken, t):
                 sides.append(f'<figure><span class="side">{esc(t[state])}</span>{picture}<figcaption>'
                              f'<b>{esc(t["expected"])}</b> {esc(obs["expected"])}<br>'
                              f'<b>{esc(t["observed"])}</b> {esc(obs["observed"])} {mark}{more}</figcaption></figure>')
-            pairs.append(f'<div class="pair"><div class="head"><span class="cid">{esc(c["id"])}</span>'
-                         f'<span class="stmt">{esc(c.get("statement", ""))}</span>'
+            pairs.append(f'<div class="pair" id="summary-comparison-{esc(c["id"])}-{esc(level)}" tabindex="-1">'
+                         f'<div class="head"><a class="cid criterion-return" href="#summary-{esc(c["id"])}" '
+                         f'aria-label="{esc(t["back_result"].format(id=c["id"]))}">{esc(t["back_result"].format(id=c["id"]))}</a>'
+                         f'<h3 class="stmt">{esc(c.get("statement", ""))}</h3>'
                          f'<span class="note">{esc(t["level_names"][level])}</span>{verdict(result["effective"], t)}</div>'
                          f'<div class="sides">{"".join(sides)}</div></div>')
     if not pairs:
@@ -432,13 +448,18 @@ def perf_section(record, evaluation, t):
     rows = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
+        first = True
         for check, details in zip(c.get("checks", []), result["perf"]):
             if check["level"] != PERF_LEVEL:
                 continue
             for d in details:
                 allowed = (("−" if d["direction"] == "higher" else "+") + percent(d["max_regression"])
                            + (f' · {t["limit"]} {metric_value(d["metric"], d["limit"])}' if d.get("limit") is not None else ""))
-                rows.append(f'<tr><td class="cid" data-label="{esc(labels[0])}">{esc(c["id"])}</td>'
+                anchor = f' id="summary-performance-{esc(c["id"])}" tabindex="-1"' if first else ""
+                first = False
+                rows.append(f'<tr{anchor}><td class="cid" data-label="{esc(labels[0])}">'
+                            f'<a class="criterion-return" href="#summary-{esc(c["id"])}" '
+                            f'aria-label="{esc(t["back_result"].format(id=c["id"]))}">{esc(c["id"])}</a></td>'
                             f'<td data-label="{esc(labels[1])}"><code>{esc(d["metric"])}</code></td>'
                             f'<td class="num" data-label="{esc(labels[2])}">{esc(metric_value(d["metric"], d.get("base_median")))}</td>'
                             f'<td class="num" data-label="{esc(labels[3])}">{esc(metric_value(d["metric"], d.get("head_median")))}</td>'

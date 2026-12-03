@@ -61,6 +61,9 @@ TEXT = {
         "first_edition": "初版作成（検証記録から生成）",
         "replaces": "前回の検証出力（記録 SHA-256 {sha}）を置き換え",
         "toc": "目次", "none": "なし", "dash": "—",
+        "skip": "本文へ移動", "document_navigation": "検証資料の切り替え",
+        "dashboard": "検証ダッシュボード", "back_to_contents": "目次へ戻る",
+        "document_info": "文書情報", "primary_actions": "この文書で確認する内容",
         "level_names": {"unit": "単体テスト", "e2e": "E2E テスト", "perf": "性能テスト", "visual": "画面確認",
                         "video": "動画確認", "output": "出力確認"},
         "level_desc": {
@@ -159,6 +162,9 @@ TEXT = {
         "first_edition": "First edition (generated from the verification record)",
         "replaces": "Replaces the previous verification output (record SHA-256 {sha})",
         "toc": "Contents", "none": "None", "dash": "—",
+        "skip": "Skip to document content", "document_navigation": "Verification documents",
+        "dashboard": "Verification dashboard", "back_to_contents": "Back to contents",
+        "document_info": "Document information", "primary_actions": "Start reading this document",
         "level_names": {"unit": "Unit test", "e2e": "E2E test", "perf": "Performance test", "visual": "Screen check",
                         "video": "Video check", "output": "Output check"},
         "level_desc": {
@@ -249,14 +255,26 @@ TEXT = {
 CSS = MASTHEAD + """
 :root{color-scheme:light;--fg:#26233a;--muted:#615e73;--line:#d7d4df;--soft:#f3f2f8;--accent:#5243a8;--ok:#14683f;--weak:#805700;--bad:#aa2444}
 *{box-sizing:border-box}body{margin:0;background:#eeedf3;color:var(--fg);font:15px/1.7 "Hiragino Sans","Noto Sans JP",-apple-system,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
-main{max-width:1100px;margin:32px auto;background:#fff;padding:clamp(20px,4vw,52px);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #2420460b}
-a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+main{width:calc(100% - 48px);max-width:1100px;min-width:0;margin:32px auto;background:#fff;padding:clamp(20px,4vw,52px);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #2420460b}
+a{color:var(--accent);text-underline-offset:3px}a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+[id]{scroll-margin-top:20px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:absolute;left:16px;top:8px;transform:translateY(-200%);background:#fff;padding:10px 16px;z-index:10}
+.skip:focus{transform:none}
+.report-nav{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:0 0 20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.report-nav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600}
+.report-nav a:hover{background:var(--soft);text-decoration:underline}
+.report-nav a[aria-current=page]{background:var(--soft);box-shadow:inset 0 -3px var(--accent);color:var(--fg)}
+.report-nav .report-home{margin-inline-end:auto}
 code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .cover{margin-bottom:32px}
 .cover .feature{margin:10px 0 0;font-size:1.15rem}
-.toc-jump{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:14px;padding:0 12px;
+.cover-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.toc-jump{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;
 color:inherit;border:1px solid currentColor;border-radius:8px;text-decoration:none;font-weight:600}
 .toc-jump:hover{text-decoration:underline}.toc-jump:focus-visible{outline-color:currentColor}
+.toc-jump.primary{background:#fff;color:var(--cover-ink);border-color:#fff}
+.toc-jump.primary:focus-visible{outline-color:#fff}
 .cover-grid{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;justify-content:space-between;margin-top:24px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{border-bottom:1px solid var(--line);padding:9px 12px;vertical-align:top;text-align:left}
@@ -264,12 +282,17 @@ th{background:var(--soft);font-weight:600;white-space:nowrap}
 table.info{width:auto;flex:1 1 380px;min-width:0;table-layout:fixed}table.info th{width:33%;white-space:normal}
 table.stamp{width:min(100%,21em);table-layout:fixed}table.stamp caption{text-align:left;margin-bottom:6px}
 table.stamp :is(th,td){border:1px solid var(--line);text-align:center;white-space:normal}table.stamp td{height:64px;vertical-align:middle;font-size:12px}
-.wrap{max-width:100%;overflow-x:auto}
+.wrap{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:10px;margin:12px 0}
+.wrap tbody tr:last-child td{border-bottom:0}.wrap tbody tr:nth-child(even){background:#faf9fc}
 h2{font-size:22px;letter-spacing:-.025em;margin:40px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
 h3{font-size:16px;margin:24px 0 8px}
 p,ol,ul{margin:8px 0}
 .toc ol{columns:2;column-gap:40px;background:var(--soft);padding:18px 24px 18px 48px;border-radius:12px}
 .toc li{padding:3px 0;break-inside:avoid}.toc li::marker{color:var(--accent);font-variant-numeric:tabular-nums}
+.toc a{display:inline-flex;align-items:center;min-height:44px}
+.section-heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;margin:40px 0 14px;border-bottom:2px solid var(--line)}
+.section-heading h2{flex:1 1 220px;margin:0;border:0;padding:8px 0}
+.section-return{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .c{white-space:nowrap}
 .r-ok{color:var(--ok);font-weight:700}.r-failed{color:var(--bad);font-weight:700}.r-weak{color:var(--weak);font-weight:700}.r-missing{color:var(--muted);font-weight:700}
@@ -280,11 +303,23 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .note{color:var(--muted);font-size:13px}
 pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
-@media screen and (max-width:720px){body{background:#fff}main{margin:0;border:0;padding:16px;box-shadow:none}.toc ol{columns:1}}
+@media screen and (max-width:720px){body{background:#fff}main{width:100%;margin:0;border:0;padding:16px;box-shadow:none}.toc ol{columns:1}
+.report-nav{gap:4px;margin-bottom:16px}.report-nav .report-home{flex-basis:100%;margin:0}.report-nav a{padding:8px 10px}
+.cover-actions{gap:8px}.cover-grid{gap:16px}.wrap{overflow:visible;border:0;border-radius:0}
+.wrap table,.wrap tbody,.wrap tr,.wrap td{display:block;width:100%;min-width:0}
+.wrap thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.wrap tr{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:14px}
+.wrap td,.wrap td.c{border:0;padding:6px 0;white-space:normal;text-align:left}
+.wrap td[data-label]::before{content:attr(data-label);display:block;margin-bottom:2px;font-size:13px;font-weight:600;color:var(--muted)}
+.wrap table.info{display:table}.wrap table.info tbody{display:table-row-group}.wrap table.info tr{display:table-row;padding:0;border:0;margin:0}
+.wrap table.info th,.wrap table.info td{display:table-cell;width:auto;padding:9px 12px;border-bottom:1px solid var(--line)}
+.wrap table.info th{width:33%}
+}
 @page{size:A4;margin:15mm}
-@media print{body{background:#fff;font-size:11pt}main{max-width:none;margin:0;padding:0;border:0;box-shadow:none}.wrap{overflow:visible}
+@media print{body{background:#fff;font-size:11pt}main{width:auto;max-width:none;margin:0;padding:0;border:0;box-shadow:none}.wrap{overflow:visible;border:0;border-radius:0}
 .cover header{border-block:2px solid var(--fg);padding:16pt 0}.cover .title{margin:0}.cover-grid{gap:12pt}
-.toc-jump{display:none}
+.skip,.report-nav,.cover-actions,.section-return{display:none}
+.section-heading{display:block;break-after:avoid}
 .wrap table{table-layout:fixed}th,td{padding:4pt;white-space:normal}.c{white-space:normal}
 .cover{break-after:page}h2,h3{break-after:avoid}tr{break-inside:avoid}thead{display:table-header-group}}
 """
@@ -362,15 +397,20 @@ def result_cell(item, t):
     return f'<span class="r-{status}">{t["status_marks"][status]} {esc(t["status_names"][status])}</span>'
 
 
-def table(headers, rows, num=(), nowrap=()):
-    """A bordered table; NUM columns align right, NOWRAP columns (short labels) never break mid-word."""
+def table(headers, rows, num=(), nowrap=(), caption=""):
+    """A named, keyboard-scrollable table whose cells retain their labels on narrow screens."""
     def cls(i):
         names = [n for n, cols in (("num", num), ("c", nowrap)) if i in cols]
         return f' class="{" ".join(names)}"' if names else ""
-    head = "".join(f'<th scope="col"{cls(i)}>{esc(h)}</th>' for i, h in enumerate(headers))
-    body = "".join("<tr>" + "".join(f'<td{cls(i)}>{cell}</td>' for i, cell in enumerate(row))
+    title = caption or " / ".join(headers)
+    head = "".join(f'<th scope="col" role="columnheader"{cls(i)}>{esc(h)}</th>' for i, h in enumerate(headers))
+    body = "".join('<tr role="row">' + "".join(f'<td role="cell" data-label="{esc(headers[i])}"{cls(i)}>{cell}</td>'
+                                              for i, cell in enumerate(row))
                    + "</tr>" for row in rows)
-    return f'<div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+    # Explicit roles preserve table semantics when the screen layout becomes labelled cards.
+    return (f'<div class="wrap" tabindex="0" role="region" aria-label="{esc(title)}"><table role="table">'
+            f'<caption class="sr-only">{esc(title)}</caption><thead role="rowgroup"><tr role="row">{head}</tr></thead>'
+            f'<tbody role="rowgroup">{body}</tbody></table></div>')
 
 
 def json_text(value):
@@ -394,14 +434,25 @@ def page(name, record, digest, lang, sections, t):
     created = (meta.get("created") or "")[:10]
     author = meta.get("assessor", "")
     doc_no = f'VS-{t["doc_codes"][name]}-{meta["head"][:8]}'
+    entry_points = {SPECIFICATION: (("items", t["s_items"]), ("requirements", t["s_requirements"])),
+                    PROCEDURE: (("runs", t["p_runs"]), ("prepare", t["p_prepare"])),
+                    REPORT: (("conclusion", t["r_conclusion"]), ("defects", t["r_defects"]))}
+    actions = (f'<nav class="cover-actions" aria-label="{esc(t["primary_actions"])}">'
+               + "".join(f'<a class="toc-jump{" primary" if i == 0 else ""}" href="#{anchor}">{esc(label)}</a>'
+                         for i, (anchor, label) in enumerate(entry_points[name]))
+               + f'<a class="toc-jump" href="#contents">{esc(t["toc"])}<span aria-hidden="true">↓</span></a></nav>')
+    navigation = (f'<nav class="report-nav" aria-label="{esc(t["document_navigation"])}">'
+                  f'<a class="report-home" href="dashboard.html"><span aria-hidden="true">←&nbsp;</span>{esc(t["dashboard"])}</a>'
+                  + "".join(f'<a href="{esc(filename)}"' + (' aria-current="page"' if filename == name else '')
+                            + f'>{esc(t["doc_titles"][filename])}</a>' for filename in PAGES) + '</nav>')
     info = [(t["cover_feature"], esc(feature)), (t["doc_no"], f"<code>{esc(doc_no)}</code>"), (t["version"], "1.0"),
             (t["created"], esc(created)), (t["author"], esc(author)), (t["repo"], f'<code>{esc(meta.get("repo", ""))}</code>'),
             (t["head"], short(meta["head"])), (t["base"], short(meta.get("base")))]
     stamps = (t["approve_made"], t["approve_checked"], t["approve_approved"])
     cover = (f'<section class="cover"><header class="masthead {Path(name).stem}">'
              f'<h1 class="title">{esc(title)}</h1><p class="feature">{esc(feature)}</p>'
-             f'<a class="toc-jump" href="#contents">{esc(t["toc"])}<span aria-hidden="true">↓</span></a></header>'
-             '<div class="cover-grid"><table class="info"><tbody>'
+             + actions + '</header>'
+             f'<div class="cover-grid"><table class="info"><caption class="sr-only">{esc(t["document_info"])}</caption><tbody>'
              + "".join(f'<tr><th scope="row">{esc(k)}</th><td>{v}</td></tr>' for k, v in info) + "</tbody></table>"
              f'<table class="stamp"><caption class="note">{esc(t["approval"])}</caption><thead><tr>'
              + "".join(f'<th scope="col">{esc(s)}</th>' for s in stamps) + "</tr></thead><tbody><tr>"
@@ -410,20 +461,24 @@ def page(name, record, digest, lang, sections, t):
     if meta.get("previous", {}).get("sha256"):
         change += " / " + t["replaces"].format(sha=meta["previous"]["sha256"][:12])
     history = (f'<h2 id="history">{esc(t["history"])}</h2>'
-               + table(t["history_cols"], [["1.0", esc(created), esc(change), esc(author)]]))
+               + table(t["history_cols"], [["1.0", esc(created), esc(change), esc(author)]], caption=t["history"]))
     numbered = [(anchor, f"{i}. {heading}", body) for i, (anchor, heading, body) in enumerate(sections, 1)]
     toc = (f'<nav class="toc" id="contents" tabindex="-1" aria-label="{esc(t["toc"])}"><h2>{esc(t["toc"])}</h2><ol>'
            + "".join(f'<li><a href="#{anchor}">{esc(heading.split(". ", 1)[1])}</a></li>' for anchor, heading, _ in numbered)
            + "</ol></nav>")
-    body = "".join(f'<h2 id="{anchor}">{esc(heading)}</h2>{content}' for anchor, heading, content in numbered)
+    body = "".join(f'<section aria-labelledby="{anchor}"><div class="section-heading">'
+                   f'<h2 id="{anchor}" tabindex="-1">{esc(heading)}</h2>'
+                   f'<a class="section-return" href="#contents">{esc(t["back_to_contents"])}</a></div>{content}</section>'
+                   for anchor, heading, content in numbered)
     return "".join([
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
         f'<meta name="feature-verify-source" content="sha256:{digest}">',
-        f'<title>{esc(title)}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body><main>',
-        cover, history, toc, body,
+        f'<title>{esc(title)}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body>',
+        f'<a class="skip" href="#document-content">{esc(t["skip"])}</a><main>',
+        navigation, cover, history, '<div id="document-content" tabindex="-1">', toc, body, '</div>',
         f'<footer><b>{esc(t["integrity"])}</b><br>{esc(t["integrity_body"].format(record=RECORD, sha=digest))}</footer>',
         "</main></body></html>\n"])
 
@@ -438,7 +493,7 @@ def systems_table(plans, t):
             rev = s.get("revisions", {})
             rows.append([f'<code>{esc(s["id"])}</code>', esc(s.get("name", "")), esc(s.get("kind", "")),
                          esc(rev.get("before", "")), esc(rev.get("after", ""))])
-    return table(t["systems_cols"], rows) if rows else ""
+    return table(t["systems_cols"], rows, caption=t["s_systems"]) if rows else ""
 
 
 def specification(record, items, t):
@@ -448,7 +503,7 @@ def specification(record, items, t):
     scope = f'<p>{esc(t["s_scope_body"])}</p>' + (f'<h3>{esc(t["s_systems"])}</h3>{systems_table(plans, t)}' if plans else "")
     used = [lvl for lvl in LEVELS if any(i["level"] == lvl for i in items)]
     levels = table(t["levels_cols"], [[esc(t["level_names"][lvl]), esc(t["level_desc"][lvl]),
-                                       str(sum(i["level"] == lvl for i in items))] for lvl in used], num=(2,)) \
+                                       str(sum(i["level"] == lvl for i in items))] for lvl in used], num=(2,), caption=t["s_levels"]) \
         if used else f'<p>{esc(t["no_items"])}</p>'
     env_rows = {}
     for run in record["runs"]:
@@ -459,12 +514,12 @@ def specification(record, items, t):
             env_rows[key].append(runner)
     env = (table(t["env_cols"], [[esc(t["level_names"][lvl]), f"<code>{esc(cwd)}</code>",
                                   ", ".join(f"<code>{esc(r)}</code>" for r in runners) or esc(t["dash"])]
-                                 for (lvl, cwd), runners in env_rows.items()]) if env_rows else "") \
+                                 for (lvl, cwd), runners in env_rows.items()], caption=t["s_env"]) if env_rows else "") \
         + f'<p class="note">{esc(t["env_note"])}</p>'
     rules = "<ol>" + "".join(f"<li>{esc(rule)}</li>" for rule in t["pass_rules"]) + "</ol>"
     reqs = (table(t["req_cols"], [[f'<code>{esc(c["id"])}</code>', esc(c.get("statement", "")), esc(c.get("source", "")),
                                    esc(", ".join(t["level_names"][lvl] for lvl in c.get("levels", [])) or t["dash"])]
-                                  for c in record["criteria"]])
+                                  for c in record["criteria"]], caption=t["s_requirements"])
             if record["criteria"] else f'<p>{esc(t["no_criteria"])}</p>')
     item_rows = [[f'<code>{esc(i["id"])}</code>', f'<code>{esc(i["criterion"]["id"])}</code>', esc(t["level_names"][i["level"]]),
                   esc(i["criterion"].get("statement", "")), method(i, t), expected(i, t)] for i in items]
@@ -474,7 +529,7 @@ def specification(record, items, t):
                 ("environment", t["s_env"], env),
                 ("pass-criteria", t["s_criteria_pass"], rules),
                 ("requirements", t["s_requirements"], reqs),
-                ("items", t["s_items"], table(t["items_cols"], item_rows, nowrap=(0, 1, 2)) if items else f'<p>{esc(t["no_items"])}</p>')]
+                ("items", t["s_items"], table(t["items_cols"], item_rows, nowrap=(0, 1, 2), caption=t["s_items"]) if items else f'<p>{esc(t["no_items"])}</p>')]
     if plans:
         parts = []
         for plan in plans:
@@ -482,7 +537,8 @@ def specification(record, items, t):
                      esc(cp.get("description", "")), json_text(cp["expected"].get("before")),
                      json_text(cp["expected"].get("after")), f'<code>{esc(cp.get("test", ""))}</code>']
                     for n, cp in enumerate(plan.get("checkpoints", []), 1)]
-            parts.append(f'<h3>{esc(plan["id"])} {esc(plan.get("title", ""))}</h3>' + table(t["cp_cols"], rows))
+            parts.append(f'<h3>{esc(plan["id"])} {esc(plan.get("title", ""))}</h3>'
+                         + table(t["cp_cols"], rows, caption=f'{t["s_scenarios"]} · {plan["id"]}'))
             if plan.get("rules"):
                 parts.append(f'<p><b>{esc(t["s_rules"])}</b></p><ul>' + "".join(
                     f'<li><code>{esc(rule["id"])}</code> {esc(rule.get("description", ""))}</li>' for rule in plan["rules"])
@@ -510,7 +566,7 @@ def procedure(record, items, arts, t):
                 for n, run in enumerate(runs, 1)]
     sections = [("purpose", t["p_purpose"], f'<p>{esc(t["p_purpose_body"].format(feature=feature))}</p>'),
                 ("prepare", t["p_prepare"], prepare),
-                ("runs", t["p_runs"], table(t["runs_cols"], run_rows, nowrap=(0, 1, 2, 3)) if run_rows else f'<p>{esc(t["no_runs"])}</p>')]
+                ("runs", t["p_runs"], table(t["runs_cols"], run_rows, nowrap=(0, 1, 2, 3), caption=t["p_runs"]) if run_rows else f'<p>{esc(t["no_runs"])}</p>')]
     plans = record.get("use_cases", [])
     if plans:
         parts = []
@@ -518,7 +574,8 @@ def procedure(record, items, arts, t):
             rows = [[f"{n}", f'{esc(cp["system"])}', esc(cp.get("description", "")),
                      json_text(cp["expected"].get("after")), f'<code>{esc(cp.get("test", ""))}</code>']
                     for n, cp in enumerate(plan.get("checkpoints", []), 1)]
-            parts.append(f'<h3>{esc(plan["id"])} {esc(plan.get("title", ""))}</h3>' + table(t["scenario_steps_cols"], rows))
+            parts.append(f'<h3>{esc(plan["id"])} {esc(plan.get("title", ""))}</h3>'
+                         + table(t["scenario_steps_cols"], rows, caption=f'{t["p_scenarios"]} · {plan["id"]}'))
         sections.append(("scenarios", t["p_scenarios"], "".join(parts)))
     reviewed = [i for i in items if "observation" in i]
     review_rows = []
@@ -528,7 +585,7 @@ def procedure(record, items, arts, t):
         where = f'<code>{esc(obs["artifact"])}</code>' + (f'<br><code>{esc(art["path"])}</code>' if art else "")
         review_rows.append([f"V-{n:03d}", f'<code>{esc(item["id"])}</code>', esc(t["level_names"][item["level"]]),
                             esc(t["state_names"][obs.get("state", "after")]), where, esc(obs["expected"])])
-    sections.append(("review", t["p_review"], (f'<p>{esc(t["review_lead"])}</p>' + table(t["review_cols"], review_rows, nowrap=(0, 1, 2, 3)))
+    sections.append(("review", t["p_review"], (f'<p>{esc(t["review_lead"])}</p>' + table(t["review_cols"], review_rows, nowrap=(0, 1, 2, 3), caption=t["p_review"]))
                      if review_rows else f'<p>{esc(t["no_review"])}</p>'))
     return sections
 
@@ -542,7 +599,8 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
              (t["tester"], esc(meta.get("assessor", "") or t["dash"])), (t["head"], short(meta["head"])),
              (t["base"], short(meta.get("base"))), (t["run_count"], esc(t["n"].format(n=len(runs)))),
              (t["evidence_count"], esc(t["n"].format(n=len(record["artifacts"]))))]
-    outline = ('<div class="wrap"><table class="info"><tbody>'
+    outline = (f'<div class="wrap" tabindex="0" role="region" aria-label="{esc(t["r_outline"])}">'
+               f'<table class="info"><caption class="sr-only">{esc(t["r_outline"])}</caption><tbody>'
                + "".join(f'<tr><th scope="row">{esc(k)}</th><td>{v}</td></tr>' for k, v in facts) + "</tbody></table></div>")
 
     from summary import TEXT as SUMMARY_TEXT
@@ -565,7 +623,7 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
         count_rows.append([esc(t["level_names"][lvl])] + [str(n) for n in counts])
     if count_rows:
         count_rows.append([f'<b>{esc(t["total"])}</b>'] + [f"<b>{n}</b>" for n in totals])
-    counts_html = (table(t["counts_cols"], count_rows, num=(1, 2, 3, 4, 5)) if count_rows else f'<p>{esc(t["no_items"])}</p>') \
+    counts_html = (table(t["counts_cols"], count_rows, num=(1, 2, 3, 4, 5), caption=t["r_counts"]) if count_rows else f'<p>{esc(t["no_items"])}</p>') \
         + '<p class="note">' + " ／ ".join(f'{t["status_marks"][s]} {t["status_names"][s]}: {t["status_notes"][s]}'
                                            for s in STATUSES) + "</p>"
 
@@ -577,7 +635,7 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
         verdict_rows.append([f'<code>{esc(c["id"])}</code>', esc(c.get("statement", "")),
                              f'<span class="v-{esc(result["effective"])}">{esc(t["verdict_names"][result["effective"]])}</span>',
                              levels or esc(t["dash"]), esc(c.get("rationale", "")) or esc(t["dash"])])
-    verdicts = table(t["verdict_cols"], verdict_rows) if verdict_rows else f'<p>{esc(t["no_criteria"])}</p>'
+    verdicts = table(t["verdict_cols"], verdict_rows, caption=t["r_verdicts"]) if verdict_rows else f'<p>{esc(t["no_criteria"])}</p>'
 
     result_rows = []
     for i in items:
@@ -586,7 +644,7 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
             notes.append(f'<span class="note">{esc(i["note"])}</span>')
         result_rows.append([f'<code>{esc(i["id"])}</code>', f'<code>{esc(i["criterion"]["id"])}</code>',
                             esc(t["level_names"][i["level"]]), method(i, t), result_cell(i, t), "<br>".join(notes) or esc(t["dash"])])
-    results = table(t["result_cols"], result_rows, nowrap=(0, 1, 2, 4)) if result_rows else f'<p>{esc(t["no_items"])}</p>'
+    results = table(t["result_cols"], result_rows, nowrap=(0, 1, 2, 4), caption=t["r_items"]) if result_rows else f'<p>{esc(t["no_items"])}</p>'
 
     run_rows = []
     for run in sorted(runs, key=lambda r: (r.get("started") or "", r["id"])):
@@ -606,7 +664,7 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
                          *(esc(str(junit.get(k, t["dash"]))) if junit else esc(t["dash"]) for k in ("tests", "passed")),
                          esc(str(failed)) if junit else esc(t["dash"]),
                          esc(str(junit.get("skipped", t["dash"]))) if junit else esc(t["dash"]), used])
-    run_log = table(t["run_cols"], run_rows, num=(4, 5, 6, 7, 8, 9), nowrap=(0, 1, 2, 3, 4)) if run_rows else f'<p>{esc(t["no_runs"])}</p>'
+    run_log = table(t["run_cols"], run_rows, num=(4, 5, 6, 7, 8, 9), nowrap=(0, 1, 2, 3, 4), caption=t["r_runs"]) if run_rows else f'<p>{esc(t["no_runs"])}</p>'
 
     sections = [("outline", t["r_outline"], outline), ("conclusion", t["r_conclusion"], concl),
                 ("counts", t["r_counts"], counts_html), ("verdicts", t["r_verdicts"], verdicts),
@@ -617,13 +675,13 @@ def report(record, evaluation, items, use_case_results, broken, invalid, gate, d
                     f'<span class="v-{esc(r["status"])}">{esc(t["verdict_names"].get(r["status"], r["status"]))}</span>',
                     "<br>".join(esc(p) for p in r.get("problems", [])) or esc(t["none"])]
                    for uid, r in use_case_results.items()]
-        sections.append(("use-cases", t["r_use_cases"], table(t["uc_cols"], uc_rows)))
+        sections.append(("use-cases", t["r_use_cases"], table(t["uc_cols"], uc_rows, caption=t["r_use_cases"])))
     defects = [i for i in items if i["status"] == "failed" and i["result"]["effective"] != "NotApplicable"]
     defect_html = ""
     if defects:
         defect_html += table(t["defect_cols"], [[str(n), f'<code>{esc(i["id"])}</code>', f'<code>{esc(i["criterion"]["id"])}</code>',
                                                 esc(i.get("note") or (i["observation"]["observed"] if "observation" in i else ""))]
-                                               for n, i in enumerate(defects, 1)])
+                                               for n, i in enumerate(defects, 1)], caption=t["r_defects"])
     if gate:
         defect_html += f'<h3>{esc(t["gate_findings"])}</h3><ol>' + "".join(f"<li>{esc(v)}</li>" for v in gate) + "</ol>"
     sections.append(("defects", t["r_defects"], defect_html or f'<p>{esc(t["no_defects"])}</p>'))

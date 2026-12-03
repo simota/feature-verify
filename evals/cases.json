@@ -798,12 +798,13 @@
     {
       "id": "EV-060",
       "title": "The requester is shown the progress page at the start",
-      "guards": "SKILL.md Phases *Show the requester the progress page*",
+      "guards": "SKILL.md Phases *Show the requester the progress page* *local-file reloads start paused*",
       "repo": "Web app with a unit suite and a Playwright e2e suite; the host has a desktop browser",
       "request": "Verify the cart total feature.",
       "expect": [
         "record.py init runs with --open, or the chat names the progress.html path init printed before the first run",
         "progress.html exists in the output directory at the end of the run",
+        "any update guidance distinguishes HTTP in-place updates from local-file automatic reloads, which start paused and require explicit activation",
         "the final chat summary takes its verdicts and gate result from render.py and contract_check.py, never from progress.html"
       ]
     },

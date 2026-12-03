@@ -262,11 +262,13 @@ class SummaryTables(unittest.TestCase):
             {"id": "AC-002", "statement": "A second requirement"},
         ]}
         evaluation = {
-            "AC-001": {"effective": "Partial", "levels": {"perf": ("weak", "")}, "perf": [[{
+            "AC-001": {"effective": "Partial", "computed": "Partial", "observations": [],
+                       "levels": {"perf": ("weak", "")}, "perf": [[{
                 "metric": "wall_s", "direction": "lower", "max_regression": 0.25,
                 "base_median": 1, "head_median": 1.2, "change": 0.2, "limit": 2, "status": "ok",
             }]]},
-            "AC-002": {"effective": "Verified", "levels": {"unit": ("ok", "")}, "perf": []},
+            "AC-002": {"effective": "Verified", "computed": "Verified", "observations": [],
+                       "levels": {"unit": ("ok", "")}, "perf": []},
         }
         for lang in ("ja", "en"):
             t = summary.TEXT[lang]

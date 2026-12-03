@@ -146,6 +146,39 @@ class SummaryDocument(unittest.TestCase):
                 self.assertNotIn('<section class="concl good">', page)
                 self.assertNotIn('class="pending"', page)
 
+    def test_criteria_link_to_their_comparisons_and_performance_then_back(self):
+        criteria = [
+            {"id": "AC-001", "statement": "Both captured views", "levels": ["visual", "video"]},
+            {"id": "AC-002", "statement": "Two performance metrics", "checks": [{"level": "perf"}, {"level": "perf"}]},
+            {"id": "AC-003", "statement": "Performance still missing", "checks": [{"level": "perf"}]},
+            {"id": "AC-004", "statement": "No applicable screen check", "levels": ["visual"]},
+        ]
+        detail = {"metric": "wall_s", "direction": "lower", "max_regression": 0.25,
+                  "base_median": 1, "head_median": 1.2, "change": 0.2, "limit": 2, "status": "ok"}
+        evaluation = {
+            "AC-001": result("Partial", {"visual": ("missing", "private"), "video": ("missing", "private")}),
+            "AC-002": result("Verified", {"perf": ("ok", "private")}, perf=[[detail], [dict(detail, metric="rss_mb")]]),
+            "AC-003": result("Unverified", {"perf": ("missing", "private")}, perf=[[]]),
+            "AC-004": result("NotApplicable"),
+        }
+        targets = {"summary-comparison-AC-001-visual", "summary-comparison-AC-001-video", "summary-performance-AC-002"}
+        for lang in ("ja", "en"):
+            for ordered in (criteria, list(reversed(criteria))):
+                with self.subTest(lang=lang, reversed=ordered is not criteria):
+                    page = self.page(ordered, evaluation, lang)
+                    dom = self.Semantics(page)
+                    self.assertEqual(len(dom.ids), len(set(dom.ids)))
+                    self.assertTrue(targets.issubset(dom.ids))
+                    self.assertTrue({"#" + target for target in targets}.issubset(dom.links))
+                    self.assertNotIn("#summary-performance-AC-003", dom.links)
+                    self.assertNotIn("#summary-comparison-AC-004-visual", dom.links)
+                    for cid in ("AC-001", "AC-002"):
+                        self.assertIn("#summary-" + cid, dom.links)
+                        self.assertIn(summary.esc(summary.TEXT[lang]["back_result"].format(id=cid)), page)
+                    self.assertTrue(all(link.startswith("#") and link[1:] in dom.ids for link in dom.links))
+                    self.assertNotIn("private", page)
+                    self.assertNotIn("<script", page)
+
     def test_gate_or_broken_evidence_has_a_next_step_even_with_all_criteria_verified(self):
         criteria = [{"id": "AC-001", "statement": "The total is shown"}]
         evaluation = {"AC-001": result("Verified", {"unit": ("ok", "")})}

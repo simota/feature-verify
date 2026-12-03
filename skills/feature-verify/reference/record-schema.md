@@ -404,4 +404,12 @@ mapping and cannot provide its protection.
 | no full happy-path demo video / demo run cannot be presented / demo video is stale | Recording one continuous demo run of every use case with `run_capture.py --demo-results` (fixing the harness when the run names a problem), then running `demo_video.py <out>`, rendering and gating again |
 | no screen-transition steps in any base/head attempt / no complete passing head attempt recorded screen-transition steps | Making the e2e harness write `steps` into the scenario manifest (`reference/cross-application.md` §Record the screen transitions) and capturing the missing state for the named device again; another device's attempt cannot fill it. A bad step screenshot is captured again fresh in its run |
 
+The progress page uses the same source-record digest to label report links as
+current or needing regeneration. Its REPORT count includes the dashboard and
+summary only when their stamps match the current record. An absent report is
+shown separately from an unreadable file; the latter calls for checking file
+permissions or storage before regenerating. This is a freshness check, not a
+gate result: recorded items and current report stamps do not prove that the
+feature passed verification.
+
 Never edit `verification.json` by hand to make the gate pass.

@@ -144,7 +144,7 @@ def init(args):
         save(out, record)
     print(one_line(f"created {out / 'verification.json'} head={meta['head'][:12]}"
                    + (f" base={meta['base'][:12]}" if "base" in meta else "")))
-    print(one_line(f"progress {(out / PROGRESS_PAGE).resolve()} (reloads itself; open it to follow the run)"))
+    print(one_line(f"progress {(out / PROGRESS_PAGE).resolve()} (open it to follow the run; update controls are on the page)"))
     if getattr(args, "open", False):
         webbrowser.open((out / PROGRESS_PAGE).resolve().as_uri())
     if not args.lang:
