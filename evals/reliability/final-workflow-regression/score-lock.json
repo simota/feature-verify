@@ -1,0 +1,45 @@
+{
+  "assets_sha256": "bfdf9d7a13a7b98bde44f73d712675883f1273755720ba28e5ceb9d47044b570",
+  "conditions": {
+    "A": {
+      "mean_score": 100.0,
+      "passes": 72,
+      "repetitions": {
+        "1": {
+          "mean_score": 100.0,
+          "passes": 24
+        },
+        "2": {
+          "mean_score": 100.0,
+          "passes": 24
+        },
+        "3": {
+          "mean_score": 100.0,
+          "passes": 24
+        }
+      },
+      "trials": 72
+    },
+    "B": {
+      "mean_score": 75.0,
+      "passes": 54,
+      "repetitions": {
+        "1": {
+          "mean_score": 75.0,
+          "passes": 18
+        },
+        "2": {
+          "mean_score": 75.0,
+          "passes": 18
+        },
+        "3": {
+          "mean_score": 75.0,
+          "passes": 18
+        }
+      },
+      "trials": 72
+    }
+  },
+  "results_sha256": "b77fc83ac487885e8d9a8cad4efb86c3a3d77dcaf720667f149b1e3544e06770",
+  "unblinding_occurred": false
+}

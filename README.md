@@ -73,6 +73,13 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 python3 $S/contract_check.py out --json > gate.json  # the same result as one feature-verify-gate/1 object, for CI
 ```
 
+Before starting a captured command, the recorder checks that the output root
+and each evidence directory that invocation may use can accept a short write.
+A known obstruction is refused with exit code 2 before the test runs; existing
+evidence remains intact. This check cannot prevent storage failures or path
+changes that occur after execution starts. Optional progress diagnostics do not
+decide whether a completed record save or captured run succeeded.
+
 | Script | Owns |
 |---|---|
 | `record.py` | Creating the record, pinning commits and optional required-use-case mode (`--previous <old out>` pins the output directory a new one replaces, with its record's SHA-256 and verdicts); merging criteria and immutable use-case plans. Every merge prints its effect: each criterion whose verdict it moves (`Unverified → Partial`, with each level's status) and the gate violations it adds and resolves; `merge --dry-run` checks a fragment and prints that effect without writing, and statement or expectation text that would leak internal detail into the client summary is refused while it can still be reworded |

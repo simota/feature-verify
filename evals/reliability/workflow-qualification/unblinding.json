@@ -1,0 +1,20 @@
+{
+  "disclosed_only_after_score_lock": true,
+  "mapping": {
+    "A": {
+      "label_ja": "改訂最終候補B2",
+      "package_sha256_supplied_by_parent": "ecefc6af92a6f55328bef7cc31cac53e246eed309d2aa93712058eebb2468beb",
+      "role": "candidate_final_B2",
+      "subject_path": "/workspace/scratch/74ef6df24410/qualification2-subjects/cedar-9e10"
+    },
+    "B": {
+      "label_ja": "upstream基準A",
+      "package_sha256_supplied_by_parent": "200f0d6efe628c73758227012a65b83fcb7358b7188b22e0836c71cf5b339afb",
+      "role": "upstream_baseline_A",
+      "subject_path": "/workspace/scratch/74ef6df24410/qualification2-subjects/quartz-724c"
+    }
+  },
+  "saved_at_utc": "2026-12-06T01:23:09.808418+00:00",
+  "score_lock_sha256_before_disclosure": "d6b0e87dd038b623e8225d6c87856df4cb4cbaeafdf2dfae054ca2866ba1296e",
+  "source": "Parent agent's explicit mapping disclosure after anonymous grade lock; package hashes are supplied provenance, not independently measured here."
+}

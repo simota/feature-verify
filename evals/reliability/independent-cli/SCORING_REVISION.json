@@ -1,0 +1,8 @@
+{
+  "revision": 2,
+  "previous_asset_set_sha256": "daf0a1770048b535c9a4c143ea5ae8cbe5013fca20981463d0da63f895c32b98",
+  "candidate_read_before_revision": false,
+  "input_payloads_changed": false,
+  "expected_behavior_changed": false,
+  "reason": "Extend the explanatory-rejection vocabulary so correct schema field explanations are not rejected merely for omitting a generic error word; add calibration positives and retain the complete earlier assets."
+}

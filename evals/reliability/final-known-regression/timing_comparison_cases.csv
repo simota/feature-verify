@@ -1,0 +1,107 @@
+case_id,kind,title,quality_eligible,baseline_recorded_passed,candidate_recorded_passed,cli_counts_match_all_six,baseline_cli_counts_json,candidate_cli_counts_json,cli_count_per_trial,baseline_median_s,candidate_median_s,threshold_s,exceeds_threshold
+H001,invalid_merge,JSON null at the fragment root,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6079,0.588,1.12948,False
+H002,invalid_merge,JSON array at the fragment root,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5748,0.5867,1.08976,False
+H003,invalid_merge,Unknown top level key,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6223,0.6044,1.14676,False
+H004,invalid_merge,Capture owned runs cannot be supplied,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6025,0.6664,1.123,False
+H005,invalid_merge,Wrong metadata object shape,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5793,0.588,1.09516,False
+H006,invalid_merge,Non scalar language selector,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5664,0.5567,1.07968,False
+H007,invalid_merge,Profile requirement with nested array,False,0,3,True,"[4,4,4]","[4,4,4]",4,0.544,0.5863,,
+H008,invalid_merge,Criteria collection is an object,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6089,0.5267,1.13068,False
+H009,invalid_merge,Criterion list contains null,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6436,0.5825,1.17232,False
+H010,invalid_merge,Level list contains an object,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5979,0.5666,1.11748,False
+H011,invalid_merge,Duplicated level,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5597,0.6073,1.07164,False
+H012,invalid_merge,Non scalar declared verdict,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.549,0.5641,1.0588,False
+H013,invalid_merge,Check list contains a string,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5669,0.5685,1.08028,False
+H014,invalid_merge,Check boolean uses integer,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5421,0.5915,1.05052,False
+H015,invalid_merge,Observation boolean uses text,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.585,0.5614,1.102,False
+H016,invalid_merge,Expectation text uses a number,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5487,0.5891,1.05844,False
+H017,invalid_merge,Perf budget number is null,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5262,0.6021,1.03144,False
+H018,invalid_merge,Derived metric expression has wrong type,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5741,0.5895,1.08892,False
+H019,invalid_merge,Theorem dictionary has wrong shape,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5854,0.5734,1.10248,False
+H020,invalid_merge,Append only explanation list contains an object,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5917,0.6028,1.11004,False
+H021,invalid_merge,Duplicate criterion IDs,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6127,0.6162,1.13524,False
+H022,invalid_merge,Transition rule system is an array,False,0,3,True,"[4,4,4]","[4,4,4]",4,0.5465,0.656,,
+H023,invalid_merge,System revision is numeric,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.553,0.5575,1.0636,False
+H024,invalid_merge,Use case expected JSON nesting exceeds its limit,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5928,0.594,1.11136,False
+H025,invalid_merge,Immutable statement replacement,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5488,0.6513,1.05856,False
+H026,invalid_merge,Observation planned in the same transaction,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5658,0.556,1.07896,False
+H027,invalid_merge,Later fragment failure rolls back an earlier valid fragment,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5706,0.5876,1.08472,False
+H028,invalid_merge,Malformed JSON syntax,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5594,0.5718,1.07128,False
+H029,invalid_merge,Duplicate JSON object key,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5853,0.5991,1.10236,False
+H030,invalid_merge,Nonfinite numeric literal,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5227,0.5712,1.02724,False
+H031,invalid_merge,Out of range JSON integer,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.6025,0.6623,1.123,False
+H032,invalid_merge,Invalid UTF8 in a fragment,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5707,0.5741,1.08484,False
+H033,invalid_merge,Too many new criteria in one fragment,True,3,3,True,"[4,4,4]","[4,4,4]",4,0.5414,0.5988,1.04968,False
+H034,invalid_record,Record root is an array,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5487,0.5062,1.15844,False
+H035,invalid_record,Boolean schema version,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.584,0.5986,1.2008,False
+H036,invalid_record,Metadata is a list,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.6056,0.5903,1.22672,False
+H037,invalid_record,Profile requirements include an object,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.5238,0.5245,,
+H038,invalid_record,Profile requirements are duplicated,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5937,0.5434,1.21244,False
+H039,invalid_record,Profile rules boolean,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.532,0.526,1.1384,False
+H040,invalid_record,Profile file pair surface is an array,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5448,0.5178,1.15376,False
+H041,invalid_record,Previous verdict has invalid nested value,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5992,0.5544,1.21904,False
+H042,invalid_record,Required record list is null,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5041,0.5763,1.10492,False
+H043,invalid_record,Repeated criterion identity,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5178,0.5445,1.12136,False
+H044,invalid_record,Record criterion check level is a list,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5148,0.5596,1.11776,False
+H045,invalid_record,Non boolean run timeout flag,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5329,0.5733,1.13948,False
+H046,invalid_record,Command contains a nested argument,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5593,0.6268,1.17116,False
+H047,invalid_record,Run level is an object,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5382,0.5123,1.14584,False
+H048,invalid_record,JUnit numeric count is boolean,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.606,0.5484,1.2272,False
+H049,invalid_record,JUnit aggregate contradicts cases,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5516,0.5602,1.16192,False
+H050,invalid_record,JUnit status is a list,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5258,0.564,1.13096,False
+H051,invalid_record,JUnit attachments are an object,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5954,0.5419,1.21448,False
+H052,invalid_record,Environment port map is a list,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5484,0.5918,1.15808,False
+H053,invalid_record,Environment port is boolean,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5334,0.5685,1.14008,False
+H054,invalid_record,Demo source artifact collection is null,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.5629,0.5782,,
+H055,invalid_record,Demo source artifact collection is a mapping,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.7143,0.5712,,
+H056,invalid_record,Artifact kind is an object,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5562,0.5717,1.16744,False
+H057,invalid_record,Artifact path escapes evidence,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.555,0.5485,1.166,False
+H058,invalid_record,Artifact byte count is negative,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5529,0.576,1.16348,False
+H059,invalid_record,Artifact dimension is boolean,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.6022,0.5495,1.22264,False
+H060,invalid_record,Optional artifact use case is null,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.6013,0.5386,1.22156,False
+H061,invalid_record,Artifact frames contain an object,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.521,0.6253,1.1252,False
+H062,invalid_record,Use case rule system is a mapping,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.533,0.5081,,
+H063,invalid_record,Scenario device explicitly null,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5562,0.5389,1.16744,False
+H064,invalid_record,Record contains duplicate JSON key,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.514,0.5553,1.1168,False
+H065,invalid_record,Record finite numeric domain overflow,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.4957,0.5132,1.09484,False
+H066,invalid_record,Record omits mandatory list,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5682,0.5745,1.18184,False
+H067,invalid_record,Run list element has wrong shape,True,3,3,True,"[5,5,5]","[5,5,5]",5,0.5733,0.5675,1.18796,False
+H068,positive_merge,Empty fragment remains accepted,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.245,0.2485,0.494,False
+H069,positive_merge,Non ASCII metadata and explanations are preserved,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2234,0.2245,0.46808,False
+H070,positive_merge,Partial criterion update preserves planned fields,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.249,0.2491,0.4988,False
+H071,positive_merge,Levels can grow,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2321,0.2537,0.47852,False
+H072,positive_merge,Append only sections retain order and remove duplicates,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2284,0.2225,0.47408,False
+H073,positive_merge,Unknown run is an evidence gap rather than malformed JSON,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.239,0.2488,0.4868,False
+H074,positive_merge,Unknown artifact may be cited after prior planning,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2569,0.2308,0.50828,False
+H075,positive_merge,A new expectation extends the existing map,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2199,0.231,0.46388,False
+H076,positive_merge,Valid budget zero and derived ratio preserve numeric values,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2334,0.2419,0.48008,False
+H077,positive_merge,Use case plans accept nested JSON values and valid transition rules,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2474,0.224,0.49688,False
+H078,positive_merge,Multiple valid fragments commit together,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2279,0.229,0.47348,False
+H079,positive_merge,Existing evidence survives a harmless explanation update,True,3,3,True,"[2,2,2]","[2,2,2]",2,0.2327,0.2322,0.47924,False
+H080,compatible_record,Archived legacy unit evidence remains Verified,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4222,0.4698,0.80664,False
+H081,compatible_record,Version two JUnit without file names remains supported,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.412,0.437,0.7944,False
+H082,compatible_record,Valid optional run environment retains the same verdict,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4742,0.4129,0.86904,False
+H083,compatible_record,Recorded head failure stays Failed,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.42,0.4586,0.804,False
+H084,compatible_record,Declaring out of scope cannot erase a known failure,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4882,0.4096,0.88584,False
+H085,compatible_record,Cautious declared verdict is retained,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.437,0.4455,0.8244,False
+H086,compatible_record,Unknown evidence reference remains a reportable gap,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4373,0.4414,0.82476,False
+H087,compatible_record,Changed evidence cannot still be Verified,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.397,0.4228,0.7764,False
+H088,compatible_record,Optional empty artifact text and Unicode remain readable,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4904,0.4867,0.88848,False
+H089,compatible_record,Empty planned record reports evidence gaps without a shape error,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4114,0.3929,0.79368,False
+H090,compatible_record,A valid use case plan remains readable before capture,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4385,0.4054,0.8262,False
+H091,compatible_record,Incomplete captured scenario binding has a valid record shape,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.436,0.4463,0.8232,False
+H092,progress_isolation,Live marker omits required presentation fields,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.4244,0.4289,,
+H093,progress_isolation,Live marker level is an unhashable array,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.5043,0.4393,,
+H094,progress_isolation,Live marker time has a nonnumeric type,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.4139,0.4823,,
+H095,progress_isolation,Marker PID is outside the process ID range,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.4769,0.5225,,
+H096,progress_isolation,Live marker elapsed time overflows,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.4764,0.4113,,
+H097,progress_isolation,Marker JSON root is null,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4108,0.4794,0.79296,False
+H098,progress_isolation,Diagnostic directory is a regular file,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4379,0.426,0.82548,False
+H099,progress_isolation,Well formed live marker remains compatible,True,3,3,True,"[3,3,3]","[3,3,3]",3,0.4368,0.4237,0.82416,False
+H100,capture_preflight,Known evidence destination obstruction: evidence-root-symlink,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.5364,0.462,,
+H101,capture_preflight,Known evidence destination obstruction: log-directory-symlink,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.5063,0.5134,,
+H102,capture_preflight,Known evidence destination obstruction: log-directory-file,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.5728,0.4211,,
+H103,capture_preflight,Known evidence destination obstruction: junit-directory-file,False,0,3,True,"[3,3,3]","[3,3,3]",3,0.532,0.4441,,
+H104,capture_progress,Capture survives optional diagnostic data: Live marker omits required presentation fields,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.7101,0.8051,,
+H105,capture_progress,Capture survives optional diagnostic data: Live marker time has a nonnumeric type,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.7249,0.7845,,
+H106,capture_progress,Capture survives optional diagnostic data: Marker PID is outside the process ID range,False,0,3,True,"[5,5,5]","[5,5,5]",5,0.7685,0.7659,,

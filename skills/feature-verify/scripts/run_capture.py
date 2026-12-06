@@ -40,8 +40,10 @@ Freshness: the JUnit file and every collected file must have been written
 after the command started and differ from their pre-run filesystem snapshot.
 Unchanged recent files are not reused. A per-checkout lock serializes captures;
 JUnit and media are copied before the record lock so their parsed and hashed
-bytes agree. The checkout and explicit overlays are checked again after the
-command, and after every run, finished or timed out, its non-detached process group
+bytes agree. The record and requested evidence destinations are checked for
+writability before starting the command; storage failures that arise during
+execution can still prevent recording. The checkout and explicit overlays are
+checked again after the command, and after every run, finished or timed out, its non-detached process group
 is killed, so no background child outlives the capture. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
@@ -141,7 +143,7 @@ from vrecord import (  # noqa: E402
     GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit, git_env,
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
-    tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
+    tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children, safe_artifact_path,
     parse_json, parse_proofs, produced_by, demo_spec_only, demo_spec_reason,
 )
 from junit import parse_junit  # noqa: E402
@@ -1003,6 +1005,50 @@ def register_demo(out, record, run, raw, manifest, collected, problem, scratch, 
     return problem
 
 
+def check_capture_storage(out, args):
+    """Refuse known storage failures before executing a command whose results could be lost.
+
+    Probe every kind this invocation may register: a JUnit file may need a path
+    snapshot, and collection may discover any supported media kind. The check
+    cannot reserve future disk space or prevent later permission/path changes.
+    """
+    kinds = {"log"}
+    if args.junit:
+        kinds.update(("junit", "other"))
+    if (args.level == PERF_LEVEL or args.overlay or args.label == "mutant" or args.proof_report
+            or args.scenario_results or args.demo_results or args.demo_spec):
+        kinds.add("other")
+    if args.output:
+        kinds.add("output")
+    if args.collect:
+        kinds.update(MEDIA_SUFFIXES.values())
+    created = []
+    try:
+        evidence = out / "evidence"
+        if evidence.is_symlink() or not evidence.is_dir():
+            raise RecordError(f"{evidence}: expected an evidence directory without symlinks")
+        # Saving verification.json needs a writable output root as well.
+        directories = [out, evidence]
+        for kind in sorted(kinds):
+            directory = safe_artifact_path(out, f"evidence/{kind}/.capture-preflight").parent
+            if not directory.exists():
+                directory.mkdir()
+                created.append(directory)
+            directories.append(directory)
+        for directory in directories:
+            with tempfile.TemporaryFile(dir=directory) as probe:
+                probe.write(b"capture storage check\n")
+                probe.flush()
+                os.fsync(probe.fileno())
+    except (OSError, RecordError) as exc:
+        raise RecordError(f"{out}: cannot write evidence ({exc}); command was not started", code=2) from exc
+    finally:
+        # Preflight adds no evidence or permanent directories, including on refusal.
+        for directory in reversed(created):
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+
+
 def capture(args):
     ports = normalize_port_names(getattr(args, "port", ()))
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
@@ -1058,10 +1104,7 @@ def capture(args):
             scenario_path(cwd, name)
     # The command's results are lost if they cannot be written, so find that out before running it.
     with locked(out):
-        try:
-            tempfile.TemporaryFile(dir=out / "evidence").close()
-        except OSError as exc:
-            raise RecordError(f"{out}: cannot write evidence ({exc})", code=2) from exc
+        check_capture_storage(out, args)
     with capture_lock(cwd, args.timeout) as lock_fd:
         checkout = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
         with isolated_environment(checkout, ports) as environment:

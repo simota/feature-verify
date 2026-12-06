@@ -1,0 +1,48 @@
+[
+  {
+    "argv": [
+      "codex",
+      "--version"
+    ],
+    "returncode": 0,
+    "stdout": "codex-cli 0.172.0-alpha.2\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "codex",
+      "login",
+      "status"
+    ],
+    "returncode": 1,
+    "stdout": "",
+    "stderr": "Not logged in\n"
+  },
+  {
+    "argv": [
+      "bwrap",
+      "--ro-bind",
+      "/",
+      "/",
+      "--unshare-user",
+      "--unshare-pid",
+      "--",
+      "/usr/bin/true"
+    ],
+    "returncode": 1,
+    "stdout": "",
+    "stderr": "bwrap: Failed to mount tmpfs: No such file or directory\n"
+  },
+  {
+    "argv": [
+      "unshare",
+      "--user",
+      "--map-root-user",
+      "--mount",
+      "/usr/bin/true"
+    ],
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+]

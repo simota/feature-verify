@@ -1,0 +1,22 @@
+[
+  {
+    "file": "development-b2-results.json.xz",
+    "decoded_bytes": 526612,
+    "decoded_sha256": "328253b6b77e8b595c5d16435c6fb4500fe507bc7fbe12464625f5c120d0e90c"
+  },
+  {
+    "file": "development-v1-results.json.xz",
+    "decoded_bytes": 525671,
+    "decoded_sha256": "b07e6dc8b31004e36238b3cce7bfb092fab862a465fa02aee8a80c475cf5cb2b"
+  },
+  {
+    "file": "development-v2-results.json.xz",
+    "decoded_bytes": 526869,
+    "decoded_sha256": "080c085ba7324ea10ef0da03f965a247530710a2b52e719c1f342aeb240823cc"
+  },
+  {
+    "file": "final-development-results.json.xz",
+    "decoded_bytes": 526210,
+    "decoded_sha256": "c7b64cbb83166c1c318e6be63859eb7aa2f27ca1820b20ec423245feb0406a32"
+  }
+]
