@@ -1,0 +1,13 @@
+{
+  "checks": {
+    "TEXT": true,
+    "CSS": true,
+    "SCRIPT": true,
+    "SCRIPT_HASH": true,
+    "REFRESH_S": true,
+    "phases": true,
+    "report_states": true
+  },
+  "all_equal": true,
+  "note": "AST identity of selected UI definitions is not a browser or model interaction test."
+}

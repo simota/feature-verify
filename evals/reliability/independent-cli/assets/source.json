@@ -1,0 +1,6 @@
+{
+  "baseline_commit": "dd5ad35072296f1b76e3573f6ebcc9cc1d50e07e",
+  "construction": "Public contract and immutable baseline files only; no candidate files or audit report read",
+  "fixtures": "Independently synthesized JSON and evidence bytes",
+  "case_count": 106
+}

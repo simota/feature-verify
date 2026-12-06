@@ -1,0 +1,18 @@
+{
+  "format": "feature-verify-scorer-revisions/1",
+  "before_first_comparison": [
+    "Known incorrect gate exits, history rehashing, dropped runs and retargeted links revealed scorer holes; corrected before any comparative result.",
+    "Freeze each subject, preserve trial failures and record timeout cleanup; assert successful retry and positive-control postconditions."
+  ],
+  "comparison_v1": {
+    "subject_candidate_commit": "32fe531",
+    "candidate_package_manifest": "331198f5142336c3131c0f87d68cadbfae1459d6239091efe4ece98d1f049737",
+    "trials": 78,
+    "mean_task_median": {"A": 15.384615384615385, "B": 92.3076923076923},
+    "defect": "unicode_gate expected exit 1 copied from a full-media fixture, but the common experiment fixture uses a logic-only auto profile. A truthful Unverified declaration with its limitation has a valid contract and returns exit 0, without becoming Verified.",
+    "observed_candidate_failure": "Only the incorrect exit oracle failed in all three B repetitions; parsed statement round-trip and Unverified verdict already passed.",
+    "disposition": "Preserve every v1 result and log. Do not mix its grades with v2. Correct the oracle to require exit 0, ok=true, no contract violations, and the same Unverified verdict. Rerun all 78 trials for both unchanged subject packages and the same randomized schedule."
+  },
+  "no_production_change_for_scorer_fix": true,
+  "held_out_inputs_seen_by_developer": false
+}

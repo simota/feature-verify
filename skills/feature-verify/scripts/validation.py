@@ -180,6 +180,8 @@ def validate_meta(meta, partial=False):
         validate_previous(meta["previous"])
     if "profile" in meta:
         validate_profile(meta["profile"])
+        if not partial:
+            require("base" in meta, "meta.profile: requires a pinned base commit")
 
 
 def validate_profile(profile):
@@ -191,7 +193,13 @@ def validate_profile(profile):
     require(isinstance(profile["files"], list) and all(
         isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], str) and entry[0]
         and entry[1] in SURFACES for entry in profile["files"]), "meta.profile.files: expected [path, surface] pairs")
-    require(isinstance(profile["requires"], list) and len(set(profile["requires"])) == len(profile["requires"])
+    for name, _ in profile["files"]:
+        path = PurePosixPath(name)
+        require(path.parts and not path.is_absolute() and ".." not in path.parts
+                and "\x00" not in name and path.as_posix() == name,
+                "meta.profile.files: expected normalized paths inside the repository")
+    string_list(profile["requires"], "meta.profile.requires")
+    require(len(set(profile["requires"])) == len(profile["requires"])
             and set(profile["requires"]) <= set(REQUIREMENTS), "meta.profile.requires: expected requirement names")
 
 
@@ -377,13 +385,15 @@ def validate_record(record):
             object_value(run["overlay_sha256"], f"{run['id']}.overlay_sha256")
             for value in run["overlay_sha256"].values():
                 text(value, f"{run['id']}.overlay_sha256")
+        if "demo_spec_artifacts" in run:
+            list_value(run["demo_spec_artifacts"], f"{run['id']}.demo_spec_artifacts")
+            for aid in run["demo_spec_artifacts"]:
+                identifier(aid, "ART", f"{run['id']}.demo_spec_artifacts")
         if "demo_spec" in run:
             string_list(run["demo_spec"], f"{run['id']}.demo_spec")
             require("demo" in run and run["demo_spec"]
                     and len(run.get("demo_spec_artifacts", [])) == len(run["demo_spec"]),
                     f"{run['id']}: demo files belong to a demo run, each with its captured copy")
-            for aid in run["demo_spec_artifacts"]:
-                identifier(aid, "ART", f"{run['id']}.demo_spec_artifacts")
         if "demo_spec_sha256" in run:
             object_value(run["demo_spec_sha256"], f"{run['id']}.demo_spec_sha256")
             for value in run["demo_spec_sha256"].values():

@@ -1,0 +1,422 @@
+{
+  "scope": "disposable symlink and CLI resolution only",
+  "commands": [
+    {
+      "argv": [
+        "make",
+        "link",
+        "SKILLS_DIR=/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills"
+      ],
+      "exit_code": 0,
+      "stdout": "linked   /workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify -> /workspace/scratch/74ef6df24410/feature-verify/skills/feature-verify\ninvoke it with:  feature-verify   (or /feature-verify in a slash-command harness)\n",
+      "stderr": "make: TMPDIR value /tmp: No such file or directory\nmake: using default temporary directory '/tmp'\n"
+    },
+    {
+      "argv": [
+        "make",
+        "link",
+        "SKILLS_DIR=/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills"
+      ],
+      "exit_code": 0,
+      "stdout": "ok       /workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify already linked\ninvoke it with:  feature-verify   (or /feature-verify in a slash-command harness)\n",
+      "stderr": "make: TMPDIR value /tmp: No such file or directory\nmake: using default temporary directory '/tmp'\n"
+    },
+    {
+      "argv": [
+        "make",
+        "status",
+        "SKILLS_DIR=/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills"
+      ],
+      "exit_code": 0,
+      "stdout": "symlink  /workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify -> /workspace/scratch/74ef6df24410/feature-verify/skills/feature-verify\n",
+      "stderr": "make: TMPDIR value /tmp: No such file or directory\nmake: using default temporary directory '/tmp'\n"
+    },
+    {
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify/scripts/record.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "stdout": "usage: record.py [-h] {init,merge} ...\n\nCreate verification.json and merge criteria fragments into it.\n\npositional arguments:\n  {init,merge}\n\noptions:\n  -h, --help    show this help message and exit\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify/scripts/run_capture.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "stdout": "usage: run_capture.py [-h] --level {unit,e2e,output,perf} --label\n                      {head,base,mutant} [--cwd CWD] [--junit JUNIT]\n                      [--proof-report PROOF_REPORT] [--collect COLLECT]\n                      [--overlay OVERLAY] [--demo-spec DEMO_SPEC]\n                      [--timeout TIMEOUT] [--port NAME] [--output OUTPUT]\n                      [--repeat REPEAT] [--warmup WARMUP] [--metrics METRICS]\n                      [--use-case USE_CASE]\n                      [--scenario-results SCENARIO_RESULTS]\n                      [--demo-results DEMO_RESULTS]\n                      out\n\nRun one test command and record what actually happened.\n\npositional arguments:\n  out\n\noptions:\n  -h, --help            show this help message and exit\n  --level {unit,e2e,output,perf}\n  --label {head,base,mutant}\n  --cwd CWD\n  --junit JUNIT\n  --proof-report PROOF_REPORT\n                        feature-verify-proofs/1 JSON a proof checker's unit\n                        run writes\n  --collect COLLECT\n  --overlay OVERLAY\n  --demo-spec DEMO_SPEC\n                        the untracked spec a demo run executes, then any\n                        untracked helper only it uses; copied into the\n                        evidence, never committed\n  --timeout TIMEOUT\n  --port NAME           lease a private loopback port as\n                        FEATURE_VERIFY_PORT_NAME / FEATURE_VERIFY_URL_NAME;\n                        repeat for each service\n  --output OUTPUT\n  --repeat REPEAT\n  --warmup WARMUP\n  --metrics METRICS\n  --use-case USE_CASE   planned UC-NNN recorded by this e2e invocation\n  --scenario-results SCENARIO_RESULTS\n                        fresh JSON results written by the use-case test\n  --demo-results DEMO_RESULTS\n                        fresh JSON a demo run writes: one continuous recording\n                        of every use case and where each checkpoint happens on\n                        it\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify/scripts/contract_check.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "stdout": "usage: contract_check.py [-h] [--allow ALLOW] [--no-render] [--json] out\n\nGate a feature-verify output directory before the chat summary.\n\npositional arguments:\n  out\n\noptions:\n  -h, --help     show this help message and exit\n  --allow ALLOW\n  --no-render\n  --json         print the result as one JSON object (feature-verify-gate/1)\n                 instead of lines\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "make",
+        "unlink",
+        "SKILLS_DIR=/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills"
+      ],
+      "exit_code": 0,
+      "stdout": "unlinked /workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify\n",
+      "stderr": "make: TMPDIR value /tmp: No such file or directory\nmake: using default temporary directory '/tmp'\n"
+    }
+  ],
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "source": "/workspace/scratch/74ef6df24410/feature-verify/skills/feature-verify",
+  "link": "/workspace/scratch/74ef6df24410/evidence/final-distribution-b3/disposable skills/feature-verify",
+  "source_manifest": {
+    "sha256": "a86f115b8931cc0d1cb6b18fb7f8025c29cc6362ab448d865854ab42f90dfaf4",
+    "files": 41,
+    "entries": [
+      [
+        "SKILL.md",
+        "4bab509451e76822aaeb8dd2f2c1694f6f835e89745045d7584bfca6c7f38605"
+      ],
+      [
+        "reference/criteria.md",
+        "607d3908258dad8568d28145452f1bede002fc79594fac8463f0bbaa69e76191"
+      ],
+      [
+        "reference/cross-application.md",
+        "90eb51c27dbba5631d77e7e52e7c50390d83d2b3161db09c06df99b7461ec6ca"
+      ],
+      [
+        "reference/data-model.md",
+        "62e2db30fe0a75e1e6ab84574a8db30f8f219b226d61fb65ec9569822e24084f"
+      ],
+      [
+        "reference/diff-profile.md",
+        "11eebac39e7e99a11295f0fa36c603524539135134781ca615b1d150ce9a021b"
+      ],
+      [
+        "reference/e2e.md",
+        "f1c6b4f8e384347e291d8cb850b9a7b67582d25557643fc3fa0f2e4a12f58ec0"
+      ],
+      [
+        "reference/falsification.md",
+        "cfa654fba1c400030ff9b9f2dcb733d48ca4897fb4824eb7cb7650482eadc8b6"
+      ],
+      [
+        "reference/parallel-execution.md",
+        "750e4c6b5d1de66ef7b8af1d225bc31e83f27e27d92c6e586facd1e29c6eb802"
+      ],
+      [
+        "reference/perf.md",
+        "1a85ad3c558c1c5e13cb7502348d1285060328b770a1256bedde6deb60baa8e1"
+      ],
+      [
+        "reference/proofs.md",
+        "ef00661db28d06ab94cd5cf06953c92790b958ac164ee0b12446f8f6a77efd16"
+      ],
+      [
+        "reference/record-schema.md",
+        "aa7a7901dc7aa5c33618f64512d9814da2b26699f7aa7566b940ea67065adbee"
+      ],
+      [
+        "reference/regression-surface.md",
+        "f3b748d2c427be3c2a94084274a9d7ce612757f72eb5d4830cff0316bf2052fc"
+      ],
+      [
+        "reference/ui-state.md",
+        "106b335bda23a7dfbc614af758a1d075bec6c701e1171dd877b2a041161f50d7"
+      ],
+      [
+        "reference/unit-tests.md",
+        "c3a89b7b2309d201591a76a97e59c331c5a2ce522dbbe931610b8131c8eb2b76"
+      ],
+      [
+        "reference/visual-evidence.md",
+        "713d0fc2a7b2142f66be3bcd04d172b7e629b79c15733af5b5e3dfc0daddd8c6"
+      ],
+      [
+        "scripts/artifact_capture.py",
+        "ccf45b43b3a151bd3e00af38a2c55f26337a590156a3060365b28ff9b39ad995"
+      ],
+      [
+        "scripts/contract_check.py",
+        "c0a7ff1c599a996d25b7bf0575027c2d9bbb519d4327079b2c9825438bd0e0e5"
+      ],
+      [
+        "scripts/demo_video.py",
+        "a3ea4a81fab0a3ac6be20458776943bb54ea9886272c8e9f3c56d56d54ba481f"
+      ],
+      [
+        "scripts/diff_profile.py",
+        "af6657947a9e6b8820c87919f5e6d04833f9943bae20fb5d56db2afd4af3f840"
+      ],
+      [
+        "scripts/erd.py",
+        "2646631c1aadd645056ffec627c5b38415d787e9b3b54931f5df6732ba7b26f1"
+      ],
+      [
+        "scripts/flow.py",
+        "9c0339f30eccf4098e89318a6d27f450ff8f60d2db003b01b21df49faf3dc164"
+      ],
+      [
+        "scripts/git_attributes.py",
+        "96ee6b1aca779f631aabcf3f218a507263d629169e98324d367ef7bacfb513f1"
+      ],
+      [
+        "scripts/imagediff.py",
+        "c1d9a5f465a76a73f8eb0be2d6cd15b1a28765cf9b414d360ea38deb946a110b"
+      ],
+      [
+        "scripts/junit.py",
+        "72a5cce38782d3326a9ad942ed309a99cc032429dedece5dc92b24b0a46c40cd"
+      ],
+      [
+        "scripts/keyframes.py",
+        "513242a821d985692ccfce83370531ef3364abe9e333c4dce6d42845ba00d043"
+      ],
+      [
+        "scripts/narrate.py",
+        "41cc08673f60b2bedd2d525924b48e69954de5c08f143a3947a73e111d4c7a62"
+      ],
+      [
+        "scripts/progress.py",
+        "cbcdbaab3d41b24a138ddbbe1476e7c293cc214714d7d32ad8c3c892143dd0a8"
+      ],
+      [
+        "scripts/record.py",
+        "c49c7e4ca396df41ccd23668947c54f3604243de0e7e59c26849f075926c9821"
+      ],
+      [
+        "scripts/render.py",
+        "24e6174a423f910740ea17d0ac8499743ea89eae366ff1a86bb9384597de3550"
+      ],
+      [
+        "scripts/report_style.py",
+        "a7a2d77ac29471d5616b91fd200882d7fa99bee8b893e44edb6797099cf12d0b"
+      ],
+      [
+        "scripts/review_packet.py",
+        "98d2dc16bff8bc5868938b4e29703ec6f2cccd603fd0c24cf4a542580bb0f577"
+      ],
+      [
+        "scripts/review_text.py",
+        "c629c7db5faddae909b77b20ab3fa3fa1b44c6f5e7f76c2b2459a9d9dd5a36fb"
+      ],
+      [
+        "scripts/run_capture.py",
+        "ed0afb2be3abf0ab0dfafa1711c7adb70594ec3a2ce277dc5b2e1b2d3b0930f5"
+      ],
+      [
+        "scripts/run_environment.py",
+        "84ea839628c3e7e1065747b58fff48b0fc8fa5d2c616adda9e1f328927ff1200"
+      ],
+      [
+        "scripts/scenarios.py",
+        "abdd5abc5e8762acb627857524630add6a0db4f980b34cafd87fc3da49761abd"
+      ],
+      [
+        "scripts/statechart.py",
+        "a77df289d07c0c180f8c1838ef5d393f7b58aae596ca6a88dfbff5b13a7764c9"
+      ],
+      [
+        "scripts/summary.py",
+        "69b64f152c0e61b321646236497bc3b642b65ef8919f4afef6756eb0c75abb1f"
+      ],
+      [
+        "scripts/testdocs.py",
+        "ffa3b20df5fd887d5062cf442c6634b3913237d489d3dc116a8f2db42a457f81"
+      ],
+      [
+        "scripts/use_case_video.py",
+        "787d266ebc5c59b8acf91b812e89d5e5671771a8c96e12fc07a92d5a2f8cc5f5"
+      ],
+      [
+        "scripts/validation.py",
+        "3acb857c3cb18fb21f4a7025d2b6ce3fa801b4aada05cfd67507672708243e92"
+      ],
+      [
+        "scripts/vrecord.py",
+        "d15600aa3b45ebb69844b3e2fac932d09b97ae29fb23eb0205ac6809880e30c0"
+      ]
+    ]
+  },
+  "linked_manifest": {
+    "sha256": "a86f115b8931cc0d1cb6b18fb7f8025c29cc6362ab448d865854ab42f90dfaf4",
+    "files": 41,
+    "entries": [
+      [
+        "SKILL.md",
+        "4bab509451e76822aaeb8dd2f2c1694f6f835e89745045d7584bfca6c7f38605"
+      ],
+      [
+        "reference/criteria.md",
+        "607d3908258dad8568d28145452f1bede002fc79594fac8463f0bbaa69e76191"
+      ],
+      [
+        "reference/cross-application.md",
+        "90eb51c27dbba5631d77e7e52e7c50390d83d2b3161db09c06df99b7461ec6ca"
+      ],
+      [
+        "reference/data-model.md",
+        "62e2db30fe0a75e1e6ab84574a8db30f8f219b226d61fb65ec9569822e24084f"
+      ],
+      [
+        "reference/diff-profile.md",
+        "11eebac39e7e99a11295f0fa36c603524539135134781ca615b1d150ce9a021b"
+      ],
+      [
+        "reference/e2e.md",
+        "f1c6b4f8e384347e291d8cb850b9a7b67582d25557643fc3fa0f2e4a12f58ec0"
+      ],
+      [
+        "reference/falsification.md",
+        "cfa654fba1c400030ff9b9f2dcb733d48ca4897fb4824eb7cb7650482eadc8b6"
+      ],
+      [
+        "reference/parallel-execution.md",
+        "750e4c6b5d1de66ef7b8af1d225bc31e83f27e27d92c6e586facd1e29c6eb802"
+      ],
+      [
+        "reference/perf.md",
+        "1a85ad3c558c1c5e13cb7502348d1285060328b770a1256bedde6deb60baa8e1"
+      ],
+      [
+        "reference/proofs.md",
+        "ef00661db28d06ab94cd5cf06953c92790b958ac164ee0b12446f8f6a77efd16"
+      ],
+      [
+        "reference/record-schema.md",
+        "aa7a7901dc7aa5c33618f64512d9814da2b26699f7aa7566b940ea67065adbee"
+      ],
+      [
+        "reference/regression-surface.md",
+        "f3b748d2c427be3c2a94084274a9d7ce612757f72eb5d4830cff0316bf2052fc"
+      ],
+      [
+        "reference/ui-state.md",
+        "106b335bda23a7dfbc614af758a1d075bec6c701e1171dd877b2a041161f50d7"
+      ],
+      [
+        "reference/unit-tests.md",
+        "c3a89b7b2309d201591a76a97e59c331c5a2ce522dbbe931610b8131c8eb2b76"
+      ],
+      [
+        "reference/visual-evidence.md",
+        "713d0fc2a7b2142f66be3bcd04d172b7e629b79c15733af5b5e3dfc0daddd8c6"
+      ],
+      [
+        "scripts/artifact_capture.py",
+        "ccf45b43b3a151bd3e00af38a2c55f26337a590156a3060365b28ff9b39ad995"
+      ],
+      [
+        "scripts/contract_check.py",
+        "c0a7ff1c599a996d25b7bf0575027c2d9bbb519d4327079b2c9825438bd0e0e5"
+      ],
+      [
+        "scripts/demo_video.py",
+        "a3ea4a81fab0a3ac6be20458776943bb54ea9886272c8e9f3c56d56d54ba481f"
+      ],
+      [
+        "scripts/diff_profile.py",
+        "af6657947a9e6b8820c87919f5e6d04833f9943bae20fb5d56db2afd4af3f840"
+      ],
+      [
+        "scripts/erd.py",
+        "2646631c1aadd645056ffec627c5b38415d787e9b3b54931f5df6732ba7b26f1"
+      ],
+      [
+        "scripts/flow.py",
+        "9c0339f30eccf4098e89318a6d27f450ff8f60d2db003b01b21df49faf3dc164"
+      ],
+      [
+        "scripts/git_attributes.py",
+        "96ee6b1aca779f631aabcf3f218a507263d629169e98324d367ef7bacfb513f1"
+      ],
+      [
+        "scripts/imagediff.py",
+        "c1d9a5f465a76a73f8eb0be2d6cd15b1a28765cf9b414d360ea38deb946a110b"
+      ],
+      [
+        "scripts/junit.py",
+        "72a5cce38782d3326a9ad942ed309a99cc032429dedece5dc92b24b0a46c40cd"
+      ],
+      [
+        "scripts/keyframes.py",
+        "513242a821d985692ccfce83370531ef3364abe9e333c4dce6d42845ba00d043"
+      ],
+      [
+        "scripts/narrate.py",
+        "41cc08673f60b2bedd2d525924b48e69954de5c08f143a3947a73e111d4c7a62"
+      ],
+      [
+        "scripts/progress.py",
+        "cbcdbaab3d41b24a138ddbbe1476e7c293cc214714d7d32ad8c3c892143dd0a8"
+      ],
+      [
+        "scripts/record.py",
+        "c49c7e4ca396df41ccd23668947c54f3604243de0e7e59c26849f075926c9821"
+      ],
+      [
+        "scripts/render.py",
+        "24e6174a423f910740ea17d0ac8499743ea89eae366ff1a86bb9384597de3550"
+      ],
+      [
+        "scripts/report_style.py",
+        "a7a2d77ac29471d5616b91fd200882d7fa99bee8b893e44edb6797099cf12d0b"
+      ],
+      [
+        "scripts/review_packet.py",
+        "98d2dc16bff8bc5868938b4e29703ec6f2cccd603fd0c24cf4a542580bb0f577"
+      ],
+      [
+        "scripts/review_text.py",
+        "c629c7db5faddae909b77b20ab3fa3fa1b44c6f5e7f76c2b2459a9d9dd5a36fb"
+      ],
+      [
+        "scripts/run_capture.py",
+        "ed0afb2be3abf0ab0dfafa1711c7adb70594ec3a2ce277dc5b2e1b2d3b0930f5"
+      ],
+      [
+        "scripts/run_environment.py",
+        "84ea839628c3e7e1065747b58fff48b0fc8fa5d2c616adda9e1f328927ff1200"
+      ],
+      [
+        "scripts/scenarios.py",
+        "abdd5abc5e8762acb627857524630add6a0db4f980b34cafd87fc3da49761abd"
+      ],
+      [
+        "scripts/statechart.py",
+        "a77df289d07c0c180f8c1838ef5d393f7b58aae596ca6a88dfbff5b13a7764c9"
+      ],
+      [
+        "scripts/summary.py",
+        "69b64f152c0e61b321646236497bc3b642b65ef8919f4afef6756eb0c75abb1f"
+      ],
+      [
+        "scripts/testdocs.py",
+        "ffa3b20df5fd887d5062cf442c6634b3913237d489d3dc116a8f2db42a457f81"
+      ],
+      [
+        "scripts/use_case_video.py",
+        "787d266ebc5c59b8acf91b812e89d5e5671771a8c96e12fc07a92d5a2f8cc5f5"
+      ],
+      [
+        "scripts/validation.py",
+        "3acb857c3cb18fb21f4a7025d2b6ce3fa801b4aada05cfd67507672708243e92"
+      ],
+      [
+        "scripts/vrecord.py",
+        "d15600aa3b45ebb69844b3e2fac932d09b97ae29fb23eb0205ac6809880e30c0"
+      ]
+    ]
+  },
+  "python_3_9_syntax": true,
+  "model_loading": "unmeasured; this is not an authenticated host session",
+  "passed": true,
+  "link_removed": true
+}

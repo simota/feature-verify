@@ -1,0 +1,50 @@
+{
+  "classification": "Known regression after final integration correction; not blind or unseen.",
+  "legacy_field_note": "The unchanged harness emits unblinding_occurred:false as a constant. That field is not evidence of blindness in this known regression block.",
+  "mapping": {
+    "A": {
+      "label_ja": "改訂最終候補B3",
+      "package_sha256_supplied_by_parent": "a86f115b8931cc0d1cb6b18fb7f8025c29cc6362ab448d865854ab42f90dfaf4",
+      "role": "candidate_final_B3",
+      "subject_path": "/workspace/scratch/74ef6df24410/final-subjects/slate-3d09"
+    },
+    "B": {
+      "label_ja": "upstream基準A",
+      "package_sha256_supplied_by_parent": "200f0d6efe628c73758227012a65b83fcb7358b7188b22e0836c71cf5b339afb",
+      "role": "upstream_baseline_A",
+      "subject_path": "/workspace/scratch/74ef6df24410/qualification2-subjects/quartz-724c"
+    }
+  },
+  "mapping_known_before_execution": true,
+  "pre_execution_record": {
+    "baseline": {
+      "anonymous_slot": "B",
+      "checkout": "/workspace/scratch/74ef6df24410/qualification2-subjects/quartz-724c",
+      "package_manifest_sha256_supplied_by_parent": "200f0d6efe628c73758227012a65b83fcb7358b7188b22e0836c71cf5b339afb",
+      "version": "upstream baseline A"
+    },
+    "candidate": {
+      "anonymous_slot": "A",
+      "checkout": "/workspace/scratch/74ef6df24410/final-subjects/slate-3d09",
+      "file_count_supplied_by_parent": 41,
+      "package_manifest_sha256_supplied_by_parent": "a86f115b8931cc0d1cb6b18fb7f8025c29cc6362ab448d865854ab42f90dfaf4",
+      "version": "B3"
+    },
+    "classification": "Known regression after final integration correction, single planned block.",
+    "legacy_score_lock_field_note": "The byte-unchanged harness emits unblinding_occurred:false as a constant. This field will not be used as evidence of blindness: mappings are already known in this regression block.",
+    "mapping_known_before_execution": true,
+    "quality_gate_supplied_by_parent": {
+      "command": "make check",
+      "completed_before_this_comparison": true,
+      "elapsed_s": 247.455,
+      "failures": 0,
+      "skipped": 1,
+      "tests": 1113
+    },
+    "source_inspection": "No subject source text read or imported by evaluator; the public CLI is the only planned subject interface.",
+    "subject_cli_started": false
+  },
+  "saved_at_utc": "2026-12-06T01:48:06.035882+00:00",
+  "score_lock_sha256": "baefa68d6a66b3562ff9a4172a183caf9e7af79933a6b7a3408c07a42a420f43",
+  "source": "Parent provided final candidate and baseline identities before the execution instruction. Package hashes are supplied provenance."
+}

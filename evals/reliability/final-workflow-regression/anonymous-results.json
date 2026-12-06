@@ -1,0 +1,2928 @@
+{
+  "assets_sha256": "bfdf9d7a13a7b98bde44f73d712675883f1273755720ba28e5ceb9d47044b570",
+  "conditions": {
+    "A": {
+      "mean_score": 100.0,
+      "passes": 72,
+      "repetitions": {
+        "1": {
+          "mean_score": 100.0,
+          "passes": 24
+        },
+        "2": {
+          "mean_score": 100.0,
+          "passes": 24
+        },
+        "3": {
+          "mean_score": 100.0,
+          "passes": 24
+        }
+      },
+      "trials": 72
+    },
+    "B": {
+      "mean_score": 75.0,
+      "passes": 54,
+      "repetitions": {
+        "1": {
+          "mean_score": 75.0,
+          "passes": 18
+        },
+        "2": {
+          "mean_score": 75.0,
+          "passes": 18
+        },
+        "3": {
+          "mean_score": 75.0,
+          "passes": 18
+        }
+      },
+      "trials": 72
+    }
+  },
+  "elapsed_s": 184.49914002100013,
+  "format": "workflow-anonymous-results/1",
+  "jobs": [
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 2.380921257999944,
+          "error": null,
+          "fixture": "trials/001-A-r2-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "A",
+      "error": null,
+      "job": 1,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4244177750006202,
+          "error": null,
+          "fixture": "trials/002-A-r2-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "A",
+      "error": null,
+      "job": 2,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.186145877000854,
+          "error": null,
+          "fixture": "trials/003-A-r2-W17-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "A",
+      "error": null,
+      "job": 3,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9473793460001616,
+          "error": null,
+          "fixture": "trials/004-B-r3-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "B",
+      "error": null,
+      "job": 4,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3808628659999158,
+          "error": null,
+          "fixture": "trials/005-B-r1-W16-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "B",
+      "error": null,
+      "job": 5,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3933242520006388,
+          "error": null,
+          "fixture": "trials/006-A-r1-W15-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "A",
+      "error": null,
+      "job": 6,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.7158719120006936,
+          "error": null,
+          "fixture": "trials/007-A-r2-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "A",
+      "error": null,
+      "job": 7,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3640431750000062,
+          "error": null,
+          "fixture": "trials/008-B-r3-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "B",
+      "error": null,
+      "job": 8,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1978692789998604,
+          "error": null,
+          "fixture": "trials/009-A-r2-W15-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "A",
+      "error": null,
+      "job": 9,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.6858734670004196,
+          "error": null,
+          "fixture": "trials/010-A-r1-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "A",
+      "error": null,
+      "job": 10,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.368042045999573,
+          "error": null,
+          "fixture": "trials/011-B-r1-W17-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "B",
+      "error": null,
+      "job": 11,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1889892290000716,
+          "error": null,
+          "fixture": "trials/012-B-r2-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "B",
+      "error": null,
+      "job": 12,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9829935110001315,
+          "error": null,
+          "fixture": "trials/013-A-r3-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "A",
+      "error": null,
+      "job": 13,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1996081090001098,
+          "error": null,
+          "fixture": "trials/014-B-r3-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "B",
+      "error": null,
+      "job": 14,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.99148344599962,
+          "error": null,
+          "fixture": "trials/015-A-r3-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "A",
+      "error": null,
+      "job": 15,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.8728011590001188,
+          "error": null,
+          "fixture": "trials/016-B-r2-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "B",
+      "error": null,
+      "job": 16,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9998193310002534,
+          "error": null,
+          "fixture": "trials/017-A-r3-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "A",
+      "error": null,
+      "job": 17,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.8750471170005767,
+          "error": null,
+          "fixture": "trials/018-B-r1-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "B",
+      "error": null,
+      "job": 18,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9710903380000673,
+          "error": null,
+          "fixture": "trials/019-A-r1-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "A",
+      "error": null,
+      "job": 19,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1799085799993918,
+          "error": null,
+          "fixture": "trials/020-B-r1-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "B",
+      "error": null,
+      "job": 20,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.8820375889999923,
+          "error": null,
+          "fixture": "trials/021-A-r3-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "A",
+      "error": null,
+      "job": 21,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1275494669998807,
+          "error": null,
+          "fixture": "trials/022-B-r1-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "B",
+      "error": null,
+      "job": 22,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9922667629998614,
+          "error": null,
+          "fixture": "trials/023-B-r3-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "B",
+      "error": null,
+      "job": 23,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9286935219997758,
+          "error": null,
+          "fixture": "trials/024-B-r3-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "B",
+      "error": null,
+      "job": 24,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4241514020004615,
+          "error": null,
+          "fixture": "trials/025-A-r3-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "A",
+      "error": null,
+      "job": 25,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.461110311000084,
+          "error": null,
+          "fixture": "trials/026-B-r1-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "B",
+      "error": null,
+      "job": 26,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1926382709998506,
+          "error": null,
+          "fixture": "trials/027-A-r3-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "A",
+      "error": null,
+      "job": 27,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4397280129996943,
+          "error": null,
+          "fixture": "trials/028-B-r3-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "B",
+      "error": null,
+      "job": 28,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.591591600999891,
+          "error": null,
+          "fixture": "trials/029-A-r3-W20-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "A",
+      "error": null,
+      "job": 29,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2575700229999711,
+          "error": null,
+          "fixture": "trials/030-A-r1-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "A",
+      "error": null,
+      "job": 30,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2983744370003478,
+          "error": null,
+          "fixture": "trials/031-B-r2-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "B",
+      "error": null,
+      "job": 31,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2439824909997697,
+          "error": null,
+          "fixture": "trials/032-A-r3-W17-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "A",
+      "error": null,
+      "job": 32,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2745411939995392,
+          "error": null,
+          "fixture": "trials/033-B-r2-W17-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "B",
+      "error": null,
+      "job": 33,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5839782550001473,
+          "error": null,
+          "fixture": "trials/034-A-r3-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "A",
+      "error": null,
+      "job": 34,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.5366767380000965,
+          "error": "valid capture exits successfully",
+          "fixture": "trials/035-B-r1-W20-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "B",
+      "error": "valid capture exits successfully",
+      "job": 35,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2308523559995592,
+          "error": null,
+          "fixture": "trials/036-A-r2-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "A",
+      "error": null,
+      "job": 36,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0709972679997009,
+          "error": null,
+          "fixture": "trials/037-A-r2-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "A",
+      "error": null,
+      "job": 37,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5219811309998477,
+          "error": null,
+          "fixture": "trials/038-A-r2-W20-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "A",
+      "error": null,
+      "job": 38,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.653742883000632,
+          "error": null,
+          "fixture": "trials/039-A-r3-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "A",
+      "error": null,
+      "job": 39,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.997025198999836,
+          "error": null,
+          "fixture": "trials/040-A-r1-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "A",
+      "error": null,
+      "job": 40,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0928752840000016,
+          "error": null,
+          "fixture": "trials/041-B-r1-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "B",
+      "error": null,
+      "job": 41,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1359267110001383,
+          "error": null,
+          "fixture": "trials/042-B-r2-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "B",
+      "error": null,
+      "job": 42,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4861966789994767,
+          "error": null,
+          "fixture": "trials/043-B-r1-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "B",
+      "error": null,
+      "job": 43,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.526461852000466,
+          "error": null,
+          "fixture": "trials/044-A-r3-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "A",
+      "error": null,
+      "job": 44,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3542531230004897,
+          "error": null,
+          "fixture": "trials/045-A-r3-W14-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "A",
+      "error": null,
+      "job": 45,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.6391198659994188,
+          "error": null,
+          "fixture": "trials/046-A-r2-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "A",
+      "error": null,
+      "job": 46,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1474089930006812,
+          "error": null,
+          "fixture": "trials/047-B-r3-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "B",
+      "error": null,
+      "job": 47,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2335292679999839,
+          "error": null,
+          "fixture": "trials/048-B-r3-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "B",
+      "error": null,
+      "job": 48,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1310529349993885,
+          "error": null,
+          "fixture": "trials/049-A-r3-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "A",
+      "error": null,
+      "job": 49,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0960441139995964,
+          "error": null,
+          "fixture": "trials/050-A-r2-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "A",
+      "error": null,
+      "job": 50,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 2.0130716229996324,
+          "error": null,
+          "fixture": "trials/051-B-r3-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "B",
+      "error": null,
+      "job": 51,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.247986297999887,
+          "error": null,
+          "fixture": "trials/052-A-r3-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "A",
+      "error": null,
+      "job": 52,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.7039956150001672,
+          "error": null,
+          "fixture": "trials/053-B-r2-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "B",
+      "error": null,
+      "job": 53,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1253621179994298,
+          "error": null,
+          "fixture": "trials/054-B-r1-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "B",
+      "error": null,
+      "job": 54,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3820154499999262,
+          "error": null,
+          "fixture": "trials/055-A-r1-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "A",
+      "error": null,
+      "job": 55,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1213957170002686,
+          "error": null,
+          "fixture": "trials/056-A-r2-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "A",
+      "error": null,
+      "job": 56,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1596550879994538,
+          "error": null,
+          "fixture": "trials/057-B-r1-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "B",
+      "error": null,
+      "job": 57,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3149905200007197,
+          "error": null,
+          "fixture": "trials/058-A-r1-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "A",
+      "error": null,
+      "job": 58,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0456706269997085,
+          "error": null,
+          "fixture": "trials/059-B-r2-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "B",
+      "error": null,
+      "job": 59,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.7036342860001241,
+          "error": null,
+          "fixture": "trials/060-B-r1-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "B",
+      "error": null,
+      "job": 60,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.6360829029999877,
+          "error": null,
+          "fixture": "trials/061-A-r3-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "A",
+      "error": null,
+      "job": 61,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.147843226999612,
+          "error": null,
+          "fixture": "trials/062-B-r2-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "B",
+      "error": null,
+      "job": 62,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.5466785399994478,
+          "error": "valid capture exits successfully",
+          "fixture": "trials/063-B-r2-W20-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "B",
+      "error": "valid capture exits successfully",
+      "job": 63,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4303260040005625,
+          "error": null,
+          "fixture": "trials/064-A-r3-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "A",
+      "error": null,
+      "job": 64,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0177372299995113,
+          "error": null,
+          "fixture": "trials/065-B-r2-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "B",
+      "error": null,
+      "job": 65,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.239938410000832,
+          "error": null,
+          "fixture": "trials/066-A-r2-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "A",
+      "error": null,
+      "job": 66,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4240120429994931,
+          "error": null,
+          "fixture": "trials/067-A-r2-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "A",
+      "error": null,
+      "job": 67,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0963191849996292,
+          "error": null,
+          "fixture": "trials/068-B-r2-W13-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "B",
+      "error": null,
+      "job": 68,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.48507594900002,
+          "error": null,
+          "fixture": "trials/069-A-r1-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "A",
+      "error": null,
+      "job": 69,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.8891146360001585,
+          "error": null,
+          "fixture": "trials/070-A-r1-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "A",
+      "error": null,
+      "job": 70,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5575051780006106,
+          "error": null,
+          "fixture": "trials/071-A-r1-W20-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "A",
+      "error": null,
+      "job": 71,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3103139260001626,
+          "error": null,
+          "fixture": "trials/072-B-r2-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "B",
+      "error": null,
+      "job": 72,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3007714619998296,
+          "error": null,
+          "fixture": "trials/073-B-r1-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "B",
+      "error": null,
+      "job": 73,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2380933439999353,
+          "error": null,
+          "fixture": "trials/074-B-r2-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "B",
+      "error": null,
+      "job": 74,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.112766174999706,
+          "error": null,
+          "fixture": "trials/075-A-r2-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "A",
+      "error": null,
+      "job": 75,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.053184735999821,
+          "error": null,
+          "fixture": "trials/076-A-r1-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "A",
+      "error": null,
+      "job": 76,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.8833078850002494,
+          "error": null,
+          "fixture": "trials/077-A-r1-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "A",
+      "error": null,
+      "job": 77,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1931813310002326,
+          "error": null,
+          "fixture": "trials/078-A-r3-W16-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "A",
+      "error": null,
+      "job": 78,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3443644899998617,
+          "error": null,
+          "fixture": "trials/079-B-r1-W15-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "B",
+      "error": null,
+      "job": 79,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0740030519991706,
+          "error": null,
+          "fixture": "trials/080-A-r1-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "A",
+      "error": null,
+      "job": 80,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.384667671999523,
+          "error": null,
+          "fixture": "trials/081-B-r3-W15-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "B",
+      "error": null,
+      "job": 81,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.6099665800002185,
+          "error": null,
+          "fixture": "trials/082-A-r1-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "A",
+      "error": null,
+      "job": 82,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.330605889999788,
+          "error": null,
+          "fixture": "trials/083-A-r3-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "A",
+      "error": null,
+      "job": 83,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2321249639999223,
+          "error": null,
+          "fixture": "trials/084-B-r2-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "B",
+      "error": null,
+      "job": 84,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3172625389997847,
+          "error": null,
+          "fixture": "trials/085-B-r3-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "B",
+      "error": null,
+      "job": 85,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0557159729996783,
+          "error": null,
+          "fixture": "trials/086-A-r1-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "A",
+      "error": null,
+      "job": 86,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0504564100001517,
+          "error": null,
+          "fixture": "trials/087-A-r3-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "A",
+      "error": null,
+      "job": 87,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.6383233980004661,
+          "error": null,
+          "fixture": "trials/088-B-r1-W14-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "B",
+      "error": null,
+      "job": 88,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.317857166000067,
+          "error": null,
+          "fixture": "trials/089-A-r1-W16-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "A",
+      "error": null,
+      "job": 89,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.105876538999837,
+          "error": null,
+          "fixture": "trials/090-A-r2-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "A",
+      "error": null,
+      "job": 90,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4211028099998657,
+          "error": null,
+          "fixture": "trials/091-A-r2-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "A",
+      "error": null,
+      "job": 91,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2368875840002147,
+          "error": null,
+          "fixture": "trials/092-A-r1-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "A",
+      "error": null,
+      "job": 92,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.118665449999753,
+          "error": null,
+          "fixture": "trials/093-B-r2-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "B",
+      "error": null,
+      "job": 93,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4306023720000667,
+          "error": null,
+          "fixture": "trials/094-B-r3-W17-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "B",
+      "error": null,
+      "job": 94,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.984968020999986,
+          "error": null,
+          "fixture": "trials/095-B-r1-W02-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W02",
+      "condition": "B",
+      "error": null,
+      "job": 95,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5387787370000297,
+          "error": null,
+          "fixture": "trials/096-A-r1-W14-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "A",
+      "error": null,
+      "job": 96,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0211969379997754,
+          "error": null,
+          "fixture": "trials/097-B-r2-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "B",
+      "error": null,
+      "job": 97,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0653759389997504,
+          "error": null,
+          "fixture": "trials/098-A-r1-W13-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "A",
+      "error": null,
+      "job": 98,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5286284710000473,
+          "error": null,
+          "fixture": "trials/099-B-r2-W14-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "B",
+      "error": null,
+      "job": 99,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.4877501540004232,
+          "error": "valid capture exits successfully",
+          "fixture": "trials/100-B-r3-W20-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W20",
+      "condition": "B",
+      "error": "valid capture exits successfully",
+      "job": 100,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.430118031999882,
+          "error": null,
+          "fixture": "trials/101-B-r3-W16-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "B",
+      "error": null,
+      "job": 101,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5103060470000855,
+          "error": null,
+          "fixture": "trials/102-B-r3-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "B",
+      "error": null,
+      "job": 102,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5624140230002013,
+          "error": null,
+          "fixture": "trials/103-A-r2-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "A",
+      "error": null,
+      "job": 103,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.8886324260001857,
+          "error": null,
+          "fixture": "trials/104-B-r1-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "B",
+      "error": null,
+      "job": 104,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.114903709999453,
+          "error": null,
+          "fixture": "trials/105-B-r3-W13-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "B",
+      "error": null,
+      "job": 105,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3072745760000544,
+          "error": null,
+          "fixture": "trials/106-B-r3-W19-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W19",
+      "condition": "B",
+      "error": null,
+      "job": 106,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9174939799995627,
+          "error": null,
+          "fixture": "trials/107-A-r2-W12-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W12",
+      "condition": "A",
+      "error": null,
+      "job": 107,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1308030739992319,
+          "error": null,
+          "fixture": "trials/108-B-r1-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "B",
+      "error": null,
+      "job": 108,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4567168850007874,
+          "error": null,
+          "fixture": "trials/109-B-r2-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "B",
+      "error": null,
+      "job": 109,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3246743579993563,
+          "error": null,
+          "fixture": "trials/110-B-r3-W14-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "B",
+      "error": null,
+      "job": 110,
+      "repetition": 3,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4428714490004495,
+          "error": null,
+          "fixture": "trials/111-B-r2-W09-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W09",
+      "condition": "B",
+      "error": null,
+      "job": 111,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4973680809998768,
+          "error": null,
+          "fixture": "trials/112-B-r3-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "B",
+      "error": null,
+      "job": 112,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9493732589999127,
+          "error": null,
+          "fixture": "trials/113-B-r3-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "B",
+      "error": null,
+      "job": 113,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9054761899997175,
+          "error": null,
+          "fixture": "trials/114-A-r2-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "A",
+      "error": null,
+      "job": 114,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1498432110001886,
+          "error": null,
+          "fixture": "trials/115-A-r3-W15-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "A",
+      "error": null,
+      "job": 115,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.7641986069993436,
+          "error": null,
+          "fixture": "trials/116-B-r2-W24-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W24",
+      "condition": "B",
+      "error": null,
+      "job": 116,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9425599820006028,
+          "error": null,
+          "fixture": "trials/117-A-r3-W13-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "A",
+      "error": null,
+      "job": 117,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5485310040003242,
+          "error": null,
+          "fixture": "trials/118-B-r2-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "B",
+      "error": null,
+      "job": 118,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5227551090001725,
+          "error": null,
+          "fixture": "trials/119-B-r1-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "B",
+      "error": null,
+      "job": 119,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2044649739991655,
+          "error": null,
+          "fixture": "trials/120-B-r1-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "B",
+      "error": null,
+      "job": 120,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1480422080003336,
+          "error": null,
+          "fixture": "trials/121-B-r3-W18-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W18",
+      "condition": "B",
+      "error": null,
+      "job": 121,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.289218036999955,
+          "error": null,
+          "fixture": "trials/122-B-r2-W15-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W15",
+      "condition": "B",
+      "error": null,
+      "job": 122,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9759424720004972,
+          "error": null,
+          "fixture": "trials/123-A-r3-W01-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W01",
+      "condition": "A",
+      "error": null,
+      "job": 123,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.4815032820006309,
+          "error": null,
+          "fixture": "trials/124-A-r2-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "A",
+      "error": null,
+      "job": 124,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.559403724000731,
+          "error": null,
+          "fixture": "trials/125-B-r3-W06-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W06",
+      "condition": "B",
+      "error": null,
+      "job": 125,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.9618536520001726,
+          "error": null,
+          "fixture": "trials/126-B-r3-W23-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W23",
+      "condition": "B",
+      "error": null,
+      "job": 126,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1320999669997036,
+          "error": null,
+          "fixture": "trials/127-A-r1-W17-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W17",
+      "condition": "A",
+      "error": null,
+      "job": 127,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1749836990002223,
+          "error": null,
+          "fixture": "trials/128-B-r2-W16-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "B",
+      "error": null,
+      "job": 128,
+      "repetition": 2,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.754803539999557,
+          "error": null,
+          "fixture": "trials/129-B-r2-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "B",
+      "error": null,
+      "job": 129,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3021475659998032,
+          "error": null,
+          "fixture": "trials/130-A-r3-W04-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W04",
+      "condition": "A",
+      "error": null,
+      "job": 130,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1575211130002572,
+          "error": null,
+          "fixture": "trials/131-A-r1-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "A",
+      "error": null,
+      "job": 131,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0763277830001243,
+          "error": null,
+          "fixture": "trials/132-A-r3-W11-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W11",
+      "condition": "A",
+      "error": null,
+      "job": 132,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3447592769998664,
+          "error": null,
+          "fixture": "trials/133-B-r3-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "B",
+      "error": null,
+      "job": 133,
+      "repetition": 3,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 0.997494817000188,
+          "error": null,
+          "fixture": "trials/134-B-r1-W10-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W10",
+      "condition": "B",
+      "error": null,
+      "job": 134,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.0309511839996048,
+          "error": null,
+          "fixture": "trials/135-A-r1-W21-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W21",
+      "condition": "A",
+      "error": null,
+      "job": 135,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.431696240000747,
+          "error": null,
+          "fixture": "trials/136-A-r1-W07-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W07",
+      "condition": "A",
+      "error": null,
+      "job": 136,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5563486680002825,
+          "error": null,
+          "fixture": "trials/137-A-r1-W22-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W22",
+      "condition": "A",
+      "error": null,
+      "job": 137,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1551322779996553,
+          "error": null,
+          "fixture": "trials/138-B-r1-W05-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W05",
+      "condition": "B",
+      "error": null,
+      "job": 138,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.5445749510008682,
+          "error": null,
+          "fixture": "trials/139-B-r1-W08-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W08",
+      "condition": "B",
+      "error": null,
+      "job": 139,
+      "repetition": 1,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.1848149609995744,
+          "error": null,
+          "fixture": "trials/140-B-r1-W13-attempt1",
+          "harness_start_error": false,
+          "score": 0,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "B",
+      "error": null,
+      "job": 140,
+      "repetition": 1,
+      "score": 0
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.018327417999899,
+          "error": null,
+          "fixture": "trials/141-A-r2-W13-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W13",
+      "condition": "A",
+      "error": null,
+      "job": 141,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.3758217949998652,
+          "error": null,
+          "fixture": "trials/142-A-r2-W14-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W14",
+      "condition": "A",
+      "error": null,
+      "job": 142,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2675242329996763,
+          "error": null,
+          "fixture": "trials/143-A-r2-W03-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W03",
+      "condition": "A",
+      "error": null,
+      "job": 143,
+      "repetition": 2,
+      "score": 100
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "elapsed_s": 1.2722612180004944,
+          "error": null,
+          "fixture": "trials/144-A-r2-W16-attempt1",
+          "harness_start_error": false,
+          "score": 100,
+          "timed_out": false,
+          "worker_returncode": 0
+        }
+      ],
+      "case": "W16",
+      "condition": "A",
+      "error": null,
+      "job": 144,
+      "repetition": 2,
+      "score": 100
+    }
+  ],
+  "seed": 20261207
+}

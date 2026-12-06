@@ -1,0 +1,10 @@
+{
+  "revision": 2,
+  "asset_set_sha256": "ada2eb8a9d2acc1f23b5624d64415de464f48fc711bd91cc08d76b3327aa8f8c",
+  "constructed_before_candidate": true,
+  "baseline_commit": "dd5ad35072296f1b76e3573f6ebcc9cc1d50e07e",
+  "test_cases": 106,
+  "calibration_cases": 32,
+  "created_utc": "2026-12-06T00:39:24.126746+00:00",
+  "protocol": "No candidate files or runtime audit report used to construct the inputs, oracle or grading rules; no results disclosed until parent announces candidate freeze."
+}

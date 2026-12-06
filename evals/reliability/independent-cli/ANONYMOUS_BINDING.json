@@ -1,0 +1,14 @@
+[
+  {
+    "internal_label": "A",
+    "anonymous_label": "X",
+    "supplied_path": "/workspace/scratch/74ef6df24410/qualification-subjects/subject-7d82",
+    "launch_root": "/workspace/scratch/74ef6df24410/holdout-private/anonymous-launch-roots/A"
+  },
+  {
+    "internal_label": "B",
+    "anonymous_label": "Y",
+    "supplied_path": "/workspace/scratch/74ef6df24410/qualification-subjects/subject-a391",
+    "launch_root": "/workspace/scratch/74ef6df24410/holdout-private/anonymous-launch-roots/B"
+  }
+]

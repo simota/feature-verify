@@ -1,0 +1,3831 @@
+{
+  "seed": 20261206,
+  "subjects": [
+    "A",
+    "B"
+  ],
+  "cases_per_subject": 106,
+  "trials_per_case_subject": 3,
+  "total_case_executions": 636,
+  "asset_set_sha256": "ada2eb8a9d2acc1f23b5624d64415de464f48fc711bd91cc08d76b3327aa8f8c",
+  "assignments": [
+    {
+      "subject": "B",
+      "case": "H050",
+      "trial": 2,
+      "order": 1
+    },
+    {
+      "subject": "B",
+      "case": "H033",
+      "trial": 1,
+      "order": 2
+    },
+    {
+      "subject": "A",
+      "case": "H085",
+      "trial": 2,
+      "order": 3
+    },
+    {
+      "subject": "B",
+      "case": "H044",
+      "trial": 1,
+      "order": 4
+    },
+    {
+      "subject": "B",
+      "case": "H014",
+      "trial": 1,
+      "order": 5
+    },
+    {
+      "subject": "B",
+      "case": "H007",
+      "trial": 3,
+      "order": 6
+    },
+    {
+      "subject": "A",
+      "case": "H009",
+      "trial": 1,
+      "order": 7
+    },
+    {
+      "subject": "B",
+      "case": "H013",
+      "trial": 2,
+      "order": 8
+    },
+    {
+      "subject": "A",
+      "case": "H093",
+      "trial": 3,
+      "order": 9
+    },
+    {
+      "subject": "B",
+      "case": "H043",
+      "trial": 3,
+      "order": 10
+    },
+    {
+      "subject": "B",
+      "case": "H016",
+      "trial": 3,
+      "order": 11
+    },
+    {
+      "subject": "A",
+      "case": "H063",
+      "trial": 1,
+      "order": 12
+    },
+    {
+      "subject": "B",
+      "case": "H042",
+      "trial": 1,
+      "order": 13
+    },
+    {
+      "subject": "B",
+      "case": "H091",
+      "trial": 2,
+      "order": 14
+    },
+    {
+      "subject": "A",
+      "case": "H005",
+      "trial": 2,
+      "order": 15
+    },
+    {
+      "subject": "B",
+      "case": "H086",
+      "trial": 3,
+      "order": 16
+    },
+    {
+      "subject": "A",
+      "case": "H041",
+      "trial": 2,
+      "order": 17
+    },
+    {
+      "subject": "B",
+      "case": "H049",
+      "trial": 2,
+      "order": 18
+    },
+    {
+      "subject": "A",
+      "case": "H095",
+      "trial": 2,
+      "order": 19
+    },
+    {
+      "subject": "B",
+      "case": "H039",
+      "trial": 1,
+      "order": 20
+    },
+    {
+      "subject": "A",
+      "case": "H061",
+      "trial": 1,
+      "order": 21
+    },
+    {
+      "subject": "B",
+      "case": "H094",
+      "trial": 1,
+      "order": 22
+    },
+    {
+      "subject": "A",
+      "case": "H004",
+      "trial": 2,
+      "order": 23
+    },
+    {
+      "subject": "B",
+      "case": "H088",
+      "trial": 3,
+      "order": 24
+    },
+    {
+      "subject": "A",
+      "case": "H050",
+      "trial": 1,
+      "order": 25
+    },
+    {
+      "subject": "B",
+      "case": "H098",
+      "trial": 1,
+      "order": 26
+    },
+    {
+      "subject": "B",
+      "case": "H105",
+      "trial": 1,
+      "order": 27
+    },
+    {
+      "subject": "A",
+      "case": "H007",
+      "trial": 3,
+      "order": 28
+    },
+    {
+      "subject": "A",
+      "case": "H081",
+      "trial": 3,
+      "order": 29
+    },
+    {
+      "subject": "A",
+      "case": "H048",
+      "trial": 1,
+      "order": 30
+    },
+    {
+      "subject": "B",
+      "case": "H012",
+      "trial": 1,
+      "order": 31
+    },
+    {
+      "subject": "A",
+      "case": "H002",
+      "trial": 3,
+      "order": 32
+    },
+    {
+      "subject": "A",
+      "case": "H084",
+      "trial": 2,
+      "order": 33
+    },
+    {
+      "subject": "B",
+      "case": "H065",
+      "trial": 3,
+      "order": 34
+    },
+    {
+      "subject": "B",
+      "case": "H057",
+      "trial": 1,
+      "order": 35
+    },
+    {
+      "subject": "A",
+      "case": "H080",
+      "trial": 3,
+      "order": 36
+    },
+    {
+      "subject": "B",
+      "case": "H045",
+      "trial": 1,
+      "order": 37
+    },
+    {
+      "subject": "B",
+      "case": "H102",
+      "trial": 3,
+      "order": 38
+    },
+    {
+      "subject": "B",
+      "case": "H043",
+      "trial": 1,
+      "order": 39
+    },
+    {
+      "subject": "A",
+      "case": "H044",
+      "trial": 2,
+      "order": 40
+    },
+    {
+      "subject": "A",
+      "case": "H004",
+      "trial": 3,
+      "order": 41
+    },
+    {
+      "subject": "B",
+      "case": "H010",
+      "trial": 3,
+      "order": 42
+    },
+    {
+      "subject": "B",
+      "case": "H004",
+      "trial": 3,
+      "order": 43
+    },
+    {
+      "subject": "B",
+      "case": "H011",
+      "trial": 3,
+      "order": 44
+    },
+    {
+      "subject": "B",
+      "case": "H056",
+      "trial": 2,
+      "order": 45
+    },
+    {
+      "subject": "A",
+      "case": "H053",
+      "trial": 2,
+      "order": 46
+    },
+    {
+      "subject": "A",
+      "case": "H069",
+      "trial": 3,
+      "order": 47
+    },
+    {
+      "subject": "A",
+      "case": "H094",
+      "trial": 3,
+      "order": 48
+    },
+    {
+      "subject": "A",
+      "case": "H103",
+      "trial": 1,
+      "order": 49
+    },
+    {
+      "subject": "B",
+      "case": "H038",
+      "trial": 2,
+      "order": 50
+    },
+    {
+      "subject": "B",
+      "case": "H024",
+      "trial": 1,
+      "order": 51
+    },
+    {
+      "subject": "B",
+      "case": "H007",
+      "trial": 1,
+      "order": 52
+    },
+    {
+      "subject": "B",
+      "case": "H062",
+      "trial": 2,
+      "order": 53
+    },
+    {
+      "subject": "A",
+      "case": "H028",
+      "trial": 2,
+      "order": 54
+    },
+    {
+      "subject": "B",
+      "case": "H083",
+      "trial": 2,
+      "order": 55
+    },
+    {
+      "subject": "A",
+      "case": "H098",
+      "trial": 3,
+      "order": 56
+    },
+    {
+      "subject": "B",
+      "case": "H003",
+      "trial": 1,
+      "order": 57
+    },
+    {
+      "subject": "A",
+      "case": "H031",
+      "trial": 2,
+      "order": 58
+    },
+    {
+      "subject": "B",
+      "case": "H046",
+      "trial": 2,
+      "order": 59
+    },
+    {
+      "subject": "A",
+      "case": "H085",
+      "trial": 1,
+      "order": 60
+    },
+    {
+      "subject": "B",
+      "case": "H106",
+      "trial": 2,
+      "order": 61
+    },
+    {
+      "subject": "A",
+      "case": "H075",
+      "trial": 2,
+      "order": 62
+    },
+    {
+      "subject": "B",
+      "case": "H002",
+      "trial": 1,
+      "order": 63
+    },
+    {
+      "subject": "B",
+      "case": "H095",
+      "trial": 1,
+      "order": 64
+    },
+    {
+      "subject": "B",
+      "case": "H018",
+      "trial": 1,
+      "order": 65
+    },
+    {
+      "subject": "B",
+      "case": "H097",
+      "trial": 2,
+      "order": 66
+    },
+    {
+      "subject": "A",
+      "case": "H077",
+      "trial": 3,
+      "order": 67
+    },
+    {
+      "subject": "A",
+      "case": "H090",
+      "trial": 1,
+      "order": 68
+    },
+    {
+      "subject": "A",
+      "case": "H018",
+      "trial": 3,
+      "order": 69
+    },
+    {
+      "subject": "B",
+      "case": "H098",
+      "trial": 2,
+      "order": 70
+    },
+    {
+      "subject": "A",
+      "case": "H064",
+      "trial": 3,
+      "order": 71
+    },
+    {
+      "subject": "A",
+      "case": "H053",
+      "trial": 3,
+      "order": 72
+    },
+    {
+      "subject": "A",
+      "case": "H099",
+      "trial": 2,
+      "order": 73
+    },
+    {
+      "subject": "B",
+      "case": "H102",
+      "trial": 2,
+      "order": 74
+    },
+    {
+      "subject": "A",
+      "case": "H101",
+      "trial": 1,
+      "order": 75
+    },
+    {
+      "subject": "B",
+      "case": "H078",
+      "trial": 1,
+      "order": 76
+    },
+    {
+      "subject": "B",
+      "case": "H068",
+      "trial": 3,
+      "order": 77
+    },
+    {
+      "subject": "B",
+      "case": "H038",
+      "trial": 1,
+      "order": 78
+    },
+    {
+      "subject": "A",
+      "case": "H046",
+      "trial": 1,
+      "order": 79
+    },
+    {
+      "subject": "A",
+      "case": "H077",
+      "trial": 2,
+      "order": 80
+    },
+    {
+      "subject": "B",
+      "case": "H026",
+      "trial": 3,
+      "order": 81
+    },
+    {
+      "subject": "B",
+      "case": "H002",
+      "trial": 3,
+      "order": 82
+    },
+    {
+      "subject": "A",
+      "case": "H078",
+      "trial": 1,
+      "order": 83
+    },
+    {
+      "subject": "A",
+      "case": "H032",
+      "trial": 3,
+      "order": 84
+    },
+    {
+      "subject": "A",
+      "case": "H076",
+      "trial": 2,
+      "order": 85
+    },
+    {
+      "subject": "A",
+      "case": "H021",
+      "trial": 2,
+      "order": 86
+    },
+    {
+      "subject": "B",
+      "case": "H078",
+      "trial": 2,
+      "order": 87
+    },
+    {
+      "subject": "A",
+      "case": "H100",
+      "trial": 3,
+      "order": 88
+    },
+    {
+      "subject": "A",
+      "case": "H030",
+      "trial": 2,
+      "order": 89
+    },
+    {
+      "subject": "A",
+      "case": "H072",
+      "trial": 3,
+      "order": 90
+    },
+    {
+      "subject": "B",
+      "case": "H096",
+      "trial": 3,
+      "order": 91
+    },
+    {
+      "subject": "B",
+      "case": "H063",
+      "trial": 1,
+      "order": 92
+    },
+    {
+      "subject": "A",
+      "case": "H092",
+      "trial": 3,
+      "order": 93
+    },
+    {
+      "subject": "B",
+      "case": "H040",
+      "trial": 1,
+      "order": 94
+    },
+    {
+      "subject": "B",
+      "case": "H034",
+      "trial": 3,
+      "order": 95
+    },
+    {
+      "subject": "A",
+      "case": "H086",
+      "trial": 2,
+      "order": 96
+    },
+    {
+      "subject": "B",
+      "case": "H078",
+      "trial": 3,
+      "order": 97
+    },
+    {
+      "subject": "B",
+      "case": "H063",
+      "trial": 3,
+      "order": 98
+    },
+    {
+      "subject": "A",
+      "case": "H008",
+      "trial": 2,
+      "order": 99
+    },
+    {
+      "subject": "A",
+      "case": "H051",
+      "trial": 1,
+      "order": 100
+    },
+    {
+      "subject": "A",
+      "case": "H005",
+      "trial": 1,
+      "order": 101
+    },
+    {
+      "subject": "B",
+      "case": "H053",
+      "trial": 3,
+      "order": 102
+    },
+    {
+      "subject": "A",
+      "case": "H091",
+      "trial": 3,
+      "order": 103
+    },
+    {
+      "subject": "B",
+      "case": "H054",
+      "trial": 2,
+      "order": 104
+    },
+    {
+      "subject": "B",
+      "case": "H082",
+      "trial": 1,
+      "order": 105
+    },
+    {
+      "subject": "B",
+      "case": "H101",
+      "trial": 2,
+      "order": 106
+    },
+    {
+      "subject": "B",
+      "case": "H037",
+      "trial": 2,
+      "order": 107
+    },
+    {
+      "subject": "B",
+      "case": "H084",
+      "trial": 3,
+      "order": 108
+    },
+    {
+      "subject": "A",
+      "case": "H030",
+      "trial": 1,
+      "order": 109
+    },
+    {
+      "subject": "A",
+      "case": "H052",
+      "trial": 1,
+      "order": 110
+    },
+    {
+      "subject": "A",
+      "case": "H034",
+      "trial": 2,
+      "order": 111
+    },
+    {
+      "subject": "B",
+      "case": "H071",
+      "trial": 3,
+      "order": 112
+    },
+    {
+      "subject": "A",
+      "case": "H032",
+      "trial": 1,
+      "order": 113
+    },
+    {
+      "subject": "A",
+      "case": "H078",
+      "trial": 3,
+      "order": 114
+    },
+    {
+      "subject": "B",
+      "case": "H074",
+      "trial": 1,
+      "order": 115
+    },
+    {
+      "subject": "B",
+      "case": "H076",
+      "trial": 3,
+      "order": 116
+    },
+    {
+      "subject": "A",
+      "case": "H080",
+      "trial": 1,
+      "order": 117
+    },
+    {
+      "subject": "B",
+      "case": "H084",
+      "trial": 1,
+      "order": 118
+    },
+    {
+      "subject": "A",
+      "case": "H059",
+      "trial": 1,
+      "order": 119
+    },
+    {
+      "subject": "A",
+      "case": "H063",
+      "trial": 2,
+      "order": 120
+    },
+    {
+      "subject": "A",
+      "case": "H104",
+      "trial": 2,
+      "order": 121
+    },
+    {
+      "subject": "B",
+      "case": "H083",
+      "trial": 3,
+      "order": 122
+    },
+    {
+      "subject": "A",
+      "case": "H034",
+      "trial": 1,
+      "order": 123
+    },
+    {
+      "subject": "A",
+      "case": "H099",
+      "trial": 1,
+      "order": 124
+    },
+    {
+      "subject": "B",
+      "case": "H081",
+      "trial": 1,
+      "order": 125
+    },
+    {
+      "subject": "B",
+      "case": "H041",
+      "trial": 1,
+      "order": 126
+    },
+    {
+      "subject": "A",
+      "case": "H045",
+      "trial": 3,
+      "order": 127
+    },
+    {
+      "subject": "A",
+      "case": "H039",
+      "trial": 1,
+      "order": 128
+    },
+    {
+      "subject": "B",
+      "case": "H039",
+      "trial": 2,
+      "order": 129
+    },
+    {
+      "subject": "A",
+      "case": "H006",
+      "trial": 3,
+      "order": 130
+    },
+    {
+      "subject": "A",
+      "case": "H062",
+      "trial": 2,
+      "order": 131
+    },
+    {
+      "subject": "A",
+      "case": "H097",
+      "trial": 3,
+      "order": 132
+    },
+    {
+      "subject": "B",
+      "case": "H008",
+      "trial": 1,
+      "order": 133
+    },
+    {
+      "subject": "B",
+      "case": "H064",
+      "trial": 2,
+      "order": 134
+    },
+    {
+      "subject": "B",
+      "case": "H011",
+      "trial": 1,
+      "order": 135
+    },
+    {
+      "subject": "A",
+      "case": "H030",
+      "trial": 3,
+      "order": 136
+    },
+    {
+      "subject": "B",
+      "case": "H020",
+      "trial": 2,
+      "order": 137
+    },
+    {
+      "subject": "A",
+      "case": "H071",
+      "trial": 3,
+      "order": 138
+    },
+    {
+      "subject": "B",
+      "case": "H023",
+      "trial": 3,
+      "order": 139
+    },
+    {
+      "subject": "A",
+      "case": "H051",
+      "trial": 3,
+      "order": 140
+    },
+    {
+      "subject": "A",
+      "case": "H006",
+      "trial": 1,
+      "order": 141
+    },
+    {
+      "subject": "A",
+      "case": "H024",
+      "trial": 2,
+      "order": 142
+    },
+    {
+      "subject": "B",
+      "case": "H023",
+      "trial": 1,
+      "order": 143
+    },
+    {
+      "subject": "B",
+      "case": "H075",
+      "trial": 3,
+      "order": 144
+    },
+    {
+      "subject": "B",
+      "case": "H017",
+      "trial": 3,
+      "order": 145
+    },
+    {
+      "subject": "A",
+      "case": "H087",
+      "trial": 1,
+      "order": 146
+    },
+    {
+      "subject": "A",
+      "case": "H026",
+      "trial": 2,
+      "order": 147
+    },
+    {
+      "subject": "A",
+      "case": "H082",
+      "trial": 1,
+      "order": 148
+    },
+    {
+      "subject": "B",
+      "case": "H005",
+      "trial": 1,
+      "order": 149
+    },
+    {
+      "subject": "A",
+      "case": "H069",
+      "trial": 2,
+      "order": 150
+    },
+    {
+      "subject": "A",
+      "case": "H049",
+      "trial": 3,
+      "order": 151
+    },
+    {
+      "subject": "A",
+      "case": "H025",
+      "trial": 1,
+      "order": 152
+    },
+    {
+      "subject": "B",
+      "case": "H088",
+      "trial": 1,
+      "order": 153
+    },
+    {
+      "subject": "B",
+      "case": "H066",
+      "trial": 1,
+      "order": 154
+    },
+    {
+      "subject": "B",
+      "case": "H096",
+      "trial": 2,
+      "order": 155
+    },
+    {
+      "subject": "A",
+      "case": "H058",
+      "trial": 1,
+      "order": 156
+    },
+    {
+      "subject": "B",
+      "case": "H020",
+      "trial": 3,
+      "order": 157
+    },
+    {
+      "subject": "B",
+      "case": "H019",
+      "trial": 1,
+      "order": 158
+    },
+    {
+      "subject": "A",
+      "case": "H027",
+      "trial": 3,
+      "order": 159
+    },
+    {
+      "subject": "A",
+      "case": "H094",
+      "trial": 2,
+      "order": 160
+    },
+    {
+      "subject": "B",
+      "case": "H001",
+      "trial": 1,
+      "order": 161
+    },
+    {
+      "subject": "B",
+      "case": "H037",
+      "trial": 3,
+      "order": 162
+    },
+    {
+      "subject": "A",
+      "case": "H065",
+      "trial": 3,
+      "order": 163
+    },
+    {
+      "subject": "A",
+      "case": "H018",
+      "trial": 1,
+      "order": 164
+    },
+    {
+      "subject": "A",
+      "case": "H014",
+      "trial": 3,
+      "order": 165
+    },
+    {
+      "subject": "B",
+      "case": "H061",
+      "trial": 2,
+      "order": 166
+    },
+    {
+      "subject": "A",
+      "case": "H073",
+      "trial": 3,
+      "order": 167
+    },
+    {
+      "subject": "B",
+      "case": "H006",
+      "trial": 2,
+      "order": 168
+    },
+    {
+      "subject": "B",
+      "case": "H047",
+      "trial": 1,
+      "order": 169
+    },
+    {
+      "subject": "B",
+      "case": "H090",
+      "trial": 2,
+      "order": 170
+    },
+    {
+      "subject": "A",
+      "case": "H070",
+      "trial": 1,
+      "order": 171
+    },
+    {
+      "subject": "A",
+      "case": "H075",
+      "trial": 3,
+      "order": 172
+    },
+    {
+      "subject": "B",
+      "case": "H079",
+      "trial": 1,
+      "order": 173
+    },
+    {
+      "subject": "B",
+      "case": "H066",
+      "trial": 2,
+      "order": 174
+    },
+    {
+      "subject": "B",
+      "case": "H090",
+      "trial": 3,
+      "order": 175
+    },
+    {
+      "subject": "A",
+      "case": "H046",
+      "trial": 3,
+      "order": 176
+    },
+    {
+      "subject": "A",
+      "case": "H033",
+      "trial": 1,
+      "order": 177
+    },
+    {
+      "subject": "A",
+      "case": "H068",
+      "trial": 3,
+      "order": 178
+    },
+    {
+      "subject": "A",
+      "case": "H067",
+      "trial": 1,
+      "order": 179
+    },
+    {
+      "subject": "B",
+      "case": "H008",
+      "trial": 2,
+      "order": 180
+    },
+    {
+      "subject": "B",
+      "case": "H001",
+      "trial": 3,
+      "order": 181
+    },
+    {
+      "subject": "A",
+      "case": "H081",
+      "trial": 1,
+      "order": 182
+    },
+    {
+      "subject": "A",
+      "case": "H094",
+      "trial": 1,
+      "order": 183
+    },
+    {
+      "subject": "A",
+      "case": "H077",
+      "trial": 1,
+      "order": 184
+    },
+    {
+      "subject": "A",
+      "case": "H085",
+      "trial": 3,
+      "order": 185
+    },
+    {
+      "subject": "B",
+      "case": "H105",
+      "trial": 2,
+      "order": 186
+    },
+    {
+      "subject": "A",
+      "case": "H023",
+      "trial": 3,
+      "order": 187
+    },
+    {
+      "subject": "B",
+      "case": "H076",
+      "trial": 2,
+      "order": 188
+    },
+    {
+      "subject": "B",
+      "case": "H077",
+      "trial": 3,
+      "order": 189
+    },
+    {
+      "subject": "A",
+      "case": "H035",
+      "trial": 3,
+      "order": 190
+    },
+    {
+      "subject": "B",
+      "case": "H092",
+      "trial": 3,
+      "order": 191
+    },
+    {
+      "subject": "A",
+      "case": "H043",
+      "trial": 3,
+      "order": 192
+    },
+    {
+      "subject": "A",
+      "case": "H055",
+      "trial": 1,
+      "order": 193
+    },
+    {
+      "subject": "A",
+      "case": "H096",
+      "trial": 2,
+      "order": 194
+    },
+    {
+      "subject": "A",
+      "case": "H025",
+      "trial": 2,
+      "order": 195
+    },
+    {
+      "subject": "B",
+      "case": "H085",
+      "trial": 2,
+      "order": 196
+    },
+    {
+      "subject": "B",
+      "case": "H095",
+      "trial": 3,
+      "order": 197
+    },
+    {
+      "subject": "A",
+      "case": "H076",
+      "trial": 1,
+      "order": 198
+    },
+    {
+      "subject": "B",
+      "case": "H104",
+      "trial": 2,
+      "order": 199
+    },
+    {
+      "subject": "A",
+      "case": "H037",
+      "trial": 2,
+      "order": 200
+    },
+    {
+      "subject": "A",
+      "case": "H003",
+      "trial": 2,
+      "order": 201
+    },
+    {
+      "subject": "A",
+      "case": "H071",
+      "trial": 1,
+      "order": 202
+    },
+    {
+      "subject": "B",
+      "case": "H009",
+      "trial": 1,
+      "order": 203
+    },
+    {
+      "subject": "A",
+      "case": "H074",
+      "trial": 2,
+      "order": 204
+    },
+    {
+      "subject": "B",
+      "case": "H094",
+      "trial": 2,
+      "order": 205
+    },
+    {
+      "subject": "A",
+      "case": "H019",
+      "trial": 3,
+      "order": 206
+    },
+    {
+      "subject": "B",
+      "case": "H013",
+      "trial": 1,
+      "order": 207
+    },
+    {
+      "subject": "A",
+      "case": "H095",
+      "trial": 3,
+      "order": 208
+    },
+    {
+      "subject": "B",
+      "case": "H086",
+      "trial": 2,
+      "order": 209
+    },
+    {
+      "subject": "B",
+      "case": "H012",
+      "trial": 2,
+      "order": 210
+    },
+    {
+      "subject": "A",
+      "case": "H089",
+      "trial": 3,
+      "order": 211
+    },
+    {
+      "subject": "A",
+      "case": "H065",
+      "trial": 2,
+      "order": 212
+    },
+    {
+      "subject": "B",
+      "case": "H042",
+      "trial": 3,
+      "order": 213
+    },
+    {
+      "subject": "A",
+      "case": "H073",
+      "trial": 1,
+      "order": 214
+    },
+    {
+      "subject": "A",
+      "case": "H003",
+      "trial": 3,
+      "order": 215
+    },
+    {
+      "subject": "B",
+      "case": "H060",
+      "trial": 1,
+      "order": 216
+    },
+    {
+      "subject": "A",
+      "case": "H100",
+      "trial": 1,
+      "order": 217
+    },
+    {
+      "subject": "A",
+      "case": "H023",
+      "trial": 2,
+      "order": 218
+    },
+    {
+      "subject": "A",
+      "case": "H102",
+      "trial": 1,
+      "order": 219
+    },
+    {
+      "subject": "A",
+      "case": "H040",
+      "trial": 3,
+      "order": 220
+    },
+    {
+      "subject": "A",
+      "case": "H080",
+      "trial": 2,
+      "order": 221
+    },
+    {
+      "subject": "B",
+      "case": "H055",
+      "trial": 2,
+      "order": 222
+    },
+    {
+      "subject": "B",
+      "case": "H075",
+      "trial": 2,
+      "order": 223
+    },
+    {
+      "subject": "A",
+      "case": "H009",
+      "trial": 2,
+      "order": 224
+    },
+    {
+      "subject": "B",
+      "case": "H035",
+      "trial": 1,
+      "order": 225
+    },
+    {
+      "subject": "B",
+      "case": "H073",
+      "trial": 2,
+      "order": 226
+    },
+    {
+      "subject": "B",
+      "case": "H029",
+      "trial": 2,
+      "order": 227
+    },
+    {
+      "subject": "A",
+      "case": "H075",
+      "trial": 1,
+      "order": 228
+    },
+    {
+      "subject": "B",
+      "case": "H095",
+      "trial": 2,
+      "order": 229
+    },
+    {
+      "subject": "A",
+      "case": "H012",
+      "trial": 2,
+      "order": 230
+    },
+    {
+      "subject": "A",
+      "case": "H058",
+      "trial": 3,
+      "order": 231
+    },
+    {
+      "subject": "B",
+      "case": "H099",
+      "trial": 1,
+      "order": 232
+    },
+    {
+      "subject": "A",
+      "case": "H074",
+      "trial": 3,
+      "order": 233
+    },
+    {
+      "subject": "B",
+      "case": "H060",
+      "trial": 2,
+      "order": 234
+    },
+    {
+      "subject": "A",
+      "case": "H006",
+      "trial": 2,
+      "order": 235
+    },
+    {
+      "subject": "A",
+      "case": "H032",
+      "trial": 2,
+      "order": 236
+    },
+    {
+      "subject": "A",
+      "case": "H079",
+      "trial": 1,
+      "order": 237
+    },
+    {
+      "subject": "A",
+      "case": "H031",
+      "trial": 1,
+      "order": 238
+    },
+    {
+      "subject": "A",
+      "case": "H106",
+      "trial": 2,
+      "order": 239
+    },
+    {
+      "subject": "A",
+      "case": "H052",
+      "trial": 2,
+      "order": 240
+    },
+    {
+      "subject": "A",
+      "case": "H105",
+      "trial": 2,
+      "order": 241
+    },
+    {
+      "subject": "B",
+      "case": "H100",
+      "trial": 1,
+      "order": 242
+    },
+    {
+      "subject": "A",
+      "case": "H084",
+      "trial": 1,
+      "order": 243
+    },
+    {
+      "subject": "A",
+      "case": "H101",
+      "trial": 3,
+      "order": 244
+    },
+    {
+      "subject": "A",
+      "case": "H098",
+      "trial": 1,
+      "order": 245
+    },
+    {
+      "subject": "B",
+      "case": "H035",
+      "trial": 2,
+      "order": 246
+    },
+    {
+      "subject": "A",
+      "case": "H093",
+      "trial": 1,
+      "order": 247
+    },
+    {
+      "subject": "B",
+      "case": "H053",
+      "trial": 2,
+      "order": 248
+    },
+    {
+      "subject": "B",
+      "case": "H099",
+      "trial": 3,
+      "order": 249
+    },
+    {
+      "subject": "A",
+      "case": "H054",
+      "trial": 3,
+      "order": 250
+    },
+    {
+      "subject": "A",
+      "case": "H011",
+      "trial": 3,
+      "order": 251
+    },
+    {
+      "subject": "A",
+      "case": "H016",
+      "trial": 2,
+      "order": 252
+    },
+    {
+      "subject": "B",
+      "case": "H077",
+      "trial": 1,
+      "order": 253
+    },
+    {
+      "subject": "B",
+      "case": "H004",
+      "trial": 1,
+      "order": 254
+    },
+    {
+      "subject": "B",
+      "case": "H018",
+      "trial": 3,
+      "order": 255
+    },
+    {
+      "subject": "B",
+      "case": "H015",
+      "trial": 3,
+      "order": 256
+    },
+    {
+      "subject": "A",
+      "case": "H056",
+      "trial": 1,
+      "order": 257
+    },
+    {
+      "subject": "A",
+      "case": "H017",
+      "trial": 1,
+      "order": 258
+    },
+    {
+      "subject": "B",
+      "case": "H076",
+      "trial": 1,
+      "order": 259
+    },
+    {
+      "subject": "A",
+      "case": "H035",
+      "trial": 2,
+      "order": 260
+    },
+    {
+      "subject": "A",
+      "case": "H088",
+      "trial": 2,
+      "order": 261
+    },
+    {
+      "subject": "B",
+      "case": "H020",
+      "trial": 1,
+      "order": 262
+    },
+    {
+      "subject": "A",
+      "case": "H057",
+      "trial": 3,
+      "order": 263
+    },
+    {
+      "subject": "B",
+      "case": "H099",
+      "trial": 2,
+      "order": 264
+    },
+    {
+      "subject": "B",
+      "case": "H055",
+      "trial": 3,
+      "order": 265
+    },
+    {
+      "subject": "B",
+      "case": "H005",
+      "trial": 3,
+      "order": 266
+    },
+    {
+      "subject": "B",
+      "case": "H106",
+      "trial": 1,
+      "order": 267
+    },
+    {
+      "subject": "B",
+      "case": "H089",
+      "trial": 2,
+      "order": 268
+    },
+    {
+      "subject": "A",
+      "case": "H059",
+      "trial": 3,
+      "order": 269
+    },
+    {
+      "subject": "B",
+      "case": "H085",
+      "trial": 3,
+      "order": 270
+    },
+    {
+      "subject": "B",
+      "case": "H010",
+      "trial": 2,
+      "order": 271
+    },
+    {
+      "subject": "A",
+      "case": "H002",
+      "trial": 1,
+      "order": 272
+    },
+    {
+      "subject": "B",
+      "case": "H093",
+      "trial": 1,
+      "order": 273
+    },
+    {
+      "subject": "B",
+      "case": "H074",
+      "trial": 3,
+      "order": 274
+    },
+    {
+      "subject": "A",
+      "case": "H064",
+      "trial": 2,
+      "order": 275
+    },
+    {
+      "subject": "B",
+      "case": "H017",
+      "trial": 1,
+      "order": 276
+    },
+    {
+      "subject": "B",
+      "case": "H032",
+      "trial": 3,
+      "order": 277
+    },
+    {
+      "subject": "B",
+      "case": "H055",
+      "trial": 1,
+      "order": 278
+    },
+    {
+      "subject": "B",
+      "case": "H048",
+      "trial": 2,
+      "order": 279
+    },
+    {
+      "subject": "A",
+      "case": "H066",
+      "trial": 1,
+      "order": 280
+    },
+    {
+      "subject": "A",
+      "case": "H016",
+      "trial": 3,
+      "order": 281
+    },
+    {
+      "subject": "A",
+      "case": "H053",
+      "trial": 1,
+      "order": 282
+    },
+    {
+      "subject": "B",
+      "case": "H093",
+      "trial": 2,
+      "order": 283
+    },
+    {
+      "subject": "B",
+      "case": "H025",
+      "trial": 2,
+      "order": 284
+    },
+    {
+      "subject": "B",
+      "case": "H030",
+      "trial": 1,
+      "order": 285
+    },
+    {
+      "subject": "A",
+      "case": "H045",
+      "trial": 1,
+      "order": 286
+    },
+    {
+      "subject": "A",
+      "case": "H072",
+      "trial": 1,
+      "order": 287
+    },
+    {
+      "subject": "A",
+      "case": "H020",
+      "trial": 2,
+      "order": 288
+    },
+    {
+      "subject": "B",
+      "case": "H019",
+      "trial": 3,
+      "order": 289
+    },
+    {
+      "subject": "B",
+      "case": "H018",
+      "trial": 2,
+      "order": 290
+    },
+    {
+      "subject": "B",
+      "case": "H030",
+      "trial": 2,
+      "order": 291
+    },
+    {
+      "subject": "A",
+      "case": "H013",
+      "trial": 2,
+      "order": 292
+    },
+    {
+      "subject": "B",
+      "case": "H019",
+      "trial": 2,
+      "order": 293
+    },
+    {
+      "subject": "B",
+      "case": "H027",
+      "trial": 1,
+      "order": 294
+    },
+    {
+      "subject": "A",
+      "case": "H066",
+      "trial": 3,
+      "order": 295
+    },
+    {
+      "subject": "A",
+      "case": "H014",
+      "trial": 2,
+      "order": 296
+    },
+    {
+      "subject": "A",
+      "case": "H016",
+      "trial": 1,
+      "order": 297
+    },
+    {
+      "subject": "B",
+      "case": "H082",
+      "trial": 2,
+      "order": 298
+    },
+    {
+      "subject": "B",
+      "case": "H087",
+      "trial": 3,
+      "order": 299
+    },
+    {
+      "subject": "B",
+      "case": "H024",
+      "trial": 3,
+      "order": 300
+    },
+    {
+      "subject": "B",
+      "case": "H028",
+      "trial": 3,
+      "order": 301
+    },
+    {
+      "subject": "B",
+      "case": "H044",
+      "trial": 2,
+      "order": 302
+    },
+    {
+      "subject": "A",
+      "case": "H081",
+      "trial": 2,
+      "order": 303
+    },
+    {
+      "subject": "A",
+      "case": "H060",
+      "trial": 3,
+      "order": 304
+    },
+    {
+      "subject": "B",
+      "case": "H087",
+      "trial": 2,
+      "order": 305
+    },
+    {
+      "subject": "B",
+      "case": "H026",
+      "trial": 2,
+      "order": 306
+    },
+    {
+      "subject": "B",
+      "case": "H079",
+      "trial": 3,
+      "order": 307
+    },
+    {
+      "subject": "B",
+      "case": "H052",
+      "trial": 2,
+      "order": 308
+    },
+    {
+      "subject": "B",
+      "case": "H033",
+      "trial": 3,
+      "order": 309
+    },
+    {
+      "subject": "B",
+      "case": "H029",
+      "trial": 3,
+      "order": 310
+    },
+    {
+      "subject": "A",
+      "case": "H067",
+      "trial": 3,
+      "order": 311
+    },
+    {
+      "subject": "B",
+      "case": "H071",
+      "trial": 1,
+      "order": 312
+    },
+    {
+      "subject": "A",
+      "case": "H065",
+      "trial": 1,
+      "order": 313
+    },
+    {
+      "subject": "A",
+      "case": "H076",
+      "trial": 3,
+      "order": 314
+    },
+    {
+      "subject": "A",
+      "case": "H026",
+      "trial": 1,
+      "order": 315
+    },
+    {
+      "subject": "A",
+      "case": "H083",
+      "trial": 2,
+      "order": 316
+    },
+    {
+      "subject": "A",
+      "case": "H043",
+      "trial": 2,
+      "order": 317
+    },
+    {
+      "subject": "B",
+      "case": "H062",
+      "trial": 1,
+      "order": 318
+    },
+    {
+      "subject": "B",
+      "case": "H052",
+      "trial": 1,
+      "order": 319
+    },
+    {
+      "subject": "A",
+      "case": "H068",
+      "trial": 2,
+      "order": 320
+    },
+    {
+      "subject": "A",
+      "case": "H104",
+      "trial": 1,
+      "order": 321
+    },
+    {
+      "subject": "B",
+      "case": "H043",
+      "trial": 2,
+      "order": 322
+    },
+    {
+      "subject": "B",
+      "case": "H040",
+      "trial": 3,
+      "order": 323
+    },
+    {
+      "subject": "B",
+      "case": "H032",
+      "trial": 1,
+      "order": 324
+    },
+    {
+      "subject": "A",
+      "case": "H091",
+      "trial": 2,
+      "order": 325
+    },
+    {
+      "subject": "A",
+      "case": "H044",
+      "trial": 1,
+      "order": 326
+    },
+    {
+      "subject": "A",
+      "case": "H023",
+      "trial": 1,
+      "order": 327
+    },
+    {
+      "subject": "A",
+      "case": "H097",
+      "trial": 2,
+      "order": 328
+    },
+    {
+      "subject": "B",
+      "case": "H100",
+      "trial": 3,
+      "order": 329
+    },
+    {
+      "subject": "A",
+      "case": "H038",
+      "trial": 1,
+      "order": 330
+    },
+    {
+      "subject": "B",
+      "case": "H084",
+      "trial": 2,
+      "order": 331
+    },
+    {
+      "subject": "B",
+      "case": "H087",
+      "trial": 1,
+      "order": 332
+    },
+    {
+      "subject": "B",
+      "case": "H053",
+      "trial": 1,
+      "order": 333
+    },
+    {
+      "subject": "A",
+      "case": "H044",
+      "trial": 3,
+      "order": 334
+    },
+    {
+      "subject": "A",
+      "case": "H042",
+      "trial": 2,
+      "order": 335
+    },
+    {
+      "subject": "B",
+      "case": "H092",
+      "trial": 2,
+      "order": 336
+    },
+    {
+      "subject": "A",
+      "case": "H013",
+      "trial": 1,
+      "order": 337
+    },
+    {
+      "subject": "B",
+      "case": "H051",
+      "trial": 1,
+      "order": 338
+    },
+    {
+      "subject": "A",
+      "case": "H022",
+      "trial": 2,
+      "order": 339
+    },
+    {
+      "subject": "B",
+      "case": "H012",
+      "trial": 3,
+      "order": 340
+    },
+    {
+      "subject": "A",
+      "case": "H036",
+      "trial": 1,
+      "order": 341
+    },
+    {
+      "subject": "A",
+      "case": "H089",
+      "trial": 2,
+      "order": 342
+    },
+    {
+      "subject": "B",
+      "case": "H059",
+      "trial": 3,
+      "order": 343
+    },
+    {
+      "subject": "A",
+      "case": "H087",
+      "trial": 2,
+      "order": 344
+    },
+    {
+      "subject": "B",
+      "case": "H014",
+      "trial": 2,
+      "order": 345
+    },
+    {
+      "subject": "A",
+      "case": "H071",
+      "trial": 2,
+      "order": 346
+    },
+    {
+      "subject": "A",
+      "case": "H103",
+      "trial": 3,
+      "order": 347
+    },
+    {
+      "subject": "A",
+      "case": "H056",
+      "trial": 3,
+      "order": 348
+    },
+    {
+      "subject": "B",
+      "case": "H021",
+      "trial": 1,
+      "order": 349
+    },
+    {
+      "subject": "B",
+      "case": "H091",
+      "trial": 1,
+      "order": 350
+    },
+    {
+      "subject": "B",
+      "case": "H058",
+      "trial": 3,
+      "order": 351
+    },
+    {
+      "subject": "A",
+      "case": "H012",
+      "trial": 3,
+      "order": 352
+    },
+    {
+      "subject": "A",
+      "case": "H038",
+      "trial": 2,
+      "order": 353
+    },
+    {
+      "subject": "A",
+      "case": "H019",
+      "trial": 1,
+      "order": 354
+    },
+    {
+      "subject": "B",
+      "case": "H064",
+      "trial": 3,
+      "order": 355
+    },
+    {
+      "subject": "A",
+      "case": "H008",
+      "trial": 1,
+      "order": 356
+    },
+    {
+      "subject": "B",
+      "case": "H042",
+      "trial": 2,
+      "order": 357
+    },
+    {
+      "subject": "B",
+      "case": "H058",
+      "trial": 2,
+      "order": 358
+    },
+    {
+      "subject": "A",
+      "case": "H091",
+      "trial": 1,
+      "order": 359
+    },
+    {
+      "subject": "A",
+      "case": "H096",
+      "trial": 1,
+      "order": 360
+    },
+    {
+      "subject": "B",
+      "case": "H023",
+      "trial": 2,
+      "order": 361
+    },
+    {
+      "subject": "B",
+      "case": "H014",
+      "trial": 3,
+      "order": 362
+    },
+    {
+      "subject": "B",
+      "case": "H094",
+      "trial": 3,
+      "order": 363
+    },
+    {
+      "subject": "A",
+      "case": "H086",
+      "trial": 3,
+      "order": 364
+    },
+    {
+      "subject": "A",
+      "case": "H028",
+      "trial": 3,
+      "order": 365
+    },
+    {
+      "subject": "A",
+      "case": "H096",
+      "trial": 3,
+      "order": 366
+    },
+    {
+      "subject": "A",
+      "case": "H010",
+      "trial": 1,
+      "order": 367
+    },
+    {
+      "subject": "B",
+      "case": "H022",
+      "trial": 2,
+      "order": 368
+    },
+    {
+      "subject": "A",
+      "case": "H097",
+      "trial": 1,
+      "order": 369
+    },
+    {
+      "subject": "B",
+      "case": "H064",
+      "trial": 1,
+      "order": 370
+    },
+    {
+      "subject": "A",
+      "case": "H060",
+      "trial": 2,
+      "order": 371
+    },
+    {
+      "subject": "A",
+      "case": "H055",
+      "trial": 2,
+      "order": 372
+    },
+    {
+      "subject": "A",
+      "case": "H033",
+      "trial": 2,
+      "order": 373
+    },
+    {
+      "subject": "A",
+      "case": "H001",
+      "trial": 1,
+      "order": 374
+    },
+    {
+      "subject": "A",
+      "case": "H040",
+      "trial": 2,
+      "order": 375
+    },
+    {
+      "subject": "A",
+      "case": "H043",
+      "trial": 1,
+      "order": 376
+    },
+    {
+      "subject": "B",
+      "case": "H006",
+      "trial": 3,
+      "order": 377
+    },
+    {
+      "subject": "A",
+      "case": "H061",
+      "trial": 2,
+      "order": 378
+    },
+    {
+      "subject": "B",
+      "case": "H080",
+      "trial": 1,
+      "order": 379
+    },
+    {
+      "subject": "A",
+      "case": "H039",
+      "trial": 2,
+      "order": 380
+    },
+    {
+      "subject": "B",
+      "case": "H036",
+      "trial": 3,
+      "order": 381
+    },
+    {
+      "subject": "A",
+      "case": "H105",
+      "trial": 3,
+      "order": 382
+    },
+    {
+      "subject": "B",
+      "case": "H090",
+      "trial": 1,
+      "order": 383
+    },
+    {
+      "subject": "B",
+      "case": "H086",
+      "trial": 1,
+      "order": 384
+    },
+    {
+      "subject": "A",
+      "case": "H047",
+      "trial": 3,
+      "order": 385
+    },
+    {
+      "subject": "B",
+      "case": "H008",
+      "trial": 3,
+      "order": 386
+    },
+    {
+      "subject": "A",
+      "case": "H015",
+      "trial": 1,
+      "order": 387
+    },
+    {
+      "subject": "A",
+      "case": "H011",
+      "trial": 1,
+      "order": 388
+    },
+    {
+      "subject": "B",
+      "case": "H049",
+      "trial": 1,
+      "order": 389
+    },
+    {
+      "subject": "B",
+      "case": "H069",
+      "trial": 1,
+      "order": 390
+    },
+    {
+      "subject": "B",
+      "case": "H062",
+      "trial": 3,
+      "order": 391
+    },
+    {
+      "subject": "B",
+      "case": "H089",
+      "trial": 1,
+      "order": 392
+    },
+    {
+      "subject": "A",
+      "case": "H057",
+      "trial": 1,
+      "order": 393
+    },
+    {
+      "subject": "B",
+      "case": "H036",
+      "trial": 2,
+      "order": 394
+    },
+    {
+      "subject": "A",
+      "case": "H007",
+      "trial": 1,
+      "order": 395
+    },
+    {
+      "subject": "A",
+      "case": "H066",
+      "trial": 2,
+      "order": 396
+    },
+    {
+      "subject": "B",
+      "case": "H069",
+      "trial": 3,
+      "order": 397
+    },
+    {
+      "subject": "A",
+      "case": "H104",
+      "trial": 3,
+      "order": 398
+    },
+    {
+      "subject": "A",
+      "case": "H050",
+      "trial": 2,
+      "order": 399
+    },
+    {
+      "subject": "B",
+      "case": "H031",
+      "trial": 2,
+      "order": 400
+    },
+    {
+      "subject": "A",
+      "case": "H059",
+      "trial": 2,
+      "order": 401
+    },
+    {
+      "subject": "A",
+      "case": "H014",
+      "trial": 1,
+      "order": 402
+    },
+    {
+      "subject": "A",
+      "case": "H037",
+      "trial": 3,
+      "order": 403
+    },
+    {
+      "subject": "B",
+      "case": "H075",
+      "trial": 1,
+      "order": 404
+    },
+    {
+      "subject": "A",
+      "case": "H088",
+      "trial": 1,
+      "order": 405
+    },
+    {
+      "subject": "A",
+      "case": "H039",
+      "trial": 3,
+      "order": 406
+    },
+    {
+      "subject": "A",
+      "case": "H054",
+      "trial": 1,
+      "order": 407
+    },
+    {
+      "subject": "A",
+      "case": "H017",
+      "trial": 3,
+      "order": 408
+    },
+    {
+      "subject": "B",
+      "case": "H005",
+      "trial": 2,
+      "order": 409
+    },
+    {
+      "subject": "B",
+      "case": "H009",
+      "trial": 3,
+      "order": 410
+    },
+    {
+      "subject": "B",
+      "case": "H015",
+      "trial": 1,
+      "order": 411
+    },
+    {
+      "subject": "B",
+      "case": "H092",
+      "trial": 1,
+      "order": 412
+    },
+    {
+      "subject": "B",
+      "case": "H059",
+      "trial": 2,
+      "order": 413
+    },
+    {
+      "subject": "B",
+      "case": "H034",
+      "trial": 1,
+      "order": 414
+    },
+    {
+      "subject": "A",
+      "case": "H100",
+      "trial": 2,
+      "order": 415
+    },
+    {
+      "subject": "B",
+      "case": "H060",
+      "trial": 3,
+      "order": 416
+    },
+    {
+      "subject": "A",
+      "case": "H058",
+      "trial": 2,
+      "order": 417
+    },
+    {
+      "subject": "B",
+      "case": "H072",
+      "trial": 3,
+      "order": 418
+    },
+    {
+      "subject": "B",
+      "case": "H065",
+      "trial": 1,
+      "order": 419
+    },
+    {
+      "subject": "A",
+      "case": "H062",
+      "trial": 1,
+      "order": 420
+    },
+    {
+      "subject": "A",
+      "case": "H055",
+      "trial": 3,
+      "order": 421
+    },
+    {
+      "subject": "B",
+      "case": "H051",
+      "trial": 3,
+      "order": 422
+    },
+    {
+      "subject": "B",
+      "case": "H011",
+      "trial": 2,
+      "order": 423
+    },
+    {
+      "subject": "A",
+      "case": "H047",
+      "trial": 2,
+      "order": 424
+    },
+    {
+      "subject": "B",
+      "case": "H085",
+      "trial": 1,
+      "order": 425
+    },
+    {
+      "subject": "A",
+      "case": "H089",
+      "trial": 1,
+      "order": 426
+    },
+    {
+      "subject": "B",
+      "case": "H106",
+      "trial": 3,
+      "order": 427
+    },
+    {
+      "subject": "B",
+      "case": "H016",
+      "trial": 1,
+      "order": 428
+    },
+    {
+      "subject": "B",
+      "case": "H072",
+      "trial": 1,
+      "order": 429
+    },
+    {
+      "subject": "B",
+      "case": "H048",
+      "trial": 3,
+      "order": 430
+    },
+    {
+      "subject": "B",
+      "case": "H102",
+      "trial": 1,
+      "order": 431
+    },
+    {
+      "subject": "B",
+      "case": "H067",
+      "trial": 2,
+      "order": 432
+    },
+    {
+      "subject": "B",
+      "case": "H022",
+      "trial": 1,
+      "order": 433
+    },
+    {
+      "subject": "A",
+      "case": "H027",
+      "trial": 2,
+      "order": 434
+    },
+    {
+      "subject": "B",
+      "case": "H068",
+      "trial": 2,
+      "order": 435
+    },
+    {
+      "subject": "A",
+      "case": "H049",
+      "trial": 1,
+      "order": 436
+    },
+    {
+      "subject": "A",
+      "case": "H045",
+      "trial": 2,
+      "order": 437
+    },
+    {
+      "subject": "A",
+      "case": "H061",
+      "trial": 3,
+      "order": 438
+    },
+    {
+      "subject": "B",
+      "case": "H038",
+      "trial": 3,
+      "order": 439
+    },
+    {
+      "subject": "B",
+      "case": "H003",
+      "trial": 3,
+      "order": 440
+    },
+    {
+      "subject": "B",
+      "case": "H050",
+      "trial": 3,
+      "order": 441
+    },
+    {
+      "subject": "A",
+      "case": "H029",
+      "trial": 3,
+      "order": 442
+    },
+    {
+      "subject": "B",
+      "case": "H049",
+      "trial": 3,
+      "order": 443
+    },
+    {
+      "subject": "B",
+      "case": "H001",
+      "trial": 2,
+      "order": 444
+    },
+    {
+      "subject": "B",
+      "case": "H047",
+      "trial": 3,
+      "order": 445
+    },
+    {
+      "subject": "A",
+      "case": "H029",
+      "trial": 1,
+      "order": 446
+    },
+    {
+      "subject": "A",
+      "case": "H003",
+      "trial": 1,
+      "order": 447
+    },
+    {
+      "subject": "A",
+      "case": "H005",
+      "trial": 3,
+      "order": 448
+    },
+    {
+      "subject": "A",
+      "case": "H079",
+      "trial": 3,
+      "order": 449
+    },
+    {
+      "subject": "A",
+      "case": "H042",
+      "trial": 1,
+      "order": 450
+    },
+    {
+      "subject": "A",
+      "case": "H087",
+      "trial": 3,
+      "order": 451
+    },
+    {
+      "subject": "A",
+      "case": "H050",
+      "trial": 3,
+      "order": 452
+    },
+    {
+      "subject": "A",
+      "case": "H022",
+      "trial": 1,
+      "order": 453
+    },
+    {
+      "subject": "A",
+      "case": "H098",
+      "trial": 2,
+      "order": 454
+    },
+    {
+      "subject": "B",
+      "case": "H096",
+      "trial": 1,
+      "order": 455
+    },
+    {
+      "subject": "A",
+      "case": "H083",
+      "trial": 3,
+      "order": 456
+    },
+    {
+      "subject": "A",
+      "case": "H033",
+      "trial": 3,
+      "order": 457
+    },
+    {
+      "subject": "B",
+      "case": "H041",
+      "trial": 3,
+      "order": 458
+    },
+    {
+      "subject": "A",
+      "case": "H086",
+      "trial": 1,
+      "order": 459
+    },
+    {
+      "subject": "A",
+      "case": "H054",
+      "trial": 2,
+      "order": 460
+    },
+    {
+      "subject": "B",
+      "case": "H034",
+      "trial": 2,
+      "order": 461
+    },
+    {
+      "subject": "B",
+      "case": "H077",
+      "trial": 2,
+      "order": 462
+    },
+    {
+      "subject": "A",
+      "case": "H017",
+      "trial": 2,
+      "order": 463
+    },
+    {
+      "subject": "A",
+      "case": "H022",
+      "trial": 3,
+      "order": 464
+    },
+    {
+      "subject": "A",
+      "case": "H010",
+      "trial": 2,
+      "order": 465
+    },
+    {
+      "subject": "B",
+      "case": "H035",
+      "trial": 3,
+      "order": 466
+    },
+    {
+      "subject": "B",
+      "case": "H028",
+      "trial": 2,
+      "order": 467
+    },
+    {
+      "subject": "B",
+      "case": "H103",
+      "trial": 3,
+      "order": 468
+    },
+    {
+      "subject": "B",
+      "case": "H009",
+      "trial": 2,
+      "order": 469
+    },
+    {
+      "subject": "A",
+      "case": "H056",
+      "trial": 2,
+      "order": 470
+    },
+    {
+      "subject": "B",
+      "case": "H047",
+      "trial": 2,
+      "order": 471
+    },
+    {
+      "subject": "A",
+      "case": "H034",
+      "trial": 3,
+      "order": 472
+    },
+    {
+      "subject": "B",
+      "case": "H103",
+      "trial": 2,
+      "order": 473
+    },
+    {
+      "subject": "B",
+      "case": "H089",
+      "trial": 3,
+      "order": 474
+    },
+    {
+      "subject": "A",
+      "case": "H028",
+      "trial": 1,
+      "order": 475
+    },
+    {
+      "subject": "A",
+      "case": "H046",
+      "trial": 2,
+      "order": 476
+    },
+    {
+      "subject": "A",
+      "case": "H029",
+      "trial": 2,
+      "order": 477
+    },
+    {
+      "subject": "B",
+      "case": "H091",
+      "trial": 3,
+      "order": 478
+    },
+    {
+      "subject": "B",
+      "case": "H073",
+      "trial": 1,
+      "order": 479
+    },
+    {
+      "subject": "A",
+      "case": "H051",
+      "trial": 2,
+      "order": 480
+    },
+    {
+      "subject": "A",
+      "case": "H020",
+      "trial": 3,
+      "order": 481
+    },
+    {
+      "subject": "A",
+      "case": "H105",
+      "trial": 1,
+      "order": 482
+    },
+    {
+      "subject": "B",
+      "case": "H069",
+      "trial": 2,
+      "order": 483
+    },
+    {
+      "subject": "A",
+      "case": "H013",
+      "trial": 3,
+      "order": 484
+    },
+    {
+      "subject": "A",
+      "case": "H062",
+      "trial": 3,
+      "order": 485
+    },
+    {
+      "subject": "A",
+      "case": "H012",
+      "trial": 1,
+      "order": 486
+    },
+    {
+      "subject": "A",
+      "case": "H015",
+      "trial": 3,
+      "order": 487
+    },
+    {
+      "subject": "A",
+      "case": "H102",
+      "trial": 2,
+      "order": 488
+    },
+    {
+      "subject": "B",
+      "case": "H083",
+      "trial": 1,
+      "order": 489
+    },
+    {
+      "subject": "A",
+      "case": "H036",
+      "trial": 3,
+      "order": 490
+    },
+    {
+      "subject": "B",
+      "case": "H037",
+      "trial": 1,
+      "order": 491
+    },
+    {
+      "subject": "B",
+      "case": "H033",
+      "trial": 2,
+      "order": 492
+    },
+    {
+      "subject": "A",
+      "case": "H072",
+      "trial": 2,
+      "order": 493
+    },
+    {
+      "subject": "B",
+      "case": "H026",
+      "trial": 1,
+      "order": 494
+    },
+    {
+      "subject": "B",
+      "case": "H079",
+      "trial": 2,
+      "order": 495
+    },
+    {
+      "subject": "B",
+      "case": "H098",
+      "trial": 3,
+      "order": 496
+    },
+    {
+      "subject": "B",
+      "case": "H045",
+      "trial": 2,
+      "order": 497
+    },
+    {
+      "subject": "B",
+      "case": "H002",
+      "trial": 2,
+      "order": 498
+    },
+    {
+      "subject": "A",
+      "case": "H090",
+      "trial": 3,
+      "order": 499
+    },
+    {
+      "subject": "B",
+      "case": "H061",
+      "trial": 1,
+      "order": 500
+    },
+    {
+      "subject": "A",
+      "case": "H090",
+      "trial": 2,
+      "order": 501
+    },
+    {
+      "subject": "A",
+      "case": "H010",
+      "trial": 3,
+      "order": 502
+    },
+    {
+      "subject": "B",
+      "case": "H072",
+      "trial": 2,
+      "order": 503
+    },
+    {
+      "subject": "A",
+      "case": "H027",
+      "trial": 1,
+      "order": 504
+    },
+    {
+      "subject": "B",
+      "case": "H029",
+      "trial": 1,
+      "order": 505
+    },
+    {
+      "subject": "A",
+      "case": "H099",
+      "trial": 3,
+      "order": 506
+    },
+    {
+      "subject": "B",
+      "case": "H027",
+      "trial": 3,
+      "order": 507
+    },
+    {
+      "subject": "B",
+      "case": "H067",
+      "trial": 1,
+      "order": 508
+    },
+    {
+      "subject": "B",
+      "case": "H100",
+      "trial": 2,
+      "order": 509
+    },
+    {
+      "subject": "A",
+      "case": "H088",
+      "trial": 3,
+      "order": 510
+    },
+    {
+      "subject": "B",
+      "case": "H103",
+      "trial": 1,
+      "order": 511
+    },
+    {
+      "subject": "B",
+      "case": "H057",
+      "trial": 2,
+      "order": 512
+    },
+    {
+      "subject": "B",
+      "case": "H044",
+      "trial": 3,
+      "order": 513
+    },
+    {
+      "subject": "B",
+      "case": "H058",
+      "trial": 1,
+      "order": 514
+    },
+    {
+      "subject": "B",
+      "case": "H017",
+      "trial": 2,
+      "order": 515
+    },
+    {
+      "subject": "B",
+      "case": "H067",
+      "trial": 3,
+      "order": 516
+    },
+    {
+      "subject": "B",
+      "case": "H066",
+      "trial": 3,
+      "order": 517
+    },
+    {
+      "subject": "A",
+      "case": "H103",
+      "trial": 2,
+      "order": 518
+    },
+    {
+      "subject": "B",
+      "case": "H007",
+      "trial": 2,
+      "order": 519
+    },
+    {
+      "subject": "B",
+      "case": "H021",
+      "trial": 3,
+      "order": 520
+    },
+    {
+      "subject": "B",
+      "case": "H105",
+      "trial": 3,
+      "order": 521
+    },
+    {
+      "subject": "B",
+      "case": "H097",
+      "trial": 1,
+      "order": 522
+    },
+    {
+      "subject": "B",
+      "case": "H021",
+      "trial": 2,
+      "order": 523
+    },
+    {
+      "subject": "B",
+      "case": "H088",
+      "trial": 2,
+      "order": 524
+    },
+    {
+      "subject": "B",
+      "case": "H048",
+      "trial": 1,
+      "order": 525
+    },
+    {
+      "subject": "B",
+      "case": "H101",
+      "trial": 1,
+      "order": 526
+    },
+    {
+      "subject": "B",
+      "case": "H052",
+      "trial": 3,
+      "order": 527
+    },
+    {
+      "subject": "A",
+      "case": "H002",
+      "trial": 2,
+      "order": 528
+    },
+    {
+      "subject": "B",
+      "case": "H031",
+      "trial": 1,
+      "order": 529
+    },
+    {
+      "subject": "A",
+      "case": "H015",
+      "trial": 2,
+      "order": 530
+    },
+    {
+      "subject": "A",
+      "case": "H001",
+      "trial": 3,
+      "order": 531
+    },
+    {
+      "subject": "B",
+      "case": "H025",
+      "trial": 1,
+      "order": 532
+    },
+    {
+      "subject": "A",
+      "case": "H073",
+      "trial": 2,
+      "order": 533
+    },
+    {
+      "subject": "A",
+      "case": "H021",
+      "trial": 3,
+      "order": 534
+    },
+    {
+      "subject": "A",
+      "case": "H042",
+      "trial": 3,
+      "order": 535
+    },
+    {
+      "subject": "A",
+      "case": "H048",
+      "trial": 3,
+      "order": 536
+    },
+    {
+      "subject": "B",
+      "case": "H071",
+      "trial": 2,
+      "order": 537
+    },
+    {
+      "subject": "A",
+      "case": "H082",
+      "trial": 2,
+      "order": 538
+    },
+    {
+      "subject": "B",
+      "case": "H039",
+      "trial": 3,
+      "order": 539
+    },
+    {
+      "subject": "B",
+      "case": "H040",
+      "trial": 2,
+      "order": 540
+    },
+    {
+      "subject": "B",
+      "case": "H025",
+      "trial": 3,
+      "order": 541
+    },
+    {
+      "subject": "B",
+      "case": "H051",
+      "trial": 2,
+      "order": 542
+    },
+    {
+      "subject": "A",
+      "case": "H074",
+      "trial": 1,
+      "order": 543
+    },
+    {
+      "subject": "B",
+      "case": "H081",
+      "trial": 2,
+      "order": 544
+    },
+    {
+      "subject": "A",
+      "case": "H067",
+      "trial": 2,
+      "order": 545
+    },
+    {
+      "subject": "B",
+      "case": "H022",
+      "trial": 3,
+      "order": 546
+    },
+    {
+      "subject": "A",
+      "case": "H082",
+      "trial": 3,
+      "order": 547
+    },
+    {
+      "subject": "B",
+      "case": "H063",
+      "trial": 2,
+      "order": 548
+    },
+    {
+      "subject": "A",
+      "case": "H063",
+      "trial": 3,
+      "order": 549
+    },
+    {
+      "subject": "A",
+      "case": "H038",
+      "trial": 3,
+      "order": 550
+    },
+    {
+      "subject": "B",
+      "case": "H061",
+      "trial": 3,
+      "order": 551
+    },
+    {
+      "subject": "B",
+      "case": "H010",
+      "trial": 1,
+      "order": 552
+    },
+    {
+      "subject": "B",
+      "case": "H028",
+      "trial": 1,
+      "order": 553
+    },
+    {
+      "subject": "A",
+      "case": "H083",
+      "trial": 1,
+      "order": 554
+    },
+    {
+      "subject": "B",
+      "case": "H036",
+      "trial": 1,
+      "order": 555
+    },
+    {
+      "subject": "B",
+      "case": "H082",
+      "trial": 3,
+      "order": 556
+    },
+    {
+      "subject": "A",
+      "case": "H078",
+      "trial": 2,
+      "order": 557
+    },
+    {
+      "subject": "B",
+      "case": "H046",
+      "trial": 1,
+      "order": 558
+    },
+    {
+      "subject": "B",
+      "case": "H046",
+      "trial": 3,
+      "order": 559
+    },
+    {
+      "subject": "A",
+      "case": "H004",
+      "trial": 1,
+      "order": 560
+    },
+    {
+      "subject": "A",
+      "case": "H048",
+      "trial": 2,
+      "order": 561
+    },
+    {
+      "subject": "A",
+      "case": "H037",
+      "trial": 1,
+      "order": 562
+    },
+    {
+      "subject": "A",
+      "case": "H018",
+      "trial": 2,
+      "order": 563
+    },
+    {
+      "subject": "A",
+      "case": "H049",
+      "trial": 2,
+      "order": 564
+    },
+    {
+      "subject": "A",
+      "case": "H020",
+      "trial": 1,
+      "order": 565
+    },
+    {
+      "subject": "A",
+      "case": "H040",
+      "trial": 1,
+      "order": 566
+    },
+    {
+      "subject": "B",
+      "case": "H016",
+      "trial": 2,
+      "order": 567
+    },
+    {
+      "subject": "A",
+      "case": "H035",
+      "trial": 1,
+      "order": 568
+    },
+    {
+      "subject": "B",
+      "case": "H054",
+      "trial": 3,
+      "order": 569
+    },
+    {
+      "subject": "B",
+      "case": "H006",
+      "trial": 1,
+      "order": 570
+    },
+    {
+      "subject": "B",
+      "case": "H056",
+      "trial": 3,
+      "order": 571
+    },
+    {
+      "subject": "A",
+      "case": "H041",
+      "trial": 3,
+      "order": 572
+    },
+    {
+      "subject": "A",
+      "case": "H069",
+      "trial": 1,
+      "order": 573
+    },
+    {
+      "subject": "A",
+      "case": "H095",
+      "trial": 1,
+      "order": 574
+    },
+    {
+      "subject": "A",
+      "case": "H019",
+      "trial": 2,
+      "order": 575
+    },
+    {
+      "subject": "A",
+      "case": "H009",
+      "trial": 3,
+      "order": 576
+    },
+    {
+      "subject": "B",
+      "case": "H101",
+      "trial": 3,
+      "order": 577
+    },
+    {
+      "subject": "A",
+      "case": "H011",
+      "trial": 2,
+      "order": 578
+    },
+    {
+      "subject": "A",
+      "case": "H007",
+      "trial": 2,
+      "order": 579
+    },
+    {
+      "subject": "A",
+      "case": "H060",
+      "trial": 1,
+      "order": 580
+    },
+    {
+      "subject": "B",
+      "case": "H024",
+      "trial": 2,
+      "order": 581
+    },
+    {
+      "subject": "B",
+      "case": "H045",
+      "trial": 3,
+      "order": 582
+    },
+    {
+      "subject": "B",
+      "case": "H031",
+      "trial": 3,
+      "order": 583
+    },
+    {
+      "subject": "B",
+      "case": "H056",
+      "trial": 1,
+      "order": 584
+    },
+    {
+      "subject": "A",
+      "case": "H102",
+      "trial": 3,
+      "order": 585
+    },
+    {
+      "subject": "A",
+      "case": "H036",
+      "trial": 2,
+      "order": 586
+    },
+    {
+      "subject": "B",
+      "case": "H041",
+      "trial": 2,
+      "order": 587
+    },
+    {
+      "subject": "A",
+      "case": "H041",
+      "trial": 1,
+      "order": 588
+    },
+    {
+      "subject": "A",
+      "case": "H031",
+      "trial": 3,
+      "order": 589
+    },
+    {
+      "subject": "B",
+      "case": "H081",
+      "trial": 3,
+      "order": 590
+    },
+    {
+      "subject": "A",
+      "case": "H024",
+      "trial": 1,
+      "order": 591
+    },
+    {
+      "subject": "B",
+      "case": "H057",
+      "trial": 3,
+      "order": 592
+    },
+    {
+      "subject": "B",
+      "case": "H093",
+      "trial": 3,
+      "order": 593
+    },
+    {
+      "subject": "A",
+      "case": "H025",
+      "trial": 3,
+      "order": 594
+    },
+    {
+      "subject": "B",
+      "case": "H073",
+      "trial": 3,
+      "order": 595
+    },
+    {
+      "subject": "A",
+      "case": "H101",
+      "trial": 2,
+      "order": 596
+    },
+    {
+      "subject": "A",
+      "case": "H068",
+      "trial": 1,
+      "order": 597
+    },
+    {
+      "subject": "B",
+      "case": "H080",
+      "trial": 2,
+      "order": 598
+    },
+    {
+      "subject": "B",
+      "case": "H070",
+      "trial": 1,
+      "order": 599
+    },
+    {
+      "subject": "B",
+      "case": "H070",
+      "trial": 2,
+      "order": 600
+    },
+    {
+      "subject": "B",
+      "case": "H070",
+      "trial": 3,
+      "order": 601
+    },
+    {
+      "subject": "A",
+      "case": "H092",
+      "trial": 1,
+      "order": 602
+    },
+    {
+      "subject": "A",
+      "case": "H064",
+      "trial": 1,
+      "order": 603
+    },
+    {
+      "subject": "A",
+      "case": "H079",
+      "trial": 2,
+      "order": 604
+    },
+    {
+      "subject": "B",
+      "case": "H104",
+      "trial": 1,
+      "order": 605
+    },
+    {
+      "subject": "B",
+      "case": "H059",
+      "trial": 1,
+      "order": 606
+    },
+    {
+      "subject": "A",
+      "case": "H001",
+      "trial": 2,
+      "order": 607
+    },
+    {
+      "subject": "B",
+      "case": "H074",
+      "trial": 2,
+      "order": 608
+    },
+    {
+      "subject": "B",
+      "case": "H015",
+      "trial": 2,
+      "order": 609
+    },
+    {
+      "subject": "B",
+      "case": "H104",
+      "trial": 3,
+      "order": 610
+    },
+    {
+      "subject": "A",
+      "case": "H047",
+      "trial": 1,
+      "order": 611
+    },
+    {
+      "subject": "A",
+      "case": "H092",
+      "trial": 2,
+      "order": 612
+    },
+    {
+      "subject": "A",
+      "case": "H026",
+      "trial": 3,
+      "order": 613
+    },
+    {
+      "subject": "A",
+      "case": "H057",
+      "trial": 2,
+      "order": 614
+    },
+    {
+      "subject": "A",
+      "case": "H070",
+      "trial": 2,
+      "order": 615
+    },
+    {
+      "subject": "A",
+      "case": "H070",
+      "trial": 3,
+      "order": 616
+    },
+    {
+      "subject": "B",
+      "case": "H030",
+      "trial": 3,
+      "order": 617
+    },
+    {
+      "subject": "A",
+      "case": "H106",
+      "trial": 3,
+      "order": 618
+    },
+    {
+      "subject": "B",
+      "case": "H068",
+      "trial": 1,
+      "order": 619
+    },
+    {
+      "subject": "B",
+      "case": "H032",
+      "trial": 2,
+      "order": 620
+    },
+    {
+      "subject": "A",
+      "case": "H052",
+      "trial": 3,
+      "order": 621
+    },
+    {
+      "subject": "B",
+      "case": "H004",
+      "trial": 2,
+      "order": 622
+    },
+    {
+      "subject": "B",
+      "case": "H065",
+      "trial": 2,
+      "order": 623
+    },
+    {
+      "subject": "B",
+      "case": "H054",
+      "trial": 1,
+      "order": 624
+    },
+    {
+      "subject": "A",
+      "case": "H021",
+      "trial": 1,
+      "order": 625
+    },
+    {
+      "subject": "A",
+      "case": "H106",
+      "trial": 1,
+      "order": 626
+    },
+    {
+      "subject": "B",
+      "case": "H050",
+      "trial": 1,
+      "order": 627
+    },
+    {
+      "subject": "A",
+      "case": "H008",
+      "trial": 3,
+      "order": 628
+    },
+    {
+      "subject": "A",
+      "case": "H084",
+      "trial": 3,
+      "order": 629
+    },
+    {
+      "subject": "B",
+      "case": "H027",
+      "trial": 2,
+      "order": 630
+    },
+    {
+      "subject": "B",
+      "case": "H013",
+      "trial": 3,
+      "order": 631
+    },
+    {
+      "subject": "B",
+      "case": "H080",
+      "trial": 3,
+      "order": 632
+    },
+    {
+      "subject": "B",
+      "case": "H003",
+      "trial": 2,
+      "order": 633
+    },
+    {
+      "subject": "A",
+      "case": "H093",
+      "trial": 2,
+      "order": 634
+    },
+    {
+      "subject": "A",
+      "case": "H024",
+      "trial": 3,
+      "order": 635
+    },
+    {
+      "subject": "B",
+      "case": "H097",
+      "trial": 3,
+      "order": 636
+    }
+  ],
+  "blinding": "Condition mapping is not supplied to the custodian before scores are locked",
+  "execution": "Sequential execution, no concurrent subjects and no automatic retries"
+}

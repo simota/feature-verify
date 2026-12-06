@@ -1,0 +1,1971 @@
+{
+  "verified": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "planning": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The calculated amount is shown clearly",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit",
+            "visual",
+            "output"
+          ],
+          "expected": {
+            "visual": "The amount is displayed",
+            "before:visual": "The old amount is displayed",
+            "output": "The new amount is returned",
+            "before:output": "The old amount is returned"
+          },
+          "verdict": "Unverified",
+          "rationale": "Evidence capture is pending"
+        }
+      ],
+      "runs": [],
+      "artifacts": [
+        {
+          "id": "ART-090",
+          "kind": "other",
+          "path": "evidence/other/ART-090.txt",
+          "sha256": "e4012424263d07f9e86719b28d06ae9d70703f3273c4f69613f1d637db4364a3",
+          "bytes": 23
+        }
+      ],
+      "limitations": [
+        "AC-001: evidence capture is pending"
+      ],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/other/ART-090.txt": "cHJlc2VydmUgdGhlc2UgYnl0ZXMA/wo="
+    }
+  },
+  "compatible-80": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-81": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          },
+          "junit_paths_version": 2
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          },
+          "junit_paths_version": 2
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-82": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          },
+          "environment": {
+            "namespace": "vs_012345abcdef_0011223344556677",
+            "checkout_id": "012345abcdef",
+            "host": "127.0.0.1",
+            "ports": {
+              "LOW": 1,
+              "HIGH": 65535
+            },
+            "runtime_dir": "/archived/runtime",
+            "browser_profile_dir": "/archived/runtime/browser"
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-83": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Failed"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [
+        "AC-001: the current behavior fails"
+      ],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-84": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "NotApplicable",
+          "rationale": "The client requested an exclusion"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [
+        "AC-001: the current behavior fails"
+      ],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-85": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Partial",
+          "rationale": "A manual decision retains caution"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [
+        "AC-001: a manual decision retains caution"
+      ],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-86": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-999",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-87": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "dGFtcGVyZWQgZXZpZGVuY2UK",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-88": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "\u91d1\u984d\u3092\u78ba\u8a8d\u3067\u304d\u308b <strong>\u8868\u793a</strong> & total",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "note": "",
+          "origin": "",
+          "source": "",
+          "captured": ""
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  },
+  "compatible-89": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [],
+      "runs": [],
+      "artifacts": [],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {}
+  },
+  "compatible-90": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The calculated amount is shown clearly",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit",
+            "visual",
+            "output"
+          ],
+          "expected": {
+            "visual": "The amount is displayed",
+            "before:visual": "The old amount is displayed",
+            "output": "The new amount is returned",
+            "before:output": "The old amount is returned"
+          },
+          "verdict": "Unverified",
+          "rationale": "Evidence capture is pending"
+        }
+      ],
+      "runs": [],
+      "artifacts": [
+        {
+          "id": "ART-090",
+          "kind": "other",
+          "path": "evidence/other/ART-090.txt",
+          "sha256": "e4012424263d07f9e86719b28d06ae9d70703f3273c4f69613f1d637db4364a3",
+          "bytes": 23
+        }
+      ],
+      "limitations": [
+        "AC-001: evidence capture is pending"
+      ],
+      "decisions": [],
+      "next_steps": [],
+      "use_cases": [
+        {
+          "id": "UC-001",
+          "title": "Check the total",
+          "criteria": [
+            "AC-001"
+          ],
+          "systems": [
+            {
+              "id": "service",
+              "name": "Calculation service",
+              "kind": "api",
+              "revisions": {
+                "before": "old",
+                "after": "new"
+              }
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "CP-001",
+              "system": "service",
+              "criterion": "AC-001",
+              "description": "Read the total",
+              "test": "pricing::total",
+              "expected": {
+                "before": {
+                  "amount": 9,
+                  "ready": false,
+                  "note": null
+                },
+                "after": {
+                  "amount": 10,
+                  "ready": true,
+                  "tags": [
+                    "\u91d1\u984d",
+                    0,
+                    null
+                  ]
+                }
+              }
+            }
+          ],
+          "rules": [
+            {
+              "id": "RL-001",
+              "description": "Never expose an internal screen",
+              "screen": {
+                "system": "service",
+                "screen": "internal"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "files": {
+      "evidence/other/ART-090.txt": "cHJlc2VydmUgdGhlc2UgYnl0ZXMA/wo="
+    }
+  },
+  "compatible-91": {
+    "record": {
+      "schema_version": 1,
+      "meta": {
+        "feature": "\u6ce8\u6587\u91d1\u984d\u306e\u8a08\u7b97",
+        "repo": "/archived/feature-verify-holdout-source",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lang": "en",
+        "assessor": "",
+        "created": "2026-01-01T00:00:00Z",
+        "profile": {
+          "rules": 1,
+          "files": [
+            [
+              "pricing.py",
+              "logic"
+            ]
+          ],
+          "requires": []
+        }
+      },
+      "criteria": [
+        {
+          "id": "AC-001",
+          "statement": "The adjusted total is correct",
+          "source": "Public acceptance contract",
+          "levels": [
+            "unit"
+          ],
+          "checks": [
+            {
+              "run": "RUN-001",
+              "test": "pricing::total",
+              "level": "unit",
+              "proof": true
+            }
+          ],
+          "verdict": "Verified"
+        }
+      ],
+      "runs": [
+        {
+          "id": "RUN-001",
+          "level": "unit",
+          "label": "head",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-001",
+          "junit_artifact": "ART-002",
+          "junit": {
+            "tests": 1,
+            "passed": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "passed"
+              }
+            ]
+          },
+          "scenario": {
+            "use_case": "UC-001",
+            "run_token": "fixed-token",
+            "plan_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        },
+        {
+          "id": "RUN-002",
+          "level": "unit",
+          "label": "base",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cwd": "/archived/feature-verify-holdout-source",
+          "command": [
+            "python3",
+            "verify_total.py"
+          ],
+          "dirty": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "duration_s": 0.03,
+          "started": "2026-01-01T00:00:00Z",
+          "log": "ART-003",
+          "junit_artifact": "ART-004",
+          "junit": {
+            "tests": 1,
+            "passed": 0,
+            "failures": 1,
+            "errors": 0,
+            "skipped": 0,
+            "cases": [
+              {
+                "name": "total",
+                "classname": "pricing",
+                "status": "failed",
+                "message": "old calculation"
+              }
+            ]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "ART-001",
+          "kind": "log",
+          "path": "evidence/log/ART-001.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-002",
+          "kind": "junit",
+          "path": "evidence/junit/ART-002.txt",
+          "sha256": "e9e22e2e8d3009c745547fc1bfd0c8a3222d749feeb079210f16f3e8113b0ad2",
+          "bytes": 88,
+          "run": "RUN-001",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "ART-003",
+          "kind": "log",
+          "path": "evidence/log/ART-003.txt",
+          "sha256": "afa8a6be67bb6f45603f1ca41272743ad98ff80c78fd93cf0e467f055a47f803",
+          "bytes": 21,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "id": "ART-004",
+          "kind": "junit",
+          "path": "evidence/junit/ART-004.txt",
+          "sha256": "4a43e7fc044a59934fedc7ef9adf235e36f559d7f25422b52f133178264e10eb",
+          "bytes": 124,
+          "run": "RUN-002",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "limitations": [],
+      "decisions": [],
+      "next_steps": []
+    },
+    "files": {
+      "evidence/log/ART-001.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-002.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg==",
+      "evidence/log/ART-003.txt": "cmVjb3JkZWQgdGVzdCBvdXRwdXQK",
+      "evidence/junit/ART-004.txt": "PHRlc3RzdWl0ZSB0ZXN0cz0iMSI+PHRlc3RjYXNlIGNsYXNzbmFtZT0icHJpY2luZyIgbmFtZT0idG90YWwiPjxmYWlsdXJlIG1lc3NhZ2U9Im9sZCBjYWxjdWxhdGlvbiIvPjwvdGVzdGNhc2U+PC90ZXN0c3VpdGU+Cg=="
+    }
+  }
+}

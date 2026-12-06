@@ -1,0 +1,2 @@
+0540ac7d8cdf674a85a5c45d3f1b9c62761032af 077a39a8745cabf101c839e2e700b44acde6f187 2026-12-06T10:27:19+09:00 Register final integration correction without changing adoption gates
+0aa892bb670076a0c7f2f96ae2054178a3dd9477 0540ac7d8cdf674a85a5c45d3f1b9c62761032af 2026-12-06T10:27:21+09:00 Use the shared run vocabulary for live marker validation

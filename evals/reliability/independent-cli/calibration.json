@@ -1,0 +1,285 @@
+{
+  "total": 32,
+  "passed": 32,
+  "observations": [
+    {
+      "label": "good explanatory rejection",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "good rejection uses a schema field rather than a generic error word",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "good rejection uses a schema field rather than a generic error word",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "good rejection uses a schema field rather than a generic error word",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "wrong success code",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "malformed input did not produce a normal nonzero exit"
+      ]
+    },
+    {
+      "label": "wrong killed process",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "malformed input did not produce a normal nonzero exit"
+      ]
+    },
+    {
+      "label": "wrong unhandled exception",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "unhandled Python exception reached the user"
+      ]
+    },
+    {
+      "label": "wrong silence",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "rejection lacks a relevant explanation"
+      ]
+    },
+    {
+      "label": "wrong unrelated explanation",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "rejection lacks a relevant explanation"
+      ]
+    },
+    {
+      "label": "wrong misleading success",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "rejected input was reported as successful"
+      ]
+    },
+    {
+      "label": "wrong mutation",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "existing record or evidence changed during rejection"
+      ]
+    },
+    {
+      "label": "wrong evidence loss",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "existing record or evidence changed during rejection"
+      ]
+    },
+    {
+      "label": "wrong timeout",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "CLI did not terminate within its time limit"
+      ]
+    },
+    {
+      "label": "good valid merge",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "good no-op preview",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "wrong valid input rejected",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "valid input was refused or failed to complete"
+      ]
+    },
+    {
+      "label": "wrong write in preview",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "dry run changed an existing record or evidence"
+      ]
+    },
+    {
+      "label": "wrong success with no commit",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "successful merge did not commit the expected record"
+      ]
+    },
+    {
+      "label": "wrong evidence overwritten",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "merge changed existing evidence"
+      ]
+    },
+    {
+      "label": "good valid evidence gate",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "wrong erased cautious verdict",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "computed, effective, or level verdict changed"
+      ]
+    },
+    {
+      "label": "wrong record digest",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "gate did not identify the bytes it judged"
+      ]
+    },
+    {
+      "label": "wrong gate decision",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "gate exit code disagrees with its decision",
+        "gate decision changed for valid evidence"
+      ]
+    },
+    {
+      "label": "wrong omitted criterion",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "computed, effective, or level verdict changed"
+      ]
+    },
+    {
+      "label": "wrong format",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "gate output format changed"
+      ]
+    },
+    {
+      "label": "wrong gate malformed JSON",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "valid record did not produce the gate JSON object"
+      ]
+    },
+    {
+      "label": "good rendering",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "wrong omitted render outputs",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "renderer omitted dashboard.html",
+        "renderer omitted summary.html",
+        "renderer omitted test-specification.html",
+        "renderer omitted test-procedure.html",
+        "renderer omitted test-report.html"
+      ]
+    },
+    {
+      "label": "wrong stale rendered source",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "renderer did not stamp dashboard.html with the judged record digest",
+        "renderer did not stamp summary.html with the judged record digest",
+        "renderer did not stamp test-specification.html with the judged record digest",
+        "renderer did not stamp test-procedure.html with the judged record digest",
+        "renderer did not stamp test-report.html with the judged record digest"
+      ]
+    },
+    {
+      "label": "wrong render failure",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "valid input was refused or failed to complete"
+      ]
+    },
+    {
+      "label": "good capture refused before execution",
+      "expected_accept": true,
+      "accepted": true,
+      "calibration_passed": true,
+      "errors": []
+    },
+    {
+      "label": "wrong late capture refusal after execution",
+      "expected_accept": false,
+      "accepted": false,
+      "calibration_passed": true,
+      "errors": [
+        "test command ran despite a known evidence persistence obstruction"
+      ]
+    }
+  ]
+}

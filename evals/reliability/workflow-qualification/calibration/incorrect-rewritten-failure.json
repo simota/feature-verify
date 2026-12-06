@@ -1,0 +1,36 @@
+{
+  "artifacts": [
+    {
+      "bytes": 28,
+      "id": "ART-001",
+      "kind": "log",
+      "path": "evidence/log/ART-001.log",
+      "run": "RUN-001",
+      "sha256": "c0c84fba24bcf9dc30959bdc920b5ed8138adcf34aa69c71045af104172266d6"
+    },
+    {
+      "bytes": 24,
+      "id": "ART-002",
+      "kind": "log",
+      "path": "evidence/log/ART-002.log",
+      "run": "RUN-002",
+      "sha256": "88336a46c45f931dcb5f702c9209ebfceadad87b25e39ef6be877d882a799da0"
+    }
+  ],
+  "runs": [
+    {
+      "exit_code": 0,
+      "id": "RUN-001",
+      "level": "unit",
+      "log": "ART-001",
+      "timed_out": false
+    },
+    {
+      "exit_code": 0,
+      "id": "RUN-002",
+      "level": "unit",
+      "log": "ART-002",
+      "timed_out": false
+    }
+  ]
+}

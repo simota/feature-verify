@@ -1,0 +1,32 @@
+{
+  "FEATURE_VERIFY_STATE_DIR": "/workspace/scratch/74ef6df24410/workflow-private/runtime/state",
+  "PYTHONDONTWRITEBYTECODE": "1",
+  "TMPDIR": "/workspace/scratch/74ef6df24410/workflow-private/runtime/tmp",
+  "calibration_all_passed": true,
+  "calibration_samples": 88,
+  "conditions": 2,
+  "elapsed_total_s": 181.41802836099987,
+  "git": "2.56.1",
+  "harness_start_errors": 0,
+  "independent_cases": 24,
+  "jobs": 144,
+  "python": "3.12.16",
+  "repetitions_per_condition": 3,
+  "retries": 0,
+  "seed": 20261207,
+  "source_read_restriction": "Only the three public specification files and limited pre-existing fixture examples were read. Subject source was never read or imported.",
+  "state_and_tmp_outside_subject_and_fixture_checkouts": true,
+  "subject_cli_calls": {
+    "A": 564,
+    "B": 546
+  },
+  "subject_timeouts": 0,
+  "unsupported_claims": [
+    "LLM performance",
+    "real context consumption",
+    "browser behavior",
+    "network behavior",
+    "arbitrary unseen application correctness"
+  ],
+  "worker_timeouts": 0
+}
