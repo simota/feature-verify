@@ -665,7 +665,6 @@ def register_artifact(out, record, src, kind, *, allocator=None, **fields):
                 allocator.invalidate()
 
 
-# ---------------------------------------------------------------- evaluation
 
 def case_selectors(case):
     """The selector spellings accepted for one JUnit case, before any path normalization."""

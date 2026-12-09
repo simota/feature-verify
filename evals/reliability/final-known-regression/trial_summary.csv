@@ -1,7 +1,0 @@
-subject,condition,trial,case_executions,recorded_passed_executions,recorded_failed_executions,locked_passed_executions,locked_total_executions,cli_count,sum_case_cli_elapsed_s,harness_error_count,case_median_s,case_mean_s,case_min_s,case_max_s,case_population_stddev_s
-A,baseline,1,106,88,18,88,106,413,54.5276,0,0.5401,0.514411321,0.2199,0.85,0.122522456
-A,baseline,2,106,88,18,88,106,413,55.0537,0,0.54735,0.519374528,0.2143,0.7859,0.127553268
-A,baseline,3,106,88,18,88,106,413,54.0797,0,0.5305,0.510185849,0.2105,0.8318,0.126908224
-B,candidate_b3,1,106,106,0,106,106,413,55.1389,0,0.54425,0.520178302,0.2086,0.8345,0.137144425
-B,candidate_b3,2,106,106,0,106,106,413,54.3655,0,0.54295,0.512882075,0.222,0.8051,0.125912452
-B,candidate_b3,3,106,106,0,106,106,413,55.4473,0,0.54265,0.523087736,0.2122,0.8826,0.131589492

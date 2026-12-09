@@ -91,8 +91,6 @@ class Probes(unittest.TestCase):
         record = fixtures.vrecord.load(self.out)
         return fixtures.vrecord.evaluate(self.out, record)[0]["AC-001"]
 
-    # ------------------------------------------------------------------ perf
-
     def test_samples_carry_time_cpu_memory_and_the_commands_numbers(self):
         self.perf_criterion()
         # This exceeds the short-command bound below, so a constant reported duration cannot pass both.
@@ -648,8 +646,6 @@ class Probes(unittest.TestCase):
         code, text = fixtures.quiet(fixtures.run_capture.main, str(self.out), "--level", "output", "--label", "head",
                                     "--repeat", "3", "--", "true")
         self.assertIn("belong to a perf run", text)
-
-    # ---------------------------------------------------------------- output
 
     def output_criterion(self, observations):
         code, text = self.merge({"criteria": [{"id": "AC-001", "statement": "The API returns the total",
