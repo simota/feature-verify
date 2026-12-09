@@ -107,8 +107,8 @@ status: ## show what is installed, per host
 demo: ## build a verified output from a throwaway app and gate it (DEMO_LANG=en for English)
 	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/demo.py --lang $(or $(DEMO_LANG),ja)
 
-test: ## run the offline tests (git and python3 only; no browser, no ffmpeg)
-	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v
+test: ## run the offline tests (git and python3 only; no browser, no ffmpeg); TESTS=ids narrows them
+	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/run_tests.py $(TESTS)
 
 check: test ## verify the skill is self-contained, stdlib-only and internally consistent
 	@cd $(call shell_quote,$(REPO)) || exit 1; fail=0; skill=$(call shell_quote,$(SKILL)); \
