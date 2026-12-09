@@ -1079,8 +1079,8 @@ def capture_junit_paths(junit, root, cwd=None):
     or the reporter's relative base cannot be established. Evaluation never
     reconstructs a missing mapping from a later filesystem state.
     """
-    root = Path(root)
-    cwd = Path(cwd) if cwd is not None else root
+    root = Path(root).resolve()
+    cwd = Path(cwd).resolve() if cwd is not None else root
     return {file: _captured_junit_file(file, root, cwd)
             for file in sorted({case["file"] for case in junit["cases"] if case.get("file")})}
 

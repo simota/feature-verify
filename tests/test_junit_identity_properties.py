@@ -176,6 +176,23 @@ class GeneratedBindings(unittest.TestCase):
                 self.assertEqual(vrecord.capture_junit_paths(junit, str(root), str(cwd)), expected)
 
 
+class AliasedCheckoutRoot(unittest.TestCase):
+    def test_a_root_reached_through_a_symlink_keeps_virtual_and_absolute_identities(self):
+        real = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, real, True)
+        root = real / 'checkout'
+        (root / 'tests').mkdir(parents=True)
+        (root / 'tests' / 'test_a.py').write_text('source\n')
+        alias = real / 'alias'
+        alias.symlink_to(root, target_is_directory=True)
+        cases = [{'name': 'n', 'file': raw} for raw in
+                 ('virtual/path.py', 'tests/test_a.py', str(alias / 'tests' / 'test_a.py'), str(root / 'tests' / 'test_a.py'))]
+        mapping = vrecord.capture_junit_paths({'cases': cases}, str(alias), str(alias))
+        self.assertEqual(mapping, {'virtual/path.py': 'virtual/path.py', 'tests/test_a.py': 'tests/test_a.py',
+                                   str(alias / 'tests' / 'test_a.py'): 'tests/test_a.py',
+                                   str(root / 'tests' / 'test_a.py'): 'tests/test_a.py'})
+
+
 class RecordedIdentityProperties(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.Pipeline()
