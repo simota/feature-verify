@@ -14,11 +14,14 @@ of user satisfaction or universal accessibility conformance.
 import argparse
 import functools
 import hashlib
+import html
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import importlib.metadata
 import json
+import os
 from pathlib import Path
 import re
+import statistics
 import sys
 import threading
 import time
@@ -30,11 +33,42 @@ WIDTHS = (1440, 1001, 1000, 768, 721, 720, 390, 320)
 PAGES = ("dashboard.html", "summary.html", "progress.html", "screen-transitions.html",
          "test-specification.html", "test-procedure.html", "test-report.html")
 ORDER = ["AC-001", "AC-002", "AC-003", "AC-004", "AC-005"]
+BROWSER_CHANNEL = "chromium"  # Regular Chromium in new headless mode, not headless shell.
 
 
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def css_color(value):
+    """Preserve fractional sRGB channels returned by Chromium color-mix."""
+    srgb = value.startswith("color(srgb ")
+    require(srgb or value.startswith(("rgb(", "rgba(")), "Unsupported computed color: " + value)
+    tokens = re.findall(r"-?(?:\d*\.)?\d+(?:e[+-]?\d+)?%?", value)
+    require(len(tokens) in (3, 4), "Unexpected computed color: " + value)
+    channels = [float(token.rstrip("%")) / (100 if token.endswith("%") else 1 if srgb else 255)
+                for token in tokens[:3]]
+    alpha = 1 if len(tokens) == 3 else float(tokens[3].rstrip("%")) / (100 if tokens[3].endswith("%") else 1)
+    return channels + [alpha]
+
+
+def over(foreground, background):
+    alpha = foreground[3] + background[3] * (1 - foreground[3])
+    return ([(foreground[i] * foreground[3] + background[i] * background[3] * (1 - foreground[3])) / alpha
+             for i in range(3)] + [alpha]) if alpha else [0, 0, 0, 0]
+
+
+def contrast(foreground, background, canvas="rgb(255,255,255)"):
+    behind = over(css_color(background), over(css_color(canvas), [1, 1, 1, 1]))
+    front = over(css_color(foreground), behind)
+
+    def luminance(color):
+        linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4 for channel in color[:3]]
+        return sum(channel * weight for channel, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    values = sorted((luminance(front), luminance(behind)))
+    return (values[1] + 0.05) / (values[0] + 0.05)
 
 
 class PopupContextPending(Exception):
@@ -53,6 +87,80 @@ def observe_until(read, accepts, message, timeout=8):
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    """Keep stdlib file serving, adding the byte ranges native media needs."""
+
+    def send_head(self):
+        self._range_remaining = None
+        path = Path(self.translate_path(self.path))
+        self._byte_ranges = path.is_file() and not urlparse(self.path).path.endswith("/")
+        value = ",".join(self.headers.get_all("Range", []))
+        # RFC 9110 section 14.2: Range applies to GET, after preconditions.
+        # Leave conditional requests, directories and errors to the stdlib.
+        if (self.command != "GET" or not value or not self._byte_ranges
+                or any(name in self.headers for name in
+                       ("If-Modified-Since", "If-None-Match", "If-Match", "If-Unmodified-Since"))):
+            return super().send_head()
+        match = re.fullmatch(r"bytes=[ \t]*([0-9]*)-([0-9]*)", value.strip(), re.I)
+        # Unsupported multipart/units and malformed ranges may be ignored.
+        if not match or not any(match.groups()):
+            return super().send_head()
+        try:
+            first, last = (int(part) if part else None for part in match.groups())
+        except ValueError:  # Includes decimal inputs beyond Python's safe limit.
+            return super().send_head()
+        if first is not None and last is not None and last < first:
+            return super().send_head()
+        try:
+            source = path.open("rb")
+        except OSError:
+            return super().send_head()
+        try:
+            stat = os.fstat(source.fileno())
+            modified = self.date_time_string(stat.st_mtime)
+            if_range = self.headers.get("If-Range")
+            if stat.st_size == 0 or (if_range is not None and if_range != modified):
+                source.close()
+                return super().send_head()
+            if first is None:
+                start, end = max(0, stat.st_size - last), stat.st_size - 1
+            else:
+                start, end = first, min(stat.st_size - 1, last if last is not None else stat.st_size - 1)
+            if start >= stat.st_size or end < start:
+                source.close()
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % stat.st_size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            source.seek(start)
+            self._range_remaining = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(str(path)))
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, stat.st_size))
+            self.send_header("Content-Length", str(self._range_remaining))
+            self.send_header("Last-Modified", modified)
+            self.end_headers()
+            return source
+        except Exception:
+            source.close()
+            raise
+
+    def end_headers(self):
+        if getattr(self, "_byte_ranges", False):
+            self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+    def copyfile(self, source, outputfile):
+        if self._range_remaining is None:
+            return super().copyfile(source, outputfile)
+        remaining = self._range_remaining
+        while remaining:
+            chunk = source.read(min(64 * 1024, remaining))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            remaining -= len(chunk)
+
     def log_message(self, *_args):
         pass
 
@@ -62,7 +170,7 @@ class Review:
         self.root, self.browser, self.origin, self.expect = root, browser, origin, expect
         self.evidence = root / "browser-evidence"
         self.evidence.mkdir(exist_ok=True)
-        self.checks, self.pictures, self.console, self.layout = [], [], [], []
+        self.checks, self.pictures, self.console, self.layout, self.diagnostics = [], [], [], [], []
         self.manifest = json.loads((root / "fixture-manifest.json").read_text(encoding="utf-8"))
 
     def url(self, case="mixed-ja", page="dashboard.html", version="after", fragment=""):
@@ -89,6 +197,7 @@ class Review:
             result.update(status="passed", detail=detail)
         except Exception as error:
             result.update(status="failed", error=str(error), traceback=traceback.format_exc(), page_errors=errors)
+            result["open_pages"] = [item.url for item in context.pages]
             try:
                 path = self.evidence / (ident + "-failure.png")
                 page.screenshot(path=str(path), full_page=False)
@@ -105,12 +214,16 @@ class Review:
 
     def save(self):
         result = {"browser": "Chromium", "browser_version": self.browser.version,
+                  "browser_distribution": "Playwright bundled Chromium (regular browser)",
+                  "browser_channel": BROWSER_CHANNEL, "browser_mode": "new headless",
                   "playwright_version": importlib.metadata.version("playwright"),
                   "base_commit": self.manifest["base_commit"], "head_commit": self.manifest["head_commit"],
+                  "fixed_render_epoch": self.manifest.get("fixed_render_epoch"),
                   "synthetic_inputs": True, "source_worktree_dirty": self.manifest["source_worktree_dirty"],
                   "limitations": ["No human user study or usage analytics", "No screen-reader speech review",
                                   "Chromium only; screenshots require human visual review"],
                   "checks": self.checks, "screenshots": self.pictures, "layout": self.layout,
+                  "diagnostics": self.diagnostics,
                   "console": self.console,
                   "passed": sum(x["status"] == "passed" for x in self.checks),
                   "failed": sum(x["status"] == "failed" for x in self.checks)}
@@ -128,25 +241,44 @@ class Review:
         return page.evaluate("""() => {
           const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);
           const links=[...document.querySelectorAll('a[href^="#"]')];
+          const overflow=[];
+          if(document.documentElement.scrollWidth>innerWidth+2){
+            const nodes=new Set();
+            const outer=[...document.querySelectorAll('body *')].filter(e=>{
+              const r=e.getBoundingClientRect();return !e.ownerSVGElement&&r.width>0&&r.right>innerWidth+2;
+            });
+            // Source pre blocks and HTML boundaries explain page overflow;
+            // SVG's clipped child paths must not fill the diagnostic budget.
+            [...document.querySelectorAll('pre.sc-source'),...outer.slice(0,12)]
+              .forEach(e=>{for(let node=e;node&&node!==document.documentElement;node=node.parentElement)nodes.add(node);});
+            nodes.forEach(e=>{if(overflow.length>=20)return;
+              const r=e.getBoundingClientRect(),css=getComputedStyle(e),hidden=e.closest('[hidden],[aria-hidden="true"]');
+              overflow.push({tag:e.tagName,id:e.id,class:e.getAttribute('class'),
+                left:r.left,right:r.right,width:r.width,clientWidth:e.clientWidth,scrollWidth:e.scrollWidth,
+                style:{display:css.display,overflowX:css.overflowX,minWidth:css.minWidth,maxWidth:css.maxWidth,width:css.width},
+                svg:e.tagName.toLowerCase()==='svg'?{width:e.getAttribute('width'),height:e.getAttribute('height'),viewBox:e.getAttribute('viewBox')}:null,
+                hiddenParent:hidden?{tag:hidden.tagName,id:hidden.id,class:hidden.getAttribute('class')}:null});
+            });
+          }
           return {duplicates:ids.filter((id,i)=>ids.indexOf(id)!==i),
             missing:links.map(a=>a.getAttribute('href')).filter(h=>h!=='#'&&h!=='#close')
               .filter(h=>{try{return !document.getElementById(decodeURIComponent(h.slice(1)));}catch(e){return true;}}),
             main:document.querySelectorAll('main').length,
             width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
-            overflow:[...document.querySelectorAll('body *')].filter(e=>{
-              const r=e.getBoundingClientRect();return r.width>0&&r.right>innerWidth+2&&
-                !e.closest('.wrap,.table-wrap,.flow-scroll,.strip,.side');
-            }).slice(0,8).map(e=>({tag:e.tagName,id:e.id,class:e.className}))};
+            overflow};
         }""")
 
-    def screenshot(self, page, case, filename, version, width, theme, fragment=""):
+    def screenshot(self, page, case, filename, version, width, theme, fragment="", region=""):
         page.goto(self.url(case, filename, version, fragment), wait_until="load")
         page.evaluate("document.fonts.ready")
-        anchor = fragment.replace("#", "") or "top"
+        if region:
+            page.locator(region).evaluate("e=>{e.scrollIntoView({block:'start'});window.scrollBy(0,-48);}")
+        anchor = re.sub(r"[^a-zA-Z0-9-]", "", region or fragment) or "top"
         path = self.evidence / ("%s-%s-%s-%s-%s-%d.png" % (version, case, filename[:-5], anchor, theme, width))
         page.screenshot(path=str(path), full_page=False)
         self.pictures.append({"path": str(path.relative_to(self.root)), "version": version,
                               "case": case, "page": filename, "fragment": fragment, "width": width,
+                              "region": region, "region_offset": 48 if region else None,
                               "height": 900, "theme": theme, "device_scale_factor": 1,
                               "record_sha256": self.manifest["cases"][case]["record_sha256"],
                               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -161,12 +293,22 @@ class Review:
         for case, filename, fragment in shots:
             for version in ("before", "after"):
                 self.screenshot(page, case, filename, version, width, theme, fragment)
-        return {"paired_views": len(shots), "data": "identical record digests and evidence bytes"}
+        phase_pair = theme == "light" and width in (1440, 390)
+        if phase_pair:
+            for version in ("before", "after"):
+                self.screenshot(page, "mixed-ja", "progress.html", version, width, theme, region=".phases")
+        english_progress = theme == "light" and width == 390
+        if english_progress:
+            for version in ("before", "after"):
+                self.screenshot(page, "mixed-en", "progress.html", version, width, theme)
+        return {"paired_views": len(shots) + int(phase_pair) + int(english_progress),
+                "data": "identical record digests and evidence bytes"}
 
     def layouts(self, page, _context, width, theme):
         checks = [("mixed-ja", filename) for filename in PAGES]
         checks += [("long-many-ja", filename) for filename in ("dashboard.html", "summary.html", "test-report.html")]
-        checks += [("flows-ja", "screen-transitions.html"), ("mixed-en", "dashboard.html")]
+        checks += [("flows-ja", "screen-transitions.html")]
+        checks += [("mixed-en", filename) for filename in PAGES]
         failures = []
         for case, filename in checks:
             page.goto(self.url(case, filename), wait_until="load")
@@ -326,20 +468,21 @@ class Review:
         page.screenshot(path=str(self.evidence / ("lightbox-open-%s.png" % ("mobile" if touch else "desktop"))))
         require(page.evaluate("document.querySelector('.shell').inert"), "Lightbox background is not inert")
         page.keyboard.press("Tab")
-        require(page.evaluate("() => {const box=document.activeElement.closest('.lb'); return !!box && box.getClientRects().length>0;}"),
-                "Focus escaped the visible lightbox")
+        require(page.evaluate("!!document.activeElement.closest('.lb.is-open')"), "Focus escaped the lightbox")
         page.keyboard.press("Shift+Tab")
-        require(page.evaluate("() => {const box=document.activeElement.closest('.lb'); return !!box && box.getClientRects().length>0;}"),
-                "Reverse focus escaped the visible lightbox")
+        require(page.evaluate("!!document.activeElement.closest('.lb.is-open')"), "Reverse focus escaped")
         page.keyboard.press("ArrowRight")
         require(urlparse(page.url).fragment != "lb-ART-006", "Image navigation did not advance")
-        page.keyboard.press("Escape")
+        if touch:
+            page.locator('.lb.is-open a[href="#close"]').tap()
+        else:
+            page.keyboard.press("Escape")
         self.expect(opener).to_be_focused()
         self.expect(page.locator("html")).not_to_have_class(re.compile("modal-open"))
         require(page.url == before["url"], "Closing the image did not restore its original URL")
         require(abs(page.evaluate("scrollY") - before["y"]) <= 4, "Closing the image lost reading position")
         page.go_forward()
-        self.expect(page.locator(".lb:visible")).to_be_visible()
+        self.expect(page.locator(".lb.is-open")).to_be_visible()
         page.keyboard.press("ArrowRight")
         page.keyboard.press("Escape")
         self.expect(opener).to_be_focused()
@@ -353,7 +496,7 @@ class Review:
         page.keyboard.press("Escape")
         self.expect(page.locator("#report-main")).to_be_focused()
         require(not page.evaluate("document.querySelector('.shell').inert"), "Direct image URL could not close")
-        return {"trap": True, "escape": True, "history": True, "forward_then_next_then_close": True,
+        return {"trap": True, "escape": True, "touch_close_link": touch, "history": True, "forward_then_next_then_close": True,
                 "url_and_scroll_restored": True, "touch": touch}
 
     def mobile_navigation(self, page, _context):
@@ -373,12 +516,21 @@ class Review:
         jump.focus()
         jump.select_option("evidence")
         self.expect(jump).to_be_focused()
+        jump.press("Tab")
+        self.expect(page.locator('[data-act="jump"]')).to_be_focused()
+        page.keyboard.press("Tab")
+        require(page.evaluate("document.activeElement!==document.querySelector('[data-jump]')&&document.activeElement!==document.querySelector('[data-act=jump]')"),
+                "The pending navigation check must move focus to another control")
+        page.mouse.wheel(0, 600)
+        page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        self.expect(jump).to_have_value("evidence")
         page.locator('[data-act="jump"]').click()
         self.expect(page.locator("#evidence")).to_be_focused()
         for table in ("criteria", "evidence"):
             require(page.locator('[data-table="%s"] td:not([data-label])' % table).count() == 0,
                     "Mobile card loses column labels: " + table)
-        return {"last_criterion": "AC-050", "all_sections_accessible": True, "cell_labels": True}
+        return {"last_criterion": "AC-050", "all_sections_accessible": True, "cell_labels": True,
+                "pending_destination_survives_focus_and_scroll": True}
 
     def documents(self, page, _context):
         destinations = {"test-specification.html": "items", "test-procedure.html": "runs", "test-report.html": "conclusion"}
@@ -412,11 +564,65 @@ class Review:
         page.locator(".reading-guide summary").click()
         require(page.locator(".reading-guide").get_attribute("open") is not None, "Native disclosure stopped working")
         page.screenshot(path=str(self.evidence / "no-javascript-mobile.png"))
+        page.locator('label[for="m-AC-001-visual-diff"]').click()
+        self.expect(page.locator("#m-AC-001-visual-diff")).to_be_checked()
+        self.expect(page.locator(".idiff").first.locator(".v-diff")).to_be_visible()
         page.goto(self.url(page="progress.html"))
         require(page.locator("noscript").inner_text().strip(), "Progress no-JS fallback is missing")
         page.locator('noscript a[href="progress.html"]').click()
         self.expect(page.locator("#progress-main")).to_be_visible()
-        return {"all_criteria": 5, "native_details": True, "manual_progress_refresh": True}
+        return {"all_criteria": 5, "native_details": True, "native_comparison_modes": True,
+                "manual_progress_refresh": True}
+
+    def image_modes(self, page, _context):
+        page.goto(self.url(fragment="#compare"))
+        pair = page.locator(".idiff").first
+        self.expect(page.locator("#m-AC-001-visual-2up")).to_be_checked()
+        self.expect(pair.locator(".v-2up")).to_be_visible()
+        page.wait_for_function("""() => {
+          const images=[...document.querySelector('.idiff .v-2up').querySelectorAll('img')];
+          return images.length===2&&images.every(image=>image.complete&&image.naturalWidth===1280);
+        }""")
+        page.locator('label[for="m-AC-001-visual-swipe"]').click()
+        self.expect(pair.locator(".v-swipe")).to_be_visible()
+        self.expect(pair.locator(".v-2up")).not_to_be_visible()
+        swipe = pair.locator('[data-mix="swipe"]')
+        clipped = pair.locator(".v-swipe .top-img").evaluate("image=>getComputedStyle(image).clipPath")
+        swipe.press("Home")
+        page.keyboard.press("ArrowRight")
+        self.expect(swipe).to_have_value("1")
+        require(pair.locator(".v-swipe .top-img").evaluate("image=>getComputedStyle(image).clipPath") != clipped,
+                "The swipe slider moved without changing the image reveal")
+        # Native radio-key navigation should switch the corresponding view.
+        page.locator("#m-AC-001-visual-swipe").press("ArrowRight")
+        self.expect(page.locator("#m-AC-001-visual-onion")).to_be_checked()
+        self.expect(pair.locator(".v-onion")).to_be_visible()
+        self.expect(pair.locator(".v-swipe")).not_to_be_visible()
+        onion = pair.locator('[data-mix="onion"]')
+        opacity = float(pair.locator(".v-onion .top-img").evaluate("image=>getComputedStyle(image).opacity"))
+        onion.press("End")
+        page.keyboard.press("ArrowLeft")
+        self.expect(onion).to_have_value("99")
+        require(float(pair.locator(".v-onion .top-img").evaluate("image=>getComputedStyle(image).opacity")) > opacity,
+                "The opacity slider changed without changing the visible overlay")
+        page.locator('label[for="m-AC-001-visual-diff"]').click()
+        self.expect(pair.locator(".v-diff")).to_be_visible()
+        self.expect(pair.locator(".v-onion")).not_to_be_visible()
+        opener = pair.locator('a[href="#lb-diff-AC-001-visual"]')
+        opener.press("Enter")
+        self.expect(page.locator("#lb-diff-AC-001-visual")).to_be_visible()
+        require(page.evaluate("document.querySelector('.shell').inert"), "Nested diff did not isolate the background")
+        page.screenshot(path=str(self.evidence / "image-difference-lightbox-mobile.png"))
+        page.keyboard.press("Escape")
+        self.expect(opener).to_be_focused()
+        self.expect(pair.locator(".v-diff")).to_be_visible()
+        require(urlparse(page.url).fragment == "compare", "Closing the diff lost its comparison location")
+        page.locator('label[for="m-AC-001-visual-2up"]').click()
+        self.expect(pair.locator(".v-2up")).to_be_visible()
+        self.expect(swipe).to_have_value("1")
+        self.expect(onion).to_have_value("99")
+        return {"modes": ["2-up", "swipe", "onion", "difference", "2-up"], "slider_input": "keyboard",
+                "native_radio_keyboard": True, "nested_diff_escape_focus": True, "slider_values_preserved": True}
 
     def printing(self, page, _context):
         page.goto(self.url())
@@ -431,12 +637,136 @@ class Review:
         require(page.locator("tr[data-cid]:visible").count() == 5, "Printing omitted filtered criteria")
         page.emulate_media(media="screen")
         page.goto(self.url(page="test-report.html"))
-        page.pdf(path=str(self.evidence / "mixed-ja-test-report-print.pdf"), format="A4", print_background=True)
         page.emulate_media(media="print")
+        page.pdf(path=str(self.evidence / "mixed-ja-test-report-print.pdf"), format="A4", print_background=True)
         require(page.locator(".stamp").is_visible(), "Printing lost approval fields")
         require(page.locator("#history").is_visible(), "Printing lost revision history")
         require(not page.locator(".report-nav").is_visible(), "Screen navigation still occupies print")
-        return {"pdfs": 2, "all_filtered_rows_printed": True, "disclosures_restored": True, "approval_history_preserved": True}
+        page.goto(self.url("mixed-en", "test-report.html"))
+        page.emulate_media(media="print")
+        page.pdf(path=str(self.evidence / "mixed-en-test-report-print.pdf"), format="A4", print_background=True)
+        require(page.locator(".stamp").is_visible() and page.locator("#history").is_visible(),
+                "English print lost approval fields or revision history")
+        return {"pdfs": 3, "all_filtered_rows_printed": True, "disclosures_restored": True, "approval_history_preserved": True}
+
+    def small_progress(self, page, _context):
+        for version in ("before", "after"):
+            self.screenshot(page, "mixed-ja", "progress.html", version, 320, "light")
+        return {"paired_views": 1, "case": "mixed-ja", "viewport": [320, 900]}
+
+    def modal_targets(self, page, _context, width, height, portrait=False):
+        page.set_viewport_size({"width": width, "height": height})
+        case, artifact = ("flows-ja", "ART-023") if portrait else ("mixed-ja", "ART-006")
+        page.goto(self.url(case, fragment="#evidence"))
+        opener = page.locator('#%s a[href="#lb-%s"]' % (artifact, artifact)).first
+        opener.tap()
+        modal = page.locator("#lb-" + artifact)
+        self.expect(modal).to_be_visible()
+        actions = modal.locator(".lb-actions a")
+        require(actions.count() == 2, "Both original-image and close actions must remain available")
+        targets = actions.evaluate_all("nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {text:n.textContent,width:r.width,height:r.height};})")
+        require(all(target["width"] >= 44 and target["height"] >= 44 for target in targets),
+                "A modal action is smaller than its 44px touch target: " + repr(targets))
+        # Native focus scrolling and Tab trapping must make each action fully
+        # reachable at a low viewport height, as well as visibly present.
+        for _ in range(actions.count()):
+            page.keyboard.press("Tab")
+            visible = page.evaluate("""() => {const e=document.activeElement,r=e.getBoundingClientRect();
+              return {inside:!!e.closest('.lb.is-open .lb-actions'),left:r.left,right:r.right,top:r.top,bottom:r.bottom};}""")
+            require(visible["inside"] and visible["left"] >= -1 and visible["right"] <= width + 1
+                    and visible["top"] >= -1 and visible["bottom"] <= height + 1,
+                    "A focused modal action is outside the usable viewport: " + repr(visible))
+        note = modal.locator(".note").first
+        note_colors = note.evaluate("e=>({foreground:getComputedStyle(e).color,background:getComputedStyle(e.closest('.lb')).backgroundColor})") if note.count() else None
+        if note_colors:
+            # A white surface underneath the translucent black overlay gives
+            # the conservative background for the light caption text.
+            note_colors["contrast"] = contrast(note_colors["foreground"], note_colors["background"])
+            require(note_colors["contrast"] >= 4.5, "The lightbox counter is not readable on its overlay")
+        page.screenshot(path=str(self.evidence / ("modal-targets-%dx%d-%s.png" % (width, height, "portrait" if portrait else "landscape"))))
+        modal.locator('a[href="#close"]').tap()
+        self.expect(opener).to_be_focused()
+        require(not page.locator(".lb.is-open").count(), "Touch close left the dialog open")
+        return {"viewport": [width, height], "portrait_artifact": portrait, "targets": targets,
+                "caption_colors": note_colors, "keyboard_reachability": True, "touch_close": True}
+
+    def color_contrasts(self, page, _context):
+        results = []
+
+        def theme(name):
+            for _ in range(3):
+                if page.locator("html").get_attribute("data-theme") == name:
+                    return
+                page.locator('[data-act="theme"]').click()
+            self.expect(page.locator("html")).to_have_attribute("data-theme", name)
+
+        for appearance in ("light", "dark"):
+            page.goto(self.url())
+            theme(appearance)
+            for verdict in ("Verified", "Partial", "Unverified", "Failed", "NotApplicable"):
+                link = page.locator('.tally a[data-vf="%s"]' % verdict)
+                link.click()
+                self.expect(link).to_have_attribute("aria-current", "true")
+                colors = link.evaluate("e=>({foreground:getComputedStyle(e).color,background:getComputedStyle(e).backgroundColor,canvas:getComputedStyle(document.body).backgroundColor})")
+                ratio = contrast(**colors)
+                results.append({"theme": appearance, "element": "selected tally " + verdict, **colors, "ratio": ratio})
+                require(ratio >= 4.5, "Selected tally text contrast is below 4.5:1: " + repr(results[-1]))
+            page.goto(self.url("flows-states-ja"))
+            theme(appearance)
+            page.locator('[data-act="expand"]').click()
+            for state in ("breaks", "mayBreak"):
+                node = page.locator(".sc-state." + state).first
+                self.expect(node).to_be_visible()
+                colors = node.evaluate("""e=>({foreground:getComputedStyle(e.querySelector('text')).fill,
+                  background:getComputedStyle(e.querySelector('rect')).fill,
+                  canvas:getComputedStyle(e.closest('.flow-scroll')).backgroundColor})""")
+                ratio = contrast(**colors)
+                results.append({"theme": appearance, "element": "recorded statechart " + state, **colors, "ratio": ratio})
+                require(ratio >= 4.5, "Statechart text contrast is below 4.5:1: " + repr(results[-1]))
+        return {"checks": results, "threshold": 4.5, "method": "unrounded sRGB compositing and relative luminance",
+                "statechart_input": "rules recorded before capture; real recorded breaks and mayBreak states"}
+
+    def rendering_observations(self, page, context):
+        # Observe the initial load only. CLS uses the largest session window
+        # (under 1 s between shifts, up to 5 s total), not a lifetime sum.
+        # Definition: https://web.dev/articles/cls
+        context.add_init_script("""(() => {
+          const state=window.__reviewRenderMetrics={fcp_ms:null,lcp_ms:null,cls:0,unsupported:[]};
+          let start=0,last=0,windowValue=0;
+          function observe(type,callback){try{new PerformanceObserver(list=>list.getEntries().forEach(callback))
+            .observe({type,buffered:true});}catch(e){state.unsupported.push(type);}}
+          observe('paint',entry=>{if(entry.name==='first-contentful-paint')state.fcp_ms=entry.startTime;});
+          observe('largest-contentful-paint',entry=>{state.lcp_ms=entry.startTime;});
+          observe('layout-shift',entry=>{if(entry.hadRecentInput)return;
+            if(!windowValue||entry.startTime-last>=1000||entry.startTime-start>=5000){start=entry.startTime;windowValue=0;}
+            last=entry.startTime;windowValue+=entry.value;state.cls=Math.max(state.cls,windowValue);});
+        })();""")
+        samples = []
+        for repeat in range(1, 4):
+            for version in ("before", "after"):
+                started = time.monotonic()
+                response = page.goto(self.url("long-many-ja", version=version), wait_until="load")
+                load_wall = (time.monotonic() - started) * 1000
+                page.evaluate("document.fonts.ready")
+                page.wait_for_load_state("networkidle")
+                page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                measured = page.evaluate("""() => {const nav=performance.getEntriesByType('navigation')[0];
+                  return {...window.__reviewRenderMetrics,load_ms:nav.loadEventEnd,dom_content_loaded_ms:nav.domContentLoadedEventEnd,
+                    observed_until_ms:performance.now(),transfer_bytes:nav.transferSize,encoded_body_bytes:nav.encodedBodySize,
+                    elements:document.getElementsByTagName('*').length};}""")
+                require(measured["fcp_ms"] is not None and measured["lcp_ms"] is not None,
+                        "Paint observations were unavailable: " + repr(measured))
+                samples.append({"repeat": repeat, "version": version, "response_status": response.status,
+                                "load_wall_ms": load_wall,
+                                "html_bytes": (self.root / version / "long-many-ja/dashboard.html").stat().st_size,
+                                "record_sha256": self.manifest["cases"]["long-many-ja"]["record_sha256"], **measured})
+        medians = {version: {key: statistics.median(sample[key] for sample in samples if sample["version"] == version)
+                            for key in ("fcp_ms", "lcp_ms", "cls", "load_ms", "load_wall_ms")}
+                   for version in ("before", "after")}
+        return {"classification": "limited observation; no performance pass/fail threshold", "samples": samples,
+                "medians": medians, "viewport": [1440, 900], "order": "before/after repeated three times",
+                "conditions": "Same Chromium context and fixture; later repeats may use a warm browser cache; shared CI runner and no throttling",
+                "limits": "Initial load through the first network-idle window only; not field Core Web Vitals, a full-session CLS, or a user-speed study"}
 
     def copy_feedback(self, page, context, denied=False):
         if not denied:
@@ -528,7 +858,34 @@ class Review:
         self.expect(page.locator("#progress-content")).to_have_attribute("data-updated", updated)
         return {"focused_content_deferred": True, "applied_after_focus_left": True, "context_mismatch_rejected": True}
 
-    def progress_file(self, page, _context, denied=False, version="after"):
+    def progress_file(self, page, context, denied=False, version="after"):
+        if not denied:
+            # Read-only event observations survive this test's same-origin
+            # reload in window.name. They help separate saved coordinates,
+            # browser restoration and layout shifts without changing the UI.
+            context.add_init_script("""(() => {
+              function trace(event, extra) {
+                let entries;try{entries=JSON.parse(window.name||'[]');}catch(e){entries=[];}
+                if(!Array.isArray(entries))entries=[];
+                const section=document.getElementById('progress-results');
+                const target=document.getElementById('phase-run');
+                entries.push({event,time:performance.now(),y:scrollY,focus:document.activeElement&&document.activeElement.id,
+                  resultsTop:section?section.getBoundingClientRect().top:null,
+                  readingTargetTop:target?target.getBoundingClientRect().top:null,...extra});
+                window.name=JSON.stringify(entries.slice(-60));
+              }
+              window.__reviewReloadTrace=trace;
+              const save=Storage.prototype.setItem;
+              Storage.prototype.setItem=function(key,value){
+                if(String(key).endsWith(':position')){let saved;try{saved=JSON.parse(value);}catch(e){saved=value;}
+                  trace('save-position',{saved});}
+                return save.call(this,key,value);
+              };
+              ['keydown','click','scroll','load','pageshow'].forEach(type=>addEventListener(type,event=>{
+                trace(type,{key:event.key,target:event.target&&event.target.id});
+                if(type==='load'||type==='pageshow')requestAnimationFrame(()=>requestAnimationFrame(()=>trace(type+'-paint',{})));
+              },true));
+            })();""")
         page.clock.install()
         navigations = []
         page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
@@ -558,7 +915,7 @@ class Review:
         require(len(navigations) == count, "Automatic file reload interrupted an active link")
         self.expect(page.locator("#progress-status")).to_have_text(
             page.locator("#progress-updates").get_attribute("data-update-waiting"))
-        page.locator("#progress-results").scroll_into_view_if_needed()
+        page.locator("#phase-run").evaluate("e=>e.scrollIntoView({block:'start'})")
         # Keep the reading position while activating the persistent toolbar by
         # keyboard. Its status text can change height on reload, so preserve the
         # content's viewport position rather than a document scroll coordinate.
@@ -572,19 +929,26 @@ class Review:
                 .map(section=>({id:section.id,top:section.getBoundingClientRect().top}))})""")
         before = position()
         count = len(navigations)
+        require(before["scrollY"] > 100, "The local refresh test must exercise a nonzero reading position")
+        page.evaluate("() => window.__reviewReloadTrace('before-keyboard-refresh',{})")
         with page.expect_navigation(wait_until="load"):
+            # Locator.press focuses the element again without preventScroll;
+            # operate the keyboard after the explicit focus above instead.
             page.keyboard.press("Enter")
         self.expect(refresh).to_be_focused()
         self.expect(toggle).to_have_attribute("aria-pressed", "true")
         after = observe_until(position, lambda value: abs(value["reading_top"] - before["reading_top"]) <= 4,
                               "Manual file refresh lost the reading content's viewport position", timeout=2)
         require(len(navigations) == count + 1, "Manual file refresh caused an extra navigation")
+        self.diagnostics.append({"check": "progress-file-reload-controls", "version": version,
+                                 "before": before, "after": after,
+                                 "events": json.loads(page.evaluate("window.name") or "[]")})
         toggle.click()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         return {"protocol": "file", "initially_paused": True, "explicit_start": True,
-                "active_link_deferred_reload": True, "manual_reload_focus_scroll": True, "pause_persisted": True,
+                "active_link_deferred_reload": True, "manual_reload_focus_reading_position": True, "pause_persisted": True,
                 "reading_position": {"target": "#progress-results", "before": before, "after": after}}
 
     def theme_motion(self, page, _context):
@@ -1064,6 +1428,23 @@ class Review:
         page.locator('[data-flow-device="mobile"]').click()
         self.expect(page.locator('[data-flow-device-panel="mobile"]')).to_be_visible()
         self.expect(page.locator('[data-flow-device-panel="desktop"]')).not_to_be_visible()
+        panel = page.locator('[data-flow-device-panel="mobile"]')
+        diagram = panel.locator(".flow-scroll").first
+        diagram.focus()
+        self.expect(diagram).to_be_focused()
+        dimensions = diagram.evaluate("e=>({visible:e.clientWidth,total:e.scrollWidth})")
+        require(dimensions["total"] > dimensions["visible"], "The narrow diagram fixture must exercise horizontal reading")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("region=>region.scrollLeft>0", arg=diagram.element_handle())
+        diagram_scroll = diagram.evaluate("e=>e.scrollLeft")
+        source = panel.locator("pre.sc-source").first
+        code = source.text_content()
+        before_markup = (self.root / "before/flows-ja/screen-transitions.html").read_text(encoding="utf-8")
+        before_sources = [html.unescape(value) for value in re.findall(r'<pre\b[^>]*class="sc-source"[^>]*>(.*?)</pre>',
+                                                                      before_markup, flags=re.S)]
+        require(code in before_sources and "classDef" in code, "The wrapped Mermaid source lost or changed original content")
+        source_dimensions = source.evaluate("e=>({visible:e.clientWidth,total:e.scrollWidth})")
+        require(source_dimensions["total"] <= source_dimensions["visible"] + 2, "The full Mermaid source does not reflow within its region")
         button = page.locator('[data-flow-device-panel="mobile"] [data-flow-save]').first
         with page.expect_download() as event:
             button.click()
@@ -1074,39 +1455,87 @@ class Review:
         require("<svg" in text and "data:image/png;base64," in text, "Saved diagram lost its image or SVG contents")
         page.locator('[data-flow-device="desktop"]').press("Enter")
         self.expect(page.locator('[data-flow-device-panel="desktop"]')).to_be_visible()
-        source = page.locator("pre.sc-source:visible").first
-        require(source.evaluate("e=>e.scrollWidth>e.clientWidth"), "Wide diagram source was lost or wrapped away")
-        source.focus()
-        self.expect(source).to_be_focused()
-        page.keyboard.press("ArrowRight")
-        source_scroll = observe_until(lambda: source.evaluate("e=>e.scrollLeft"), lambda value: value > 0,
-                                      "Keyboard input did not scroll the diagram source")
-        require(page.evaluate("scrollX") == 0, "Diagram source scrolling moved the page sideways")
         page.goto(self.url("flows-ja"))
         with page.expect_download() as event:
             page.locator('a[download="screen-transitions.html"]').click()
         event.value.save_as(str(self.evidence / "screen-transitions.html"))
         return {"device_switches": ["mobile", "desktop"], "svg_download": path.name, "html_download": True,
-                "source_keyboard_scroll": source_scroll, "page_horizontal_scroll": 0}
+                "diagram_keyboard_scroll_left": diagram_scroll, "diagram_dimensions": dimensions,
+                "source_dimensions": source_dimensions, "source_characters": len(code),
+                "source_sha256": hashlib.sha256(code.encode()).hexdigest(), "source_matches_before": True}
 
-    def media(self, page, _context, version="after"):
-        page.goto(self.url("complete-ja", version=version, fragment="#AC-001"))
-        page.locator('[data-act="expand"]').click()
-        video = page.locator("video").first
-        video.scroll_into_view_if_needed()
-        self.expect(video).to_be_visible()
-        # Native media controls support keyboard play/pause and seeking. Focus
-        # the player, then operate it; observe its real decoder and currentTime.
-        video.focus()
-        page.keyboard.press("Space")
-        played = observe_until(lambda: video.evaluate("v=>v.currentTime"), lambda value: value > 0.1,
-                               "The video did not advance after keyboard play")
-        page.keyboard.press("Space")
-        observe_until(lambda: video.evaluate("v=>v.paused"), lambda value: value is True,
-                      "The video did not pause after keyboard input")
-        duration = video.evaluate("v=>v.duration")
-        require(duration > 2, "Synthetic recorded media did not decode as a real video")
-        return {"decoded_duration": duration, "played_current_time": played, "keyboard_play_pause": True}
+    def media(self, page, _context, local=False, version="after"):
+        protocol = "file" if local else "http"
+        diagnostic = {"check": "recorded-video-playback-" + protocol, "version": version, "network": [], "states": []}
+
+        def response_seen(response):
+            if ".webm" in response.url:
+                headers = response.headers
+                diagnostic["network"].append({"url": response.url, "status": response.status,
+                    "request_range": response.request.headers.get("range"),
+                    "headers": {key: headers.get(key) for key in
+                                ("accept-ranges", "content-range", "content-length", "content-type")}})
+
+        page.on("response", response_seen)
+        video = None
+        read_state = """(video,label) => {
+          const ranges=value=>Array.from({length:value.length},(_,i)=>[value.start(i),value.end(i)]);
+          return {label,time:video.currentTime,duration:Number.isFinite(video.duration)?video.duration:null,
+            buffered:ranges(video.buffered),seekable:ranges(video.seekable),readyState:video.readyState,
+            networkState:video.networkState,paused:video.paused,seeking:video.seeking,ended:video.ended,
+            source:video.currentSrc,error:video.error?{code:video.error.code,message:video.error.message}:null};
+        }"""
+        try:
+            target = ((self.root / version / "complete-ja/dashboard.html").as_uri() + "#AC-001" if local
+                      else self.url("complete-ja", version=version, fragment="#AC-001"))
+            page.goto(target)
+            page.locator('[data-act="expand"]').click()
+            video = page.locator("video").first
+            video.scroll_into_view_if_needed()
+            self.expect(video).to_be_visible()
+            video.evaluate("""video=>{
+              window.__uiMediaEvents=[];
+              ['loadedmetadata','loadeddata','progress','play','pause','seeking','seeked','timeupdate','ended','error']
+                .forEach(type=>video.addEventListener(type,()=>{
+                  window.__uiMediaEvents.push({type,time:video.currentTime,readyState:video.readyState,seeking:video.seeking});
+                  if(window.__uiMediaEvents.length>80)window.__uiMediaEvents.shift();
+                }));
+            }""")
+            diagnostic["states"].append(video.evaluate(read_state, "loaded"))
+            video.focus()
+            page.keyboard.press("Space")
+            page.wait_for_function("() => document.querySelector('video').currentTime > 0.1")
+            page.keyboard.press("Space")
+            page.wait_for_function("() => document.querySelector('video').paused")
+            duration = video.evaluate("v=>v.duration")
+            require(duration > 2, "Synthetic recorded media did not decode as a real video")
+            before_seek = video.evaluate("v=>v.currentTime")
+            diagnostic["states"].append(video.evaluate(read_state, "played-and-paused"))
+            video.hover()
+            box = video.bounding_box()
+            require(box is not None and box["height"] > 100, "The native player controls have no usable viewport")
+            # The pinned Chromium's visible native track is 23 px above the
+            # bottom (observed in retained screenshots). Read media properties
+            # only; neither currentTime nor a control's value is assigned.
+            diagnostic["player_box"] = box
+            video.click(position={"x": box["width"] * 0.75, "y": box["height"] - 23})
+            diagnostic["states"].append(video.evaluate(read_state, "clicked-forward"))
+            page.wait_for_function("before => document.querySelector('video').currentTime > before + 0.5", arg=before_seek)
+            forward = video.evaluate("v=>v.currentTime")
+            video.click(position={"x": box["width"] * 0.25, "y": box["height"] - 23})
+            page.wait_for_function("forward => document.querySelector('video').currentTime < forward - 0.5", arg=forward)
+            backward = video.evaluate("v=>v.currentTime")
+            page.screenshot(path=str(self.evidence / ("native-video-seek-" + protocol + ".png")))
+            return {"protocol": protocol, "decoded_duration": duration, "keyboard_play_pause": True,
+                    "native_pointer_timeline_seek": {"from": before_seek, "forward": forward, "backward": backward}}
+        finally:
+            if video is not None:
+                try:
+                    diagnostic["states"].append(video.evaluate(read_state, "final"))
+                    diagnostic["events"] = page.evaluate("window.__uiMediaEvents||[]")
+                except Exception as error:
+                    diagnostic["read_error"] = str(error)
+            self.diagnostics.append(diagnostic)
 
 
 def main():
@@ -1122,7 +1551,7 @@ def main():
     review = None
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = playwright.chromium.launch(channel=BROWSER_CHANNEL, headless=True)
             review = Review(root, browser, origin, expect)
             review.save()
             for width in WIDTHS:
@@ -1134,6 +1563,7 @@ def main():
                     review.run("comparisons-%d-%s" % (width, theme),
                                lambda p, c, w=width, t=theme: review.comparisons(p, c, w, t), width, theme)
             review.run("comparisons-720-light", lambda p, c: review.comparisons(p, c, 720, "light"), width=720)
+            review.run("comparisons-progress-320-light", review.small_progress, width=320)
             review.run("before-interaction-observations", review.baseline_observations)
             review.run("D01-D03-search-keyboard-filter", review.search)
             review.run("D04-D05-sort-desktop", review.sorting)
@@ -1146,6 +1576,8 @@ def main():
             review.run("D09-deep-links", review.deep_links)
             review.run("D11-D12-lightbox-keyboard-history", review.lightbox)
             review.run("D11-lightbox-touch", lambda p, c: review.lightbox(p, c, True), width=390, touch=True)
+            review.run("modal-targets-portrait-390x320", lambda p, c: review.modal_targets(p, c, 390, 320, True), width=390, touch=True)
+            review.run("modal-targets-landscape-844x390", lambda p, c: review.modal_targets(p, c, 844, 390), width=844, touch=True)
             review.run("D13-D14-mobile-navigation-data", review.mobile_navigation, width=320)
             review.run("documents-and-summary-round-trip", review.documents, width=390)
             review.run("D15-browser-print", review.printing)
@@ -1154,6 +1586,7 @@ def main():
                        init="Object.defineProperty(navigator,'clipboard',{value:{writeText(){return Promise.reject(new Error('Permission denied'));}}});")
             review.run("D17-honest-empty-missing-excluded", review.state_pages)
             review.run("D18-no-javascript", review.no_javascript, width=390, javascript=False)
+            review.run("image-comparison-modes-sliders-diff", review.image_modes, width=390)
             review.run("progress-pause-error-retry-results", review.progress_controls)
             review.run("progress-focus-and-context", review.progress_focus)
             review.run("progress-file-reload-controls", review.progress_file, width=390)
@@ -1164,6 +1597,9 @@ def main():
             review.run("D20-modified-links", review.modified_links)
             review.run("flow-device-downloads", review.flows, width=390)
             review.run("recorded-video-playback", review.media)
+            review.run("recorded-video-playback-file", lambda p, c: review.media(p, c, True))
+            review.run("changed-color-contrasts", review.color_contrasts)
+            review.run("rendering-observations", review.rendering_observations)
             failed = sum(check["status"] == "failed" for check in review.checks)
             browser.close()
             print("Browser checks: %d passed, %d failed; evidence: %s" %

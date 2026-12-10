@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 import zlib
 
@@ -120,21 +121,43 @@ def prepare_inputs(out):
     sys.path.insert(0, str(REPO / "tests"))
     import test_pipeline as fixtures
     import test_flow_devices as devices
+    import test_scenario_capture as captures
     import validation
     import vrecord
-    clip = out / "fixture-video.webm"
+    clips = {state: out / ("fixture-video-" + state + ".webm") for state in ("before", "after")}
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise SystemExit("Browser fixtures need ffmpeg for a real, playable synthetic video")
-    subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "testsrc2=size=640x360:rate=10:duration=3", "-c:v", "libvpx", "-threads", "1", str(clip)], check=True)
-    fixture = fixtures.Pipeline()
-    fixture.setUp()
-    # Pipeline appends an after/before label. WebM readers ignore the trailing
-    # label; the complete encoded stream is captured and hashed by the recorder.
+    for state, clip in clips.items():
+        filters = ["-vf", "hue=h=45"] if state == "before" else []
+        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc2=size=640x360:rate=10:duration=3", *filters,
+                        "-c:v", "libvpx", "-threads", "1", str(clip)], check=True)
     desktop = synthetic_png(1280, 720)
     desktop_before = synthetic_png(1280, 720, True)
-    with mock.patch.multiple(fixtures, WEBM=clip.read_bytes(), PNG=desktop, PNG_BEFORE=desktop_before):
+
+    class BrowserPipeline(fixtures.Pipeline):
+        def capture_video(self, state="after"):
+            # Keep the real recorder path and IDs, but use an intact container.
+            # The unit-test fixture appends a label after its tiny video stub;
+            # appending that label to an encoded WebM creates a segment warning.
+            video = self.scratch / ("clip-" + state + ".webm")
+            shutil.copyfile(clips[state], video)
+            repo = ["--state", "before", "--repo", str(self.base_worktree())] if state == "before" else []
+            code, message = fixtures.quiet(fixtures.artifact_capture.main, str(self.out), "--kind", "video", *repo, str(video))
+            self.assertEqual(code, 0, message)
+            frame = self.scratch / ("frame-" + state + ".png")
+            frame.write_bytes(desktop_before if state == "before" else desktop)
+            with vrecord.locked(self.out):
+                record_ = vrecord.load(self.out)
+                source = record_["artifacts"][-1]
+                vrecord.register_artifact(self.out, record_, frame, "keyframe", derived_from=source["id"],
+                                          commit=source["commit"], at_s=1.0)
+                vrecord.save(self.out, record_)
+
+    fixture = BrowserPipeline()
+    fixture.setUp()
+    with mock.patch.multiple(fixtures, PNG=desktop, PNG_BEFORE=desktop_before):
         fixture.full_run()
     code, message = fixture.merge_criterion()
     if code:
@@ -144,7 +167,8 @@ def prepare_inputs(out):
     inputs.mkdir()
     manifest = {"synthetic": True,
                 "provenance": "Executed repository fixtures plus synthetic UI states; not user data or a user test",
-                "playback": "Pipeline videos use a real three-second encoded synthetic stream",
+                "playback": "Pipeline videos are distinct, intact three-second VP8 WebM containers (before hue=45, after original); no appended labels. This replaces earlier browser-fixture streams, not existing evidence files or unit tests.",
+                "video_sha256": {state: sha256(path) for state, path in clips.items()},
                 "images": "Synthetic geometric PNG targets, not product screenshots: desktop 1280x720, mobile 390x844; captured and hashed by the production recorder",
                 "cases": {}}
 
@@ -186,22 +210,35 @@ def prepare_inputs(out):
 
     # Exercise real recorded transitions too, rather than declaring the empty
     # standalone diagram page sufficient coverage of its device controls.
-    flow_fixture = devices.DeviceCapture()
-    flow_fixture.setUp()
-    base = flow_fixture.tmp / "base"
-    fixtures.git(flow_fixture.repo, "worktree", "add", "-q", "--detach", str(base), "HEAD~1")
-    for device in ("desktop", "mobile"):
-        width, height = (1280, 720) if device == "desktop" else (390, 844)
-        with mock.patch.dict(os.environ, {"FLOW_PNG": synthetic_png(width, height).hex()}):
-            flow_fixture.capture_device(device)
-        with mock.patch.dict(os.environ, {"FLOW_DEVICE": device, "FLOW_PNG": synthetic_png(width, height, True).hex()}):
-            code, message = flow_fixture.capture(label="base", cwd=base)
-        if code:
-            raise RuntimeError(message)
-    for lang in ("ja", "en"):
-        data = vrecord.load(flow_fixture.out)
-        data["meta"].update(lang=lang, feature="[UI verification fixture] Recorded device flows")
-        save_case("flows", lang, flow_fixture.out, data)
+    for name in ("flows", "flows-states"):
+        flow_fixture = devices.DeviceCapture()
+        if name == "flows-states":
+            # Record rules in PLAN, before capture pins their digest. Adding
+            # them to an existing record afterwards would invalidate evidence.
+            plan = copy.deepcopy(captures.plan())
+            plan["rules"] = [
+                {"id": "RL-001", "description": "Checkout never ends on the error page",
+                 "screen": {"system": "shop", "screen": "error"}},
+                {"id": "RL-002", "description": "After the admin page, never back to the cart",
+                 "after": {"system": "admin", "screen": "order"}, "screen": {"system": "shop", "screen": "cart"}}]
+            with mock.patch.object(captures, "plan", return_value=plan):
+                flow_fixture.setUp()
+        else:
+            flow_fixture.setUp()
+        base = flow_fixture.tmp / "base"
+        fixtures.git(flow_fixture.repo, "worktree", "add", "-q", "--detach", str(base), "HEAD~1")
+        for device in ("desktop", "mobile"):
+            width, height = (1280, 720) if device == "desktop" else (390, 844)
+            with mock.patch.dict(os.environ, {"FLOW_PNG": synthetic_png(width, height).hex()}):
+                flow_fixture.capture_device(device)
+            with mock.patch.dict(os.environ, {"FLOW_DEVICE": device, "FLOW_PNG": synthetic_png(width, height, True).hex()}):
+                code, message = flow_fixture.capture(label="base", cwd=base)
+            if code:
+                raise RuntimeError(message)
+        for lang in ("ja", "en"):
+            data = vrecord.load(flow_fixture.out)
+            data["meta"].update(lang=lang, feature="[UI verification fixture] Recorded " + name)
+            save_case(name, lang, flow_fixture.out, data)
     write_json(inputs / "manifest.json", manifest)
     # Keep the temporary repositories until the enclosing CI job ends. Their
     # locations remain valid when the real renderer checks pinned revisions.
@@ -209,6 +246,16 @@ def prepare_inputs(out):
 
 
 def render_all(out, manifest, baseline):
+    # The progress view displays elapsed time and a rendering timestamp. Freeze
+    # only the renderer process clock so visual pairs describe the same instant,
+    # even though before and after are rendered sequentially. Capture timestamps,
+    # source records, evidence bytes and the browser clock remain untouched.
+    runner = ("import runpy, sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n"
+              "script, report, epoch = sys.argv[1:]\n"
+              "sys.path.insert(0, str(Path(script).parent))\n"
+              "sys.argv = [script, report]\n"
+              "with patch('time.time', return_value=float(epoch)):\n"
+              "    runpy.run_path(script, run_name='__main__')\n")
     for label, scripts in (("before", baseline), ("after", SCRIPTS)):
         destination = out / label
         destination.mkdir()
@@ -217,7 +264,8 @@ def render_all(out, manifest, baseline):
             target = destination / name
             shutil.copytree(out / "inputs" / name, target)
             before = (target / "verification.json").read_bytes()
-            result = subprocess.run([sys.executable, str(scripts / "render.py"), str(target)],
+            result = subprocess.run([sys.executable, "-c", runner, str(scripts / "render.py"), str(target),
+                                     str(manifest["fixed_render_epoch"])],
                                     text=True, capture_output=True)
             (destination / (name + ".log")).write_text(result.stdout + result.stderr, encoding="utf-8")
             if result.returncode:
@@ -252,6 +300,7 @@ def main():
     baseline = out / "baseline-scripts"
     base_sha = baseline_modules(args.base, baseline)
     manifest = prepare_inputs(out)
+    manifest["fixed_render_epoch"] = round(time.time(), 6)
     manifest["base_commit"] = base_sha
     manifest["head_commit"] = git("rev-parse", "HEAD").decode().strip()
     manifest["source_worktree_dirty"] = bool(git("status", "--porcelain"))

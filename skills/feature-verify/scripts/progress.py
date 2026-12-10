@@ -179,7 +179,7 @@ button:hover{border-color:var(--bar);background:var(--accent-bg)}button:disabled
 .report-links h3{min-height:44px;font-size:16px}.report-links .status{margin-top:4px}.section-heading{margin:28px 0 16px}
 .skip{position:absolute;top:12px;left:12px;z-index:5;transform:translateY(-200%);background:var(--card);padding:12px;border-radius:8px}.skip:focus{transform:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:720px){.report-links{grid-template-columns:1fr}.report-links a,.report-links h3{min-height:0;margin-bottom:10px}.report-links a{padding-block:8px}.running-list li{flex-wrap:wrap}.running-list li em{margin-left:0;white-space:normal}.refresh-actions button{flex:1 1 160px}.refresh-actions a{flex-basis:100%}.card{padding:18px}.phase-card.current,.phase-card.active{padding-inline-start:15px}}
+@media(max-width:720px){.stat:not(:first-child) b{font-size:20px;text-wrap:balance}.stats .stat:nth-child(-n+2){grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.report-links{grid-template-columns:1fr}.report-links a,.report-links h3{min-height:0;margin-bottom:10px}.report-links a{padding-block:8px}.running-list li{flex-wrap:wrap}.running-list li em{margin-left:0;white-space:normal}.refresh-actions{align-items:stretch}.refresh-actions button{flex:1 1 160px}.refresh-actions a{flex-basis:100%}.card{padding:18px}.phase-card.current,.phase-card.active{padding-inline-start:15px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 @media print{:root{color-scheme:light;--bg:#fff;--fg:#26233a;--muted:#615e73;--card:#fff;--line:#dcd9e5;--bar:#6151b7;--ok:#19744e;--accent-bg:#eeebfa;--warn:#805712}body{background:#fff}.phases{display:block}.phases .card{margin-bottom:12px}.card{break-inside:avoid}.refresh-panel,.skip,.nojs{display:none}}
 """
@@ -550,7 +550,7 @@ def page(out, record, now=None):
 
     elapsed = elapsed_time(meta.get("created"), now)
     percentage = done * 100 // total if total else 0
-    stats = [(f"{percentage}%", f'{t["overall"]} · {done}/{total} {t["items"]}'),
+    stats = [(f"{percentage}%", f'{t["recorded"]} · {done}/{total} {t["items"]}'),
              (t["done"] if finished else t["phase_names"].get(current or ("RUN" if running else None), "—"), t["phase"])]
     if not finished:
         stats.append((duration(eta, lang) if eta is not None else "—", t["eta"] if eta is not None else t["eta_none"]))
@@ -587,15 +587,7 @@ def page(out, record, now=None):
              + "".join(f'<div class="stat"><b>{esc(v)}</b><span>{esc(k)}</span></div>' for v, k in stats)
              + f'</div><progress value="{done}" max="{total}" aria-label="{esc(t["overall"])}">{percentage}%</progress>'
              f'<p class="note">{esc(t["eta_note"])}</p></section>',
-             f'<section class="card" id="progress-results" aria-labelledby="results-heading"><h2 id="results-heading">{esc(t["results"])}</h2>'
-             f'<p class="note">{esc(t["results_note"])}</p><ul class="report-links">']
-    for filename, label in REPORTS:
-        state = reports[filename]
-        heading = (f'<h3><a href="{filename}">{esc(t[label])}</a></h3>' if state in ("ready", "stale") else f'<h3>{esc(t[label])}</h3>')
-        note = (f'<p class="note">{esc(t["report_" + state + "_note"])}</p>' if state != "ready" else "")
-        parts.append(f'<li class="report-{state}">{heading}<span class="status">{esc(t["report_" + state])}</span>'
-                     f'<p class="note">{esc(t[label + "_note"])}</p>{note}</li>')
-    parts.append(f'</ul></section><section class="card" id="progress-running" aria-labelledby="running-heading"><h2 id="running-heading">{esc(t["running"])}</h2>')
+             f'<section class="card" id="progress-running" aria-labelledby="running-heading"><h2 id="running-heading">{esc(t["running"])}</h2>']
     if running:
         parts.append('<ul class="running-list">')
         for entry in running:
@@ -609,7 +601,15 @@ def page(out, record, now=None):
         parts.append("</ul>")
     else:
         parts.append(f'<p class="note">{esc(t["none_running"])}</p>')
-    parts.append(f'</section><h2 class="section-heading" id="phases-heading">{esc(t["phase_heading"])}</h2><div class="phases" aria-labelledby="phases-heading">')
+    parts.append(f'</section><section class="card" id="progress-results" aria-labelledby="results-heading"><h2 id="results-heading">{esc(t["results"])}</h2>'
+                 f'<p class="note">{esc(t["results_note"])}</p><ul class="report-links">')
+    for filename, label in REPORTS:
+        state = reports[filename]
+        heading = (f'<h3><a href="{filename}">{esc(t[label])}</a></h3>' if state in ("ready", "stale") else f'<h3>{esc(t[label])}</h3>')
+        note = (f'<p class="note">{esc(t["report_" + state + "_note"])}</p>' if state != "ready" else "")
+        parts.append(f'<li class="report-{state}">{heading}<span class="status">{esc(t["report_" + state])}</span>'
+                     f'<p class="note">{esc(t[label + "_note"])}</p>{note}</li>')
+    parts.append(f'</ul></section><h2 class="section-heading" id="phases-heading">{esc(t["phase_heading"])}</h2><div class="phases" aria-labelledby="phases-heading">')
     for number, (name, items) in enumerate(groups, 1):
         if not items:
             continue
