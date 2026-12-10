@@ -1,8 +1,0 @@
-{
-  "archive_bytes": 1221224,
-  "archive_sha256": "ec06757730a950567eb55465d89c015a038afdf014d1e904b7a21a0494388a2f",
-  "files_and_symlinks_checked": 14066,
-  "lossless_archive_verified": true,
-  "method": "Every regular archive member rehashed and every symlink compared to the pre-compression inventory; no extraction changes.",
-  "uncompressed_file_bytes": 50296625
-}

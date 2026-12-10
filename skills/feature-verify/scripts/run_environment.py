@@ -118,6 +118,10 @@ def _candidate_socket():
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         probe.bind((HOST, 0))
+    except PermissionError as exc:
+        probe.close()
+        raise RecordError(f"this host refuses to bind a local port on {HOST} ({exc.strerror}); "
+                          "run the capture where local services may listen, or without --port") from exc
     except BaseException:
         probe.close()
         raise
@@ -194,7 +198,13 @@ def isolated_environment(checkout, port_names=()):
                           "set FEATURE_VERIFY_STATE_DIR to a shared directory outside the checkout")
     checkout_id = hashlib.sha256(os.fsencode(str(checkout))).hexdigest()[:12]
     namespace = f"vs_{checkout_id}_{secrets.token_hex(8)}"
-    with tempfile.TemporaryDirectory(prefix=f"{namespace}_", dir=runtime_parent) as temporary:
+    try:
+        holder = tempfile.TemporaryDirectory(prefix=f"{namespace}_", dir=runtime_parent)
+    except PermissionError as exc:
+        raise RecordError(f"runtime root {runtime_parent} is not writable ({exc.strerror}); set "
+                          "FEATURE_VERIFY_STATE_DIR to a writable absolute directory outside the checkout, "
+                          "the same for all parallel captures on this host") from exc
+    with holder as temporary:
         runtime = Path(temporary).resolve()
         temporary_files = runtime / "tmp"
         profile = runtime / "browser-profile"

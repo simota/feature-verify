@@ -69,6 +69,22 @@ class Environments(unittest.TestCase):
                 with run_environment.isolated_environment(self.root, names):
                     self.fail("invalid port names reached execution")
 
+    def test_an_unwritable_runtime_root_is_refused_with_the_setting_to_change(self):
+        with mock.patch.object(run_environment.tempfile, "mkdtemp",
+                               side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaisesRegex(fixtures.vrecord.RecordError,
+                                        r"is not writable \(Operation not permitted\); set FEATURE_VERIFY_STATE_DIR"):
+                with run_environment.isolated_environment(self.root):
+                    self.fail("an unwritable runtime root reached execution")
+
+    def test_a_refused_local_bind_is_refused_with_its_cause(self):
+        with mock.patch.object(run_environment.socket.socket, "bind",
+                               side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaisesRegex(fixtures.vrecord.RecordError,
+                                        r"refuses to bind a local port on 127\.0\.0\.1 \(Operation not permitted\)"):
+                with run_environment.isolated_environment(self.root, ["web"]):
+                    self.fail("a refused bind reached execution")
+
     def test_an_unbound_but_leased_port_cannot_be_allocated_again(self):
         with run_environment.isolated_environment(self.root, ["web"]) as first:
             port = int(first.env["FEATURE_VERIFY_PORT_WEB"])
