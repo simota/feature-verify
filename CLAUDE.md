@@ -6,11 +6,9 @@ Source of the `feature-verify` agent skill: `skills/feature-verify/SKILL.md` (in
 
 ```sh
 make check                    # the gate CI runs: tests, then doc/frontmatter/stdlib checks
-make test TESTS=test_media.Dashboard.test_observation_card_index_lightbox_and_cases   # narrowed run
 make demo                     # gated output from the tests/test_pipeline.py fixture
+cd tests && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_media.Dashboard   # narrowed run (tests import each other)
 ```
-
-`make test` prints one summary line naming the tested tree and a log path, and every failure in full. Exit 2 with `HOST ...` lines means the host cannot run the suite (unwritable `FEATURE_VERIFY_STATE_DIR`, default `/tmp`, or no local port binding): fix the host, not the code.
 
 ## Map
 
