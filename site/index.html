@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>feature-verify — 検証済みを、証拠で示す</title>
+<meta name="description" content="feature-verify is an agent skill that answers “is this feature actually verified?” with hashed evidence a reader can check: acceptance criteria, recorded test runs, falsification, reviewed screenshots and video.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="feature-verify">
+<meta property="og:description" content="Verdicts computed from hashed evidence, never from the agent’s account of what happened.">
+<meta property="og:url" content="https://simota.github.io/feature-verify/">
+<meta property="og:image" content="https://simota.github.io/feature-verify/images/dashboard-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2325214d'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11' fill='none' stroke='%23bbb4ff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f3f2f7;--surface:#fff;--surface-2:#f7f6fa;--surface-3:#ebe9f2;
+  --fg:#26233a;--muted:#615e73;--line:#dcd9e5;--line-strong:#a6a1b7;
+  --accent:#5243a8;--accent-soft:#edeafa;
+  --ok:#1a7f37;--ok-ink:#116329;--weak:#9a6700;--weak-ink:#7d5300;
+  --failed:#cf222e;--failed-ink:#a40e26;--missing:#59636e;--na:#8250df;
+  --cover-ink:#25214d;--cover-lines:#bbb4ff;--cover-disc:#ffb294;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --page:1120px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#14131c;--surface:#1d1c29;--surface-2:#191823;--surface-3:#292735;
+    --fg:#f4f2fa;--muted:#aaa6b9;--line:#393646;--line-strong:#595568;
+    --accent:#bbb0ff;--accent-soft:#302a49;
+    --ok:#3fb950;--ok-ink:#56d364;--weak:#d29922;--weak-ink:#e3b341;
+    --failed:#f85149;--failed-ink:#ff7b72;--missing:#9198a1;--na:#ab7df8;
+  }
+}
+html[data-lang="ja"] body [lang="en"],html[data-lang="en"] body [lang="ja"]{display:none!important}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 var(--sans);font-feature-settings:"palt" 0}
+a{color:var(--accent)}
+code,kbd,pre{font-family:var(--mono);font-size:.9em}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:-9999px;top:8px;padding:8px 14px;background:var(--surface);border-radius:8px;z-index:10}
+.skip:focus{left:8px}
+.wrap{max-width:var(--page);margin:0 auto;padding:0 clamp(18px,4vw,40px)}
+
+/* top bar */
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--fg);text-decoration:none;letter-spacing:-.01em}
+.brand svg{flex:none}
+.nav{display:flex;gap:18px;margin-left:auto;font-size:.9rem}
+.nav a{color:var(--muted);text-decoration:none}
+.nav a:hover{color:var(--fg)}
+.langs{display:flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--surface)}
+.langs button{font:600 .8rem/1 var(--sans);color:var(--muted);background:none;border:0;border-radius:999px;padding:7px 11px;cursor:pointer}
+.langs button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.gh{display:inline-flex;align-items:center;gap:6px;font-size:.9rem;font-weight:600;color:var(--fg);text-decoration:none}
+@media (max-width:860px){.nav{display:none}.langs{margin-left:auto}}
+@media (max-width:420px){.gh span{display:none}}
+
+/* masthead: the cover the generated reports carry */
+.cover{position:relative;isolation:isolate;overflow:hidden;margin:28px 0 0;border-radius:22px;
+  background:var(--cover-ink);color:#fff;padding:clamp(32px,6vw,76px);padding-inline-end:34%}
+.cover::before{content:"";position:absolute;z-index:-1;inset:0 0 0 68%;border-top-left-radius:100% 130%;
+  background:repeating-radial-gradient(ellipse 65% 145% at 74% 110%,transparent 0 8px,var(--cover-lines) 9px 11px,transparent 12px 17px)}
+.cover::after{content:"";position:absolute;z-index:-1;width:clamp(24px,3.4vw,48px);aspect-ratio:1;border-radius:50%;
+  inset:13% 7% auto auto;background:var(--cover-disc)}
+.eyebrow{margin:0 0 14px;font-size:.8rem;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#dedbf5}
+.cover h1{margin:0;font-size:clamp(2rem,4.4vw,3.4rem);line-height:1.14;letter-spacing:-.04em;text-wrap:balance}
+.cover h1 q{quotes:"「" "」" "“" "”";color:var(--cover-lines)}
+html[data-lang="en"] .cover h1 q{quotes:"“" "”"}
+@media (min-width:721px){.cover .line{white-space:nowrap}}
+.cover .lead{margin:22px 0 0;max-width:40em;font-size:1.06rem;color:#dedbf5}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:10px;font-weight:650;text-decoration:none;font-size:.95rem}
+.btn.primary{background:#fff;color:var(--cover-ink)}
+.btn.ghost{color:#fff;border:1px solid color-mix(in srgb,#fff 40%,transparent)}
+.btn:hover{filter:brightness(.96)}
+@media (max-width:720px){.cover{padding:30px 22px;padding-inline-end:22px;border-radius:14px}
+  .cover h1{font-size:clamp(1.4rem,6.2vw,2rem)}
+  .cover::before{inset:auto 0 0 auto;width:38%;height:26%}.cover::after{width:18px;inset:auto 7% 21% auto}}
+
+/* the gate's own output under the cover */
+.proof{margin:-1px 0 0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0;
+  background:var(--surface);border:1px solid var(--line);border-top:0;border-radius:0 0 18px 18px;overflow:hidden}
+.term{margin:0;padding:22px 24px;background:#17152e;color:#e9e6fb;font:13.5px/1.7 var(--mono);overflow-x:auto;white-space:pre}
+.term .p{color:var(--cover-lines)}.term .ok{color:#7ee787}.term .h{color:var(--cover-disc)}.term .c{color:#9c97c4}
+.proof-note{padding:22px 24px;font-size:.95rem;color:var(--muted)}
+.proof-note strong{color:var(--fg)}
+@media (max-width:860px){.proof{grid-template-columns:minmax(0,1fr)}}
+
+/* sections */
+section{padding:clamp(64px,9vw,110px) 0 0}
+.key{margin:0 0 10px;font:600 .8rem/1.4 var(--mono);color:var(--accent);letter-spacing:.02em}
+h2{margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.25;letter-spacing:-.03em;text-wrap:balance}
+.intro{margin:14px 0 0;max-width:46em;color:var(--muted);font-size:1.03rem}
+h3{margin:0 0 6px;font-size:1.06rem;letter-spacing:-.01em}
+
+/* claim → evidence */
+.claims{margin:36px 0 0;padding:0;list-style:none;display:grid;gap:14px}
+.claim{display:grid;grid-template-columns:minmax(0,.85fr) 34px minmax(0,1.6fr);align-items:stretch;gap:0;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.claim .said{padding:20px 22px;background:var(--surface-2);font-size:1.05rem;font-weight:600;display:flex;flex-direction:column;justify-content:center}
+.claim .said small{display:block;font:600 .72rem/1.4 var(--mono);color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px}
+.claim .said s{text-decoration-color:var(--failed);text-decoration-thickness:2px;color:var(--muted)}
+.claim .arrow{display:grid;place-items:center;color:var(--line-strong);background:var(--surface-2);border-right:1px solid var(--line)}
+.claim .needs{padding:20px 22px}
+.claim .needs p{margin:0;color:var(--muted)}
+@media (max-width:720px){.claim{grid-template-columns:1fr}.claim .arrow{display:none}.claim .said{border-bottom:1px solid var(--line)}}
+
+/* pipeline */
+.phases{counter-reset:ph;margin:40px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.phase{counter-increment:ph;position:relative;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 14px 18px}
+.phase::before{content:counter(ph,decimal-leading-zero);display:block;font:600 .75rem/1 var(--mono);color:var(--muted);margin-bottom:12px}
+.phase b{display:block;font:700 .92rem/1.2 var(--mono);letter-spacing:.02em;color:var(--accent);margin-bottom:8px}
+.phase p{margin:0;font-size:.86rem;line-height:1.6;color:var(--muted)}
+.phase.red{border-color:color-mix(in srgb,var(--failed) 45%,var(--line))}
+.phase.red b{color:var(--failed-ink)}
+@media (max-width:1040px){.phases{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:620px){.phases{grid-template-columns:1fr 1fr}}
+
+/* verdict computation */
+.calc{margin:40px 0 0;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px}
+.panel h3{margin-bottom:14px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;vertical-align:top;padding:10px 8px;border-top:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:.8rem;border-top:0;padding-top:0}
+td:first-child{width:7.5em}
+.pill{display:inline-block;font:700 .78rem/1 var(--mono);padding:5px 9px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.pill.ok{color:var(--ok-ink);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.pill.weak{color:var(--weak-ink);background:color-mix(in srgb,var(--weak) 10%,transparent)}
+.pill.failed{color:var(--failed-ink);background:color-mix(in srgb,var(--failed) 10%,transparent)}
+.pill.missing{color:var(--missing);background:color-mix(in srgb,var(--missing) 10%,transparent)}
+.pill.na{color:var(--na);background:color-mix(in srgb,var(--na) 10%,transparent)}
+.ladder{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.ladder li{display:grid;grid-template-columns:8.5em 1fr;gap:12px;align-items:baseline;font-size:.92rem;color:var(--muted)}
+.levels{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:0;list-style:none}
+.levels li{font:600 .8rem/1 var(--mono);padding:6px 10px;border-radius:8px;background:var(--surface-3);color:var(--fg)}
+.rules{margin:18px 0 0;padding:16px 0 0;border-top:1px solid var(--line);font-size:.9rem;color:var(--muted)}
+.rules p{margin:0 0 8px}.rules p:last-child{margin:0}
+@media (max-width:900px){.calc{grid-template-columns:minmax(0,1fr)}}
+
+/* outputs */
+.shots{margin:40px 0 0;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
+figure{margin:0}
+.frame{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface);box-shadow:0 18px 40px -24px rgba(37,33,77,.35)}
+.frame img{display:block;width:100%;height:auto}
+figcaption{margin-top:10px;font-size:.86rem;color:var(--muted)}
+figcaption code{color:var(--fg)}
+.files{margin:26px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.files li{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.files code{display:block;font-weight:700;color:var(--fg);margin-bottom:4px;overflow-wrap:anywhere}
+.files p{margin:0;font-size:.88rem;line-height:1.6;color:var(--muted)}
+@media (max-width:900px){.shots{grid-template-columns:minmax(0,1fr)}.files{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.files{grid-template-columns:1fr}}
+
+/* use cases */
+.flow{margin:40px 0 0;padding:0;list-style:none;display:flex;align-items:stretch;gap:0}
+.flow li{flex:1;position:relative;background:var(--surface);border:1px solid var(--line);padding:18px 18px 20px}
+.flow li+li{border-left:0}
+.flow li:first-child{border-radius:14px 0 0 14px}.flow li:last-child{border-radius:0 14px 14px 0}
+.flow small{display:block;font:600 .75rem/1.4 var(--mono);color:var(--muted);margin-bottom:6px}
+.flow b{display:block;margin-bottom:4px}
+.flow p{margin:0;font-size:.88rem;color:var(--muted);line-height:1.6}
+.flow li:not(:last-child)::after{content:"";position:absolute;z-index:1;right:-9px;top:50%;width:16px;height:16px;
+  transform:translateY(-50%) rotate(45deg);background:var(--surface);border-top:1px solid var(--line);border-right:1px solid var(--line)}
+.uc-notes{margin:18px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.uc-notes p{margin:0;padding:14px 16px;border-left:3px solid var(--cover-lines);background:var(--surface-2);border-radius:0 10px 10px 0;font-size:.9rem;color:var(--muted)}
+@media (max-width:820px){.flow{flex-direction:column}.flow li+li{border-left:1px solid var(--line);border-top:0}
+  .flow li:first-child{border-radius:14px 14px 0 0}.flow li:last-child{border-radius:0 0 14px 14px}
+  .flow li:not(:last-child)::after{right:auto;left:28px;top:auto;bottom:-9px;transform:rotate(135deg)}
+  .uc-notes{grid-template-columns:1fr}}
+
+/* limits */
+.limits{margin:36px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.limit{padding:18px 20px;border:1px dashed var(--line-strong);border-radius:12px}
+.limit p{margin:0;font-size:.92rem;color:var(--muted)}
+@media (max-width:720px){.limits{grid-template-columns:1fr}}
+
+/* start */
+.start{margin:36px 0 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px 22px}
+.step pre{margin:12px 0 0;padding:14px 16px;background:#17152e;color:#e9e6fb;border-radius:10px;font-size:13px;line-height:1.7;overflow-x:auto}
+.step pre .c{color:#9c97c4}
+.step p{margin:0;color:var(--muted);font-size:.93rem}
+.req{margin:18px 0 0;font-size:.9rem;color:var(--muted)}
+@media (max-width:820px){.start{grid-template-columns:minmax(0,1fr)}}
+
+footer{margin:clamp(72px,10vw,120px) 0 0;padding:28px 0 40px;border-top:1px solid var(--line);font-size:.88rem;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+footer nav{display:flex;flex-wrap:wrap;gap:16px;margin-left:auto}
+footer code{font-size:.85em}
+</style>
+</head>
+<body>
+<a class="skip" href="#main"><span lang="ja">本文へ移動</span><span lang="en">Skip to content</span></a>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#25214d"/><path d="M9 16.5l4.5 4.5L23 11" fill="none" stroke="#bbb4ff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      feature-verify
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#claims"><span lang="ja">なぜ</span><span lang="en">Why</span></a>
+      <a href="#phases"><span lang="ja">仕組み</span><span lang="en">How it works</span></a>
+      <a href="#verdicts"><span lang="ja">判定</span><span lang="en">Verdicts</span></a>
+      <a href="#outputs"><span lang="ja">出力</span><span lang="en">Outputs</span></a>
+      <a href="#limits"><span lang="ja">限界</span><span lang="en">Limits</span></a>
+      <a href="#start"><span lang="ja">導入</span><span lang="en">Install</span></a>
+    </nav>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-set-lang="ja" aria-pressed="true">日本語</button>
+      <button type="button" data-set-lang="en" aria-pressed="false">English</button>
+    </div>
+    <a class="gh" href="https://github.com/simota/feature-verify">
+      <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </div>
+</header>
+
+<main id="main">
+<div class="wrap" id="top">
+
+  <div class="cover">
+    <p class="eyebrow"><span lang="ja">エージェントスキル · Claude Code / Codex / Antigravity CLI</span><span lang="en">Agent skill · Claude Code / Codex / Antigravity CLI</span></p>
+    <h1>
+      <span lang="ja"><span class="line"><q>テストが通りました</q>を、</span><br><span class="line">確かめられる証拠に。</span></span>
+      <span lang="en">Turn <q>the tests passed</q> into evidence you can check.</span>
+    </h1>
+    <p class="lead" lang="ja">feature-verify は「この機能は本当に検証されたか」に、読み手が自分で確かめられる証拠で答えます。判定は SHA-256 で固定した証拠からスクリプトが計算し、エージェントの申告はそれより強くできません。</p>
+    <p class="lead" lang="en">feature-verify answers “is this feature actually verified?” with evidence a reader can check. Scripts compute every verdict from SHA-256-pinned evidence; the agent’s own account can never make it stronger.</p>
+    <div class="cta">
+      <a class="btn primary" href="#start"><span lang="ja">導入して試す</span><span lang="en">Install and try it</span></a>
+      <a class="btn ghost" href="https://github.com/simota/feature-verify"><span lang="ja">ソースを見る</span><span lang="en">View the source</span></a>
+    </div>
+  </div>
+  <div class="proof">
+<pre class="term" aria-label="make demo output"><span class="p">$</span> make demo
+<span class="c">…</span>
+<span class="ok">contract ok</span>
+
+Gate: <span class="ok">contract ok</span>
+verification.json SHA-256: <span class="h">76c3f6de040c5cc9…6b8754b</span>
+check it yourself, in that directory:
+  shasum -a 256 verification.json
+  python3 …/scripts/contract_check.py .</pre>
+    <div class="proof-note">
+      <p lang="ja"><strong><code>make demo</code> は、使い捨てのアプリを実際のスクリプトで検証します。</strong>ダッシュボードとクライアント向けサマリーを描画し、ゲートを通し、記録の SHA-256 と自分で確かめるためのコマンドを表示します。このページを信じる前に、まず走らせてください。</p>
+      <p lang="en"><strong><code>make demo</code> verifies a throwaway app with the same scripts an agent runs.</strong> It renders the dashboard and client summary, runs the gate, and prints the record’s SHA-256 with the commands to check it yourself. Run it before trusting this page.</p>
+    </div>
+  </div>
+
+  <section id="claims" aria-labelledby="claims-h">
+    <p class="key">verification.json › decisions</p>
+    <h2 id="claims-h"><span lang="ja">申告は、証拠ではない。</span><span lang="en">An account is not evidence.</span></h2>
+    <p class="intro" lang="ja">エージェントの報告はもっともらしく聞こえます。feature-verify は報告を数えません。数えるのは、スクリプトが実行し、記録し、ハッシュを取ったものだけです。</p>
+    <p class="intro" lang="en">An agent’s report always sounds plausible. feature-verify does not count reports. It counts only what its scripts ran, recorded and hashed.</p>
+    <ul class="claims">
+      <li class="claim">
+        <div class="said"><small><span lang="ja">エージェントの申告</span><span lang="en">The agent says</span></small><s lang="ja">「テストが通りました」</s><s lang="en">“The tests passed.”</s></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="needs">
+          <h3><span lang="ja">記録された実行だけを数える</span><span lang="en">Only recorded runs count</span></h3>
+          <p lang="ja"><code>run_capture.py</code> がテストを実行し、ログ・JUnit XML・画面証拠を保存してハッシュを取ります。<code>runs</code> を書けるのはこのスクリプトだけで、結果やパスを手で打ち込む経路はありません。unit は 1 回、e2e は 2 回の通過が必要です。</p>
+          <p lang="en"><code>run_capture.py</code> runs the tests and stores the log, JUnit XML and media with their hashes. It is the only writer of <code>runs</code>: there is no path for typing in a result or a file name. Unit runs pass once; e2e runs pass twice.</p>
+        </div>
+      </li>
+      <li class="claim">
+        <div class="said"><small><span lang="ja">エージェントの申告</span><span lang="en">The agent says</span></small><s lang="ja">「新しいテストで確認済みです」</s><s lang="en">“The new test covers it.”</s></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="needs">
+          <h3><span lang="ja">機能がなければ赤になることを示す</span><span lang="en">Show it fails without the feature</span></h3>
+          <p lang="ja">同じテストを変更前（base）か、機能だけを壊した mutant で走らせ、赤になって初めて <code>proof</code> が成立します。失敗し得ないテストは何も証明しません。</p>
+          <p lang="en">The same test runs at the base commit, or on a mutant with the feature broken, and must go red before it counts as <code>proof</code>. A test that cannot fail proves nothing.</p>
+        </div>
+      </li>
+      <li class="claim">
+        <div class="said"><small><span lang="ja">エージェントの申告</span><span lang="en">The agent says</span></small><s lang="ja">「画面も確認しました」</s><s lang="en">“I checked the screen.”</s></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="needs">
+          <h3><span lang="ja">期待値は画像を開く前に書く</span><span lang="en">Expectations come before the picture</span></h3>
+          <p lang="ja">スクリーンショットと動画のキーフレームは、事前に書いた <code>expected</code> と照合します。期待値・基準文・出典は最初のマージ以降変更できず、失敗を示した観察は消せません。</p>
+          <p lang="en">Screenshots and video keyframes are reviewed against an <code>expected</code> text written beforehand. Expectations, statements and sources are immutable after their first merge, and an observation that shows a failure cannot be dropped.</p>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section id="phases" aria-labelledby="phases-h">
+    <p class="key">SKILL.md › Phases</p>
+    <h2 id="phases-h"><span lang="ja">要求から始めて、証拠で閉じる。</span><span lang="en">Start from the request, close on evidence.</span></h2>
+    <p class="intro" lang="ja">受け入れ基準はテストを読む前に、依頼・Issue・仕様から作ります。テストを先に読むと「テストされたこと」が「要求されたこと」にすり替わるからです。</p>
+    <p class="intro" lang="en">Acceptance criteria are written from the request, issue or spec before any test is read. Reading tests first turns “what was tested” into “what was required”.</p>
+    <ol class="phases">
+      <li class="phase"><b>SCOPE</b><p lang="ja">依頼から受け入れ基準 AC-001… を作り、head と base のコミットを固定</p><p lang="en">Criteria AC-001… from the request; head and base commits pinned</p></li>
+      <li class="phase"><b>PLAN</b><p lang="ja">基準ごとに既存テストを対応づけ、常に真・自己参照・skip のテストを除外</p><p lang="en">Map tests to criteria; drop always-true, self-referential and skipped ones</p></li>
+      <li class="phase"><b>RUN</b><p lang="ja">unit 1 回、e2e 2 回を記録器経由で実行</p><p lang="en">Unit once, e2e twice, through the recorder</p></li>
+      <li class="phase red"><b>FALSIFY</b><p lang="ja">base か mutant で新テストが赤になることを確認</p><p lang="en">New tests must go red at base or on a mutant</p></li>
+      <li class="phase"><b>OBSERVE</b><p lang="ja">スクショと動画キーフレームを、先に書いた期待値でレビュー</p><p lang="en">Screenshots and keyframes reviewed against prior expectations</p></li>
+      <li class="phase"><b>JUDGE</b><p lang="ja">判定を計算し、ゲートの違反は証拠追加か判定引き下げで解消</p><p lang="en">Verdicts computed; gate violations fixed by evidence or a lower verdict</p></li>
+      <li class="phase"><b>REPORT</b><p lang="ja">ダッシュボード、サマリー、テスト文書を描画し、ゲートを実行</p><p lang="en">Dashboard, summary and test documents rendered; gate run</p></li>
+    </ol>
+  </section>
+
+  <section id="verdicts" aria-labelledby="verdicts-h">
+    <p class="key">vrecord.py › evaluate_all</p>
+    <h2 id="verdicts-h"><span lang="ja">判定は書くものではなく、計算するもの。</span><span lang="en">Verdicts are computed, not written.</span></h2>
+    <p class="intro" lang="ja">基準ごとに必要なレベルを宣言し、レベルごとに状態を評価します。報告に載るのは、計算値か、それより慎重な申告値のどちらかです。</p>
+    <p class="intro" lang="en">Each criterion declares the levels it needs, and each level is evaluated on its own. Reports count the computed verdict, or a declared one only when it is more cautious.</p>
+    <div class="calc">
+      <div class="panel">
+        <h3><span lang="ja">レベルの状態</span><span lang="en">Level status</span></h3>
+        <ul class="levels" aria-label="Levels"><li>unit</li><li>e2e</li><li>visual</li><li>video</li><li>output</li><li>perf</li></ul>
+        <table>
+          <thead><tr><th><span lang="ja">状態</span><span lang="en">Status</span></th><th><span lang="ja">条件</span><span lang="en">When</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="pill ok">ok</span></td><td><span lang="ja">head でクリーンに実行され JUnit 上で passed。proof 指定なら base か mutant で failed</span><span lang="en">Clean run at head, passed in JUnit; with proof, failed at base or on a mutant</span></td></tr>
+            <tr><td><span class="pill weak">weak</span></td><td><span lang="ja">e2e が 1 回しか通っていない、skip、dirty な作業ツリー、別コミット、ハッシュ不一致、反証なし</span><span lang="en">e2e passed only once, skipped, dirty tree, another commit, hash mismatch, no falsification</span></td></tr>
+            <tr><td><span class="pill failed">failed</span></td><td><span lang="ja">head のどれかの実行で失敗（フレークを含む）、または観察が期待と不一致</span><span lang="en">Any head run failed (flakes included), or an observation does not match</span></td></tr>
+            <tr><td><span class="pill missing">missing</span></td><td><span lang="ja">引用なし、または JUnit にケースがない</span><span lang="en">Nothing cited, or the case is absent from JUnit</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h3><span lang="ja">基準の判定</span><span lang="en">Criterion verdict</span></h3>
+        <ul class="ladder">
+          <li><span class="pill ok">Verified</span><span lang="ja">全レベルが ok</span><span lang="en">Every level ok</span></li>
+          <li><span class="pill weak">Partial</span><span lang="ja">一部のレベルが ok</span><span lang="en">Some levels ok</span></li>
+          <li><span class="pill missing">Unverified</span><span lang="ja">ok のレベルがない</span><span lang="en">No level ok</span></li>
+          <li><span class="pill failed">Failed</span><span lang="ja">failed のレベルがある</span><span lang="en">Any level failed</span></li>
+          <li><span class="pill na">NotApplicable</span><span lang="ja">申告のみ。理由が必須で、failed があれば Failed のまま</span><span lang="en">Declared only, with a rationale; still Failed if anything failed</span></li>
+        </ul>
+        <div class="rules">
+          <p lang="ja">ゲート <code>contract_check.py</code> は、自動テスト（unit か e2e）を含まない基準を拒否します。スクリーンショットだけでは振る舞いを検証できないからです。</p>
+          <p lang="en">The gate, <code>contract_check.py</code>, rejects a criterion without an automated test (unit or e2e): a screenshot alone cannot verify behaviour.</p>
+          <p lang="ja"><code>--json</code> は結果を <code>feature-verify-gate/1</code> オブジェクト 1 つで出力し、CI やレビュアーのツールにそのまま渡せます。</p>
+          <p lang="en"><code>--json</code> prints the result as one <code>feature-verify-gate/1</code> object for CI or a reviewer’s tooling.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="outputs" aria-labelledby="outputs-h">
+    <p class="key">render.py › dashboard.html, summary.html</p>
+    <h2 id="outputs-h"><span lang="ja">開発者にも、依頼者にも読める出力。</span><span lang="en">Outputs for the developer and the client.</span></h2>
+    <p class="intro" lang="ja">すべての成果物は 1 つの記録 <code>verification.json</code> から描画され、その SHA-256 が刻印されます。古い記録から描いたページはゲートが検出します。以下は <code>make demo</code> の実際の出力です。</p>
+    <p class="intro" lang="en">Every deliverable is rendered from one record, <code>verification.json</code>, and stamped with its SHA-256; the gate detects a page drawn from a stale record. Below is the actual output of <code>make demo</code>.</p>
+    <div class="shots">
+      <figure>
+        <div class="frame">
+          <img lang="ja" src="images/dashboard-ja.png" width="2560" height="1600" loading="lazy" alt="ダッシュボード: 結論「問題なし」、検証済みの基準 1/1、完全な証拠 16/16、有効な実行 4/4、ゲート違反なし">
+          <img lang="en" src="images/dashboard-en.png" width="2560" height="1600" loading="lazy" alt="Dashboard: conclusion “No problems found”, criteria verified 1/1, evidence intact 16/16, runs that count 4/4, gate no violations">
+        </div>
+        <figcaption><code>dashboard.html</code> — <span lang="ja">結論とその範囲、注意事項と次の手順、基準と証拠の索引、変更前後の画像比較、字幕付き動画、実行一覧</span><span lang="en">the conclusion and its scope, attention items and next steps, criteria and evidence indexes, before/after image comparisons, captioned videos, runs</span></figcaption>
+      </figure>
+      <figure>
+        <div class="frame">
+          <img lang="ja" src="images/summary-ja.png" width="2560" height="1600" loading="lazy" alt="クライアント向けサマリー: 結論「検証済み」、受け入れ基準 1 件すべてが記録された証拠によって検証された">
+          <img lang="en" src="images/summary-en.png" width="2560" height="1600" loading="lazy" alt="Client summary: the conclusion and the verified acceptance criterion">
+        </div>
+        <figcaption><code>summary.html</code> — <span lang="ja">依頼者向けの自己完結ページ。ローカルパス・テスト名・実行 ID が漏れていればゲートが拒否します</span><span lang="en">a self-contained page for the client; the gate refuses it if a local path, test name or run ID leaks in</span></figcaption>
+      </figure>
+    </div>
+    <ul class="files">
+      <li><code>test-specification.html</code><code>test-procedure.html</code><code>test-report.html</code><p lang="ja">慣例に沿った印刷可能なテスト仕様書・手順書・報告書</p><p lang="en">Conventional, print-ready test specification, procedure and report</p></li>
+      <li><code>demo_video.py</code><p lang="ja">全ユースケースを 1 本の連続録画で示すデモ動画。1920×1080、記録から作った字幕と章立て付き</p><p lang="en">A client-ready demo: one continuous recording of every use case, 1920×1080, with subtitles and chapters from the record</p></li>
+      <li><code>screen-transitions.html</code><p lang="ja">記録された操作から作る画面遷移図。変更前後を同じデバイスで比較し、SVG と印刷に対応</p><p lang="en">Screen-transition diagrams from recorded steps, before against after on the same device, with SVG export and print</p></li>
+      <li><code>use_case_video.py</code><p lang="ja">ユースケースの試行ごとのレビュー動画。チェックポイントごとに期待値と実測値を横並びで比較</p><p lang="en">A review video per use-case attempt, with Expected / Actual side by side at every checkpoint</p></li>
+      <li><code>render.py --markdown</code><p lang="ja">すべての要件・判定・未対応事項・ゲート状態・記録ダイジェストを含む PR 用サマリー</p><p lang="en">A PR summary with every requirement, verdict, pending action, gate status and record digest</p></li>
+      <li><code>test-llm-instructions.md</code><p lang="ja">別の LLM エージェントが同じ手順を再実行し、項目ごとに JSON で報告するための指示</p><p lang="en">Instructions for another LLM agent to re-run the same steps and report each item as JSON</p></li>
+    </ul>
+  </section>
+
+  <section id="usecases" aria-labelledby="usecases-h">
+    <p class="key">reference/cross-application.md › UC-001</p>
+    <h2 id="usecases-h"><span lang="ja">画面が通っても、DB が正しいとは限らない。</span><span lang="en">A passing screen does not prove the database.</span></h2>
+    <p class="intro" lang="ja">業務フローを一度計画し、同じ試行の中で関係するすべてのシステムを検証します。同じ業務エンティティを最初から最後まで追い、別々の試行の結果をつなぎ合わせて成功に見せることはできません。</p>
+    <p class="intro" lang="en">Plan a business flow once, then verify every participating system within the same attempt. One business entity is followed throughout; results from separate attempts cannot be combined into an apparent success.</p>
+    <ol class="flow">
+      <li><small>CP-001</small><b><span lang="ja">顧客アプリ</span><span lang="en">Customer app</span></b><p lang="ja">ユーザー操作と画面の状態</p><p lang="en">The user’s action and the screen</p></li>
+      <li><small>CP-002</small><b><span lang="ja">データベース</span><span lang="en">Database</span></b><p lang="ja">保存された値を読み取り専用で確認</p><p lang="en">Persisted values, read-only assertions</p></li>
+      <li><small>CP-003</small><b><span lang="ja">管理アプリ</span><span lang="en">Admin app</span></b><p lang="ja">別コンテキストでの表示と順序</p><p lang="en">Display and order in a separate context</p></li>
+      <li><small>CP-004</small><b><span lang="ja">最終状態</span><span lang="en">Final state</span></b><p lang="ja">ユーザー側に戻った結果</p><p lang="en">What the user ends up with</p></li>
+    </ol>
+    <div class="uc-notes">
+      <p lang="ja">システム・リビジョン・チェックポイント・期待値 JSON・テスト識別子は、最初の実行前に固定します。</p>
+      <p lang="en">Systems, revisions, checkpoints, JSON expectations and test identities are fixed before the first run.</p>
+      <p lang="ja">必須ユースケースごとに、head で完全に通った試行 2 回と、変更前後それぞれのレビュー動画が必要です。</p>
+      <p lang="en">Each required use case needs two complete passing head attempts and its own review videos, before and after.</p>
+      <p lang="ja">DB チェックの欠落、管理画面での順序違い、skip、古い動画のどれか 1 つで完了になりません。</p>
+      <p lang="en">A missing DB check, a different order in the admin screen, a skipped test or a stale video each prevent completion.</p>
+    </div>
+  </section>
+
+  <section id="limits" aria-labelledby="limits-h">
+    <p class="key">README › Evidence integrity and limits</p>
+    <h2 id="limits-h"><span lang="ja">証明できないことは、証明できないと書く。</span><span lang="en">What it cannot prove, it says.</span></h2>
+    <p class="intro" lang="ja">結論は宣言した受け入れ基準と記録したビルドの範囲に限られます。範囲の外にあるものは、レポートに明示的なレビュー課題として残ります。</p>
+    <p class="intro" lang="en">The conclusion is limited to the declared acceptance criteria and recorded builds. What lies outside stays in the reports as an explicit review obligation.</p>
+    <div class="limits">
+      <div class="limit"><h3><span lang="ja">ハッシュは署名ではない</span><span lang="en">Hashes are not signatures</span></h3><p lang="ja">記録と証拠ファイルの両方を編集できる者は、自己整合した一式を偽造できます。信頼できるローカル環境か使い捨て環境で使ってください。</p><p lang="en">A party that can edit both the record and the files can fabricate a self-consistent bundle. Use a trusted local or disposable environment.</p></div>
+      <div class="limit"><h3><span lang="ja">固定したビルドが動いたことまでは示さない</span><span lang="en">Not proof the pinned build was served</span></h3><p lang="ja">記録器は、アプリが固定したビルドを配信したことも、失敗が正しい原因によることも証明しません。</p><p lang="en">The recorder does not prove that an app served the pinned build, or that a failure had the right cause.</p></div>
+      <div class="limit"><h3><span lang="ja">レビューの実施は検出しない</span><span lang="en">Review is an obligation, not a fact</span></h3><p lang="ja">人やエージェントが実際に画像を見たかどうかは記録から分かりません。自己レビューと別レビュアーの観察は区別して表示します。</p><p lang="en">The record cannot show that a human or agent actually looked at an image. Self-reviews and other reviewers’ observations are shown apart.</p></div>
+      <div class="limit"><h3><span lang="ja">外部の値はハーネスの報告</span><span lang="en">External values are reported</span></h3><p lang="ja">複数システムのリビジョンや DB の結果はテストハーネスが報告する値で、記録器が独立に証明するものではありません。</p><p lang="en">Cross-application revisions and DB results are reported by the test harness, not independently attested by the recorder.</p></div>
+    </div>
+  </section>
+
+  <section id="start" aria-labelledby="start-h">
+    <p class="key">Makefile › link, demo</p>
+    <h2 id="start-h"><span lang="ja">導入は symlink 1 本。</span><span lang="en">Install with one symlink.</span></h2>
+    <div class="start">
+      <div class="step">
+        <h3><span lang="ja">1. スキルをリンクする</span><span lang="en">1. Link the skill</span></h3>
+        <p lang="ja">インストール済みのホスト（Claude Code・Codex・Antigravity CLI）の skills ディレクトリにリンクします。既存のディレクトリや別チェックアウトへのリンクは上書きしません。</p>
+        <p lang="en">Links into the skills directory of every installed host (Claude Code, Codex, Antigravity CLI). Existing directories and links to another checkout are left untouched.</p>
+<pre><code>git clone https://github.com/simota/feature-verify
+cd feature-verify
+make link                 <span class="c"># every installed host</span>
+make link AGENT=claude    <span class="c"># one host only</span>
+make status</code></pre>
+      </div>
+      <div class="step">
+        <h3><span lang="ja">2. デモで確かめてから使う</span><span lang="en">2. Check the demo, then use it</span></h3>
+        <p lang="ja">デモは一時ディレクトリにだけ書き込み、リポジトリには何も書きません。その後エージェントで <code>feature-verify</code>（または <code>/feature-verify</code>）を呼び出します。</p>
+        <p lang="en">The demo writes only to a new temporary directory, never into the repository. Then invoke <code>feature-verify</code> (or <code>/feature-verify</code>) in your agent.</p>
+<pre><code>make demo                 <span class="c"># gated output, Japanese</span>
+make demo DEMO_LANG=en    <span class="c"># gated output, English</span>
+make check                <span class="c"># tests + consistency checks</span></code></pre>
+      </div>
+    </div>
+    <p class="req" lang="ja">必要なもの: Python 3.9 以上の標準ライブラリ、<code>git</code> 2.30 以上、POSIX（Linux / macOS）。キーフレーム・ナレーション・レビュー動画には <code>ffmpeg</code> を使います。</p>
+    <p class="req" lang="en">Requires the Python 3.9+ standard library, <code>git</code> 2.30+ and POSIX (Linux / macOS). Keyframes, narration and review videos use <code>ffmpeg</code>.</p>
+  </section>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>feature-verify</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/simota/feature-verify">GitHub</a>
+      <a href="https://github.com/simota/feature-verify/blob/main/skills/feature-verify/SKILL.md"><code>SKILL.md</code></a>
+      <a href="https://github.com/simota/feature-verify/blob/main/docs/design.md"><span lang="ja">設計</span><span lang="en">Design (Japanese)</span></a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const titles = {ja: "feature-verify — 検証済みを、証拠で示す", en: "feature-verify — verified, from evidence"};
+  const apply = lang => {
+    root.dataset.lang = lang;
+    root.lang = lang;
+    document.title = titles[lang];
+    for (const b of document.querySelectorAll("[data-set-lang]")) b.setAttribute("aria-pressed", String(b.dataset.setLang === lang));
+  };
+  apply(navigator.language.toLowerCase().startsWith("ja") ? "ja" : "en");
+  for (const b of document.querySelectorAll("[data-set-lang]")) b.addEventListener("click", () => apply(b.dataset.setLang));
+})();
+</script>
+</body>
+</html>
