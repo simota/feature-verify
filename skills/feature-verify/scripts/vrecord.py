@@ -20,6 +20,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import statistics
 import struct
 import subprocess
@@ -664,7 +665,6 @@ def register_artifact(out, record, src, kind, *, allocator=None, **fields):
                 allocator.invalidate()
 
 
-# ---------------------------------------------------------------- evaluation
 
 def case_selectors(case):
     """The selector spellings accepted for one JUnit case, before any path normalization."""
@@ -854,7 +854,7 @@ def parse_proofs(path):
     """The theorems a proof report names, as {"checker", "theorems": [{"name", "statement", "axioms"}]}."""
     try:
         report = parse_json(Path(path).read_text(encoding="utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
         raise RecordError(f"{path}: not readable JSON ({exc})") from exc
     if not isinstance(report, dict) or report.get("format") != PROOF_FORMAT:
         raise RecordError(f"{path}: expected an object with format {PROOF_FORMAT}")
@@ -877,9 +877,30 @@ def parse_proofs(path):
     return {"checker": checker, "theorems": parsed}
 
 
-def flat_text(text):
-    """Text with its whitespace runs as single spaces: how a checker wraps a statement is not its meaning."""
-    return " ".join(text.split())
+PROOF_TEXT_SENSITIVE = re.compile(
+    r'''["'`\\«»{}λ%]|--|/-|-/|:=|=>|\b(?:by|do|match|let|where|if|then|else|with|for|while|calc|have|show|from|fun|suffices|letI|haveI)\b''')
+
+
+def same_proof_statement(declared, reported, checker):
+    """Compare report text, never infer general semantic equivalence from whitespace.
+
+    Preserve ordinary Lean printer wrapping only in plain text. Literals, escaped
+    or quoted syntax, comments and layout constructs require exact text, as do
+    other checkers. This is a conservative text guard, not a Lean parser: custom
+    syntax/notation and the wrapper's faithful printing remain trusted.
+    """
+    if declared == reported:
+        return True
+    if checker != "lean4":
+        return False
+    for text in (declared, reported):
+        if PROOF_TEXT_SENSITIVE.search(text):
+            return False
+        # Lean accepts spaces, LF and CRLF, not tabs, lone CR or Unicode spaces.
+        plain = text.replace("\r\n", "\n")
+        if any(char.isspace() and char not in " \n" for char in plain):
+            return False
+    return " ".join(declared.split()) == " ".join(reported.split())
 
 
 def without_fields(junit, fields):
@@ -968,7 +989,28 @@ def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_prob
                     problems[run["id"]] = f"{run['id']}: a mutant run without its captured mutation diff breaks nothing provable"
         except (RecordError, OSError) as exc:
             problems[run["id"]] = f"{run['id']}: {exc}"
+    # Incomplete cross-version identities limit positive comparisons; they do not
+    # corrupt the captured JUnit. Keep intact failures (including uncited repeats
+    # and observed mismatches) available to their usual evaluators, while merge
+    # keeps the citations whose historical file binding cannot be reconstructed.
+    if junit_path_problems is not None:
+        for rid, gap in mixed_junit_paths(record["runs"]).items():
+            junit_path_problems.setdefault(rid, gap)
     return problems
+
+
+def mixed_junit_paths(runs):
+    """Legacy runs lacking complete identity bindings beside version-2 captures.
+
+    These are comparison gaps, not evidence-integrity failures. Old relative
+    names may have meant the checkout root or its command cwd, or crossed an
+    internal symlink. Never infer their former filesystem state from today's.
+    """
+    files = [run for run in runs if any(case.get("file") for case in run.get("junit", {}).get("cases", []))]
+    bound_levels = {run["level"] for run in files if run.get("junit_paths_version") == 2}
+    return {run["id"]: (f"{run['id']}: legacy JUnit file identities are incomplete beside version-2 "
+                        f"{run['level']} captures; capture again in a new output directory")
+            for run in files if run["level"] in bound_levels and "junit_paths_version" not in run}
 
 
 def external_case_files(cases, root):
@@ -987,28 +1029,74 @@ def external_case_files(cases, root):
     return result
 
 
-def capture_junit_paths(junit, root):
-    """Resolve aliases once, while capturing. Evaluation never consults the source filesystem.
+def _captured_junit_file(file, root, cwd):
+    """Bind one reporter spelling without guessing between two existing test files.
 
-    None records an absolute path that cannot be bound to this checkout, not a guessed identity.
-    Relative paths and absolute paths under ROOT need no snapshot or filesystem lookup.
+    Reporters use both checkout-relative and command-relative names. An existing
+    source chooses between them only when all existing candidates identify the
+    same file. Missing ordinary names remain virtual reporter identities, as in
+    older records, but neither a parent traversal nor an escaping symlink can
+    acquire that exemption. All filesystem inspection belongs to capture.
     """
-    paths = {}
-    for file in sorted(external_case_files(junit["cases"], root)):
-        try:
-            paths[file] = PurePosixPath(os.path.realpath(file)).relative_to(root).as_posix()
-        except (OSError, ValueError, RuntimeError):
-            paths[file] = None
-    return paths
+    absolute = PurePosixPath(file).is_absolute()
+    candidates = [Path(file)] if absolute else list(dict.fromkeys((root / file, cwd / file)))
+    observed = []
+    try:
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            # stat(), unlike Path.exists(), does not hide permission failures.
+            try:
+                mode = candidate.stat().st_mode
+            except FileNotFoundError:
+                mode = None
+            # A directory or a special file is not a missing virtual test source.
+            if mode is not None and not stat.S_ISREG(mode):
+                return None
+            try:
+                relative = resolved.relative_to(root)
+                inside = relative.as_posix() if relative.parts else None
+            except ValueError:
+                inside = None
+            observed.append((mode is not None, inside))
+    except (OSError, ValueError, RuntimeError):
+        return None
+    existing = {inside for exists, inside in observed if exists}
+    if existing:
+        return next(iter(existing)) if len(existing) == 1 else None
+    # Missing paths are useful for generated/virtual tests. Keep their old
+    # spelling-based identity only when every possible base stays in the checkout.
+    if ".." in PurePosixPath(file).parts or any(inside is None for _, inside in observed):
+        return None
+    if absolute or len(observed) == 1:
+        return observed[0][1]
+    return PurePosixPath(file).as_posix()
+
+
+def capture_junit_paths(junit, root, cwd=None):
+    """Freeze every nonempty JUnit file spelling while the checkout is available.
+
+    Values are normalized checkout-relative identities, or None when containment
+    or the reporter's relative base cannot be established. Evaluation never
+    reconstructs a missing mapping from a later filesystem state.
+    """
+    root = Path(root).resolve()
+    cwd = Path(cwd).resolve() if cwd is not None else root
+    return {file: _captured_junit_file(file, root, cwd)
+            for file in sorted({case["file"] for case in junit["cases"] if case.get("file")})}
 
 
 def read_junit_paths(out, run, arts, broken):
     """Read only the run's intact snapshot, bound to its raw XML and recorded checkout root."""
     root = run_root(run)
+    files = {case["file"] for case in run["junit"]["cases"] if case.get("file")}
+    complete = run.get("junit_paths_version") == 2
+    if "junit_paths_version" in run and not (type(run["junit_paths_version"]) is int and complete):
+        raise RecordError("unsupported captured JUnit file identities version")
     external = external_case_files(run["junit"]["cases"], root)
+    required = files if complete else external
     aid = run.get("junit_paths_artifact")
     if aid is None:
-        if external:
+        if required or any(".." in PurePosixPath(file).parts for file in files):
             raise RecordError("JUnit file identities outside the checkout were not captured; "
                               "capture again in a new output directory")
         return {}
@@ -1022,18 +1110,27 @@ def read_junit_paths(out, run, arts, broken):
         snapshot = parse_json(safe_artifact_path(out, art["path"]).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as exc:
         raise RecordError(f"captured JUnit file identities are unreadable ({exc})") from exc
-    if not isinstance(snapshot, dict) or set(snapshot) != {"root", "junit_sha256", "paths"}:
+    fields = {"root", "junit_sha256", "paths"} | ({"version", "cwd"} if complete else set())
+    if not isinstance(snapshot, dict) or set(snapshot) != fields:
         raise RecordError("captured JUnit file identities have invalid fields")
+    if complete and (type(snapshot["version"]) is not int or snapshot["version"] != 2
+                     or snapshot["cwd"] != run.get("cwd")):
+        raise RecordError("captured JUnit file identities do not match this run's version and cwd")
     if snapshot["root"] != root or snapshot["junit_sha256"] != arts[run["junit_artifact"]]["sha256"]:
         raise RecordError("captured JUnit file identities do not match this run's root and JUnit XML")
     paths = snapshot["paths"]
-    if not isinstance(paths, dict) or set(paths) != external:
-        raise RecordError("captured JUnit file identities do not cover exactly its external absolute paths")
+    if not isinstance(paths, dict) or set(paths) != required:
+        raise RecordError("captured JUnit file identities do not cover exactly its "
+                          + ("reported file paths" if complete else "external absolute paths"))
+    if not complete and any(".." in PurePosixPath(file).parts for file in files - external):
+        raise RecordError("JUnit parent-traversing file identities were not captured; "
+                          "capture again in a new output directory")
     for value in paths.values():
         if value is None:
             raise RecordError("a JUnit file identity could not be bound to the checkout; "
                               "capture again with paths inside the checkout in a new output directory")
-        if (not isinstance(value, str) or not value or PurePosixPath(value).is_absolute()
+        if (not isinstance(value, str) or not value or "\x00" in value or not PurePosixPath(value).parts
+                or PurePosixPath(value).is_absolute()
                 or ".." in PurePosixPath(value).parts or PurePosixPath(value).as_posix() != value):
             raise RecordError("captured JUnit file identities must be normalized paths inside the checkout")
     return paths
@@ -1042,7 +1139,8 @@ def read_junit_paths(out, run, arts, broken):
 def case_identity(case, root=None, projects=frozenset(), paths=None):
     """A reporter may write absolute `file` paths; inside the run's checkout they compare relative,
     so the same test in a head checkout and a base worktree is still the same case. Aliases outside
-    that lexical root use only the validated capture-time PATHS, never current symlink targets."""
+    that lexical root use only the validated capture-time PATHS, never current symlink targets.
+    New captures bind every file spelling; legacy captures bind external absolute aliases only."""
     file = case.get("file", "")
     if paths and file in paths:
         file = paths[file]
@@ -1090,6 +1188,7 @@ class _CaseIndex:
     """
     def __init__(self, runs, paths, selectors):
         self.selectors = frozenset(selectors)
+        self.legacy_gaps = mixed_junit_paths(runs.values())
         self._selected = {}
         self._related = {}
         self._identities = {}
@@ -1476,9 +1575,12 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
 
     def before_results():
         # The same test's result without the change: each usable base run that holds it once.
+        if run["id"] in index.legacy_gaps:
+            return []
         return [(r["id"], cases[0]["status"]) for r in runs.values()
                 if r.get("label") == "base" and r.get("level") == check["level"]
                 and r.get("commit") == meta.get("base") and r["id"] not in invalid
+                and r["id"] not in index.legacy_gaps
                 for cases in [same_test(r)] if len(cases) == 1]
 
     cited = index.identity(run, case)
@@ -1511,6 +1613,7 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         # A mutant run on an unchanged checkout broke nothing: its failure is a head failure.
         counter = [r for r in runs.values()
                    if r.get("level") == check["level"] and r["id"] not in invalid
+                   and run["id"] not in index.legacy_gaps and r["id"] not in index.legacy_gaps
                    and ((r.get("label") == "base" and r.get("commit") == meta.get("base"))
                    or (r.get("label") == "mutant" and r.get("commit") == meta["head"] and r.get("dirty")
                        and "base" in meta))]
@@ -1556,8 +1659,11 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if skipped:
         return "weak", f"{check['test']} did not pass in {', '.join(skipped)}; skipped is not a pass"
     statuses = [(r["id"], "passed") for r in head_runs if r["id"] not in invalid
+                and r["id"] not in index.legacy_gaps
                 for cases in [same_test(r)] if len(cases) == 1 and cases[0]["status"] == "passed"]
     unusable = [invalid[r["id"]] for r in head_runs if r["id"] in invalid]
+    unusable.extend(index.legacy_gaps[r["id"]] for r in head_runs
+                    if r["id"] in index.legacy_gaps and r["id"] not in invalid)
     if unusable:
         return "weak", "; ".join(unusable)
     if check["level"] == "e2e" and len(statuses) < MIN_E2E_REPEATS:
@@ -1596,8 +1702,8 @@ def _proof_status(check, criterion, record, runs, invalid, index, status):
             return "weak", f"{r['id']} recorded no proof report for theorem {name}; capture it with --proof-report"
         if theorem is None:
             return "weak", f"{r['id']}'s proof report has no theorem {name}"
-        if flat_text(theorem["statement"]) != flat_text(declared[name]):
-            return "weak", f"theorem {name} in {r['id']} states {flat_text(theorem['statement'])!r}, not the declared statement"
+        if not same_proof_statement(declared[name], theorem["statement"], r["proofs"]["checker"]):
+            return "weak", f"theorem {name} in {r['id']} states {theorem['statement']!r}, not the declared statement"
         allowed = PROOF_AXIOMS.get(r["proofs"]["checker"], ())
         extra = [a for a in theorem["axioms"] if a not in allowed]
         if extra:

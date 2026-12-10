@@ -17,11 +17,12 @@ The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
 argv, exit code, duration, the combined stdout/stderr log, and the parsed
 JUnit XML at PATH. Results the agent types by hand are never evidence.
-An absolute JUnit file path outside the checkout's lexical root is resolved
-once here. Its mapping to a path inside the checkout is stored in a hashed
-`junit_paths_artifact`, bound to the raw XML and checkout root; later evaluation
-does not read checkout symlinks. Unresolvable paths keep the run but make it
-unusable. Ordinary relative and root-contained absolute paths need no mapping.
+Every nonempty JUnit file path is bound once here, including relative paths,
+parent traversals and symlinks inside the checkout. Its mapping to a path inside
+the checkout is stored in a hashed version-2 `junit_paths_artifact`, bound to
+the raw XML, checkout root and command cwd; later evaluation does not read
+checkout symlinks. Unresolvable or ambiguous paths keep the run but make it
+unusable. Runs without file attributes need no mapping artifact.
 
 Dirty: a changed tracked file, or an untracked file the repository does not
 ignore (a test or source file not committed yet), makes the run dirty, and a
@@ -39,8 +40,10 @@ Freshness: the JUnit file and every collected file must have been written
 after the command started and differ from their pre-run filesystem snapshot.
 Unchanged recent files are not reused. A per-checkout lock serializes captures;
 JUnit and media are copied before the record lock so their parsed and hashed
-bytes agree. The checkout and explicit overlays are checked again after the
-command, and after every run, finished or timed out, its non-detached process group
+bytes agree. The record and requested evidence destinations are checked for
+writability before starting the command; storage failures that arise during
+execution can still prevent recording. The checkout and explicit overlays are
+checked again after the command, and after every run, finished or timed out, its non-detached process group
 is killed, so no background child outlives the capture. `--collect` registers
 new screenshots (.png .jpg .jpeg .webp), videos (.webm .mp4 .mov) and traces
 (.zip) under DIR as artifacts of this run, e.g. Playwright's `test-results/`.
@@ -140,7 +143,7 @@ from vrecord import (  # noqa: E402
     GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit, git_env,
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
-    tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children,
+    tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children, safe_artifact_path,
     parse_json, parse_proofs, produced_by, demo_spec_only, demo_spec_reason,
 )
 from junit import parse_junit  # noqa: E402
@@ -1002,6 +1005,50 @@ def register_demo(out, record, run, raw, manifest, collected, problem, scratch, 
     return problem
 
 
+def check_capture_storage(out, args):
+    """Refuse known storage failures before executing a command whose results could be lost.
+
+    Probe every kind this invocation may register: a JUnit file may need a path
+    snapshot, and collection may discover any supported media kind. The check
+    cannot reserve future disk space or prevent later permission/path changes.
+    """
+    kinds = {"log"}
+    if args.junit:
+        kinds.update(("junit", "other"))
+    if (args.level == PERF_LEVEL or args.overlay or args.label == "mutant" or args.proof_report
+            or args.scenario_results or args.demo_results or args.demo_spec):
+        kinds.add("other")
+    if args.output:
+        kinds.add("output")
+    if args.collect:
+        kinds.update(MEDIA_SUFFIXES.values())
+    created = []
+    try:
+        evidence = out / "evidence"
+        if evidence.is_symlink() or not evidence.is_dir():
+            raise RecordError(f"{evidence}: expected an evidence directory without symlinks")
+        # Saving verification.json needs a writable output root as well.
+        directories = [out, evidence]
+        for kind in sorted(kinds):
+            directory = safe_artifact_path(out, f"evidence/{kind}/.capture-preflight").parent
+            if not directory.exists():
+                directory.mkdir()
+                created.append(directory)
+            directories.append(directory)
+        for directory in directories:
+            with tempfile.TemporaryFile(dir=directory) as probe:
+                probe.write(b"capture storage check\n")
+                probe.flush()
+                os.fsync(probe.fileno())
+    except (OSError, RecordError) as exc:
+        raise RecordError(f"{out}: cannot write evidence ({exc}); command was not started", code=2) from exc
+    finally:
+        # Preflight adds no evidence or permanent directories, including on refusal.
+        for directory in reversed(created):
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+
+
 def capture(args):
     ports = normalize_port_names(getattr(args, "port", ()))
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
@@ -1057,10 +1104,7 @@ def capture(args):
             scenario_path(cwd, name)
     # The command's results are lost if they cannot be written, so find that out before running it.
     with locked(out):
-        try:
-            tempfile.TemporaryFile(dir=out / "evidence").close()
-        except OSError as exc:
-            raise RecordError(f"{out}: cannot write evidence ({exc})", code=2) from exc
+        check_capture_storage(out, args)
     with capture_lock(cwd, args.timeout) as lock_fd:
         checkout = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
         with isolated_environment(checkout, ports) as environment:
@@ -1255,7 +1299,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                       f"({wall:.1f}-{ended:.1f})")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
-                junit_paths = capture_junit_paths(results, str(own))
+                junit_paths = capture_junit_paths(results, str(own), str(cwd))
                 if any(path is None for path in junit_paths.values()):
                     junit_path_problem = ("a JUnit file identity could not be bound to the checkout; "
                                           "capture again with paths inside the checkout in a new output directory")
@@ -1361,6 +1405,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                                run=run_id, commit=commit)["id"]
                 if results is not None:
                     run["junit"] = results
+                    run["junit_paths_version"] = 2
                 if junit_problem:
                     run["junit_problem"] = junit_problem
                 if captured_junit is not None:
@@ -1368,7 +1413,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
                 if junit_paths:
                     kept = scratch / "junit-paths.json"
-                    kept.write_text(json.dumps({"root": str(own), "junit_sha256": sha256_file(captured_junit),
+                    kept.write_text(json.dumps({"version": 2, "root": str(own), "cwd": str(cwd),
+                                                "junit_sha256": sha256_file(captured_junit),
                                                 "paths": junit_paths}), encoding="utf-8")
                     run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,
                                                                     run=run_id, commit=commit,

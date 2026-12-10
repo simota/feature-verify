@@ -167,6 +167,7 @@ def validate_rules(rules, uid, systems):
             require(isinstance(screen, dict) and set(screen) == {"system", "screen"},
                     f"{uid}.{rid}.{part}: expected system and screen")
             text(screen["screen"], f"{uid}.{rid}.{part}.screen")
+            text(screen["system"], f"{uid}.{rid}.{part}.system")
             require(screen["system"] in systems, f"{uid}.{rid}.{part}: unknown system")
             screens.append((screen["system"], screen["screen"]))
         require(len(set(screens)) == len(screens), f"{uid}.{rid}: screen, after and unless must differ")

@@ -73,11 +73,18 @@ python3 $S/contract_check.py out      # 0 ok, 1 lists each violation, 2 unreadab
 python3 $S/contract_check.py out --json > gate.json  # the same result as one feature-verify-gate/1 object, for CI
 ```
 
+Before starting a captured command, the recorder checks that the output root
+and each evidence directory that invocation may use can accept a short write.
+A known obstruction is refused with exit code 2 before the test runs; existing
+evidence remains intact. This check cannot prevent storage failures or path
+changes that occur after execution starts. Optional progress diagnostics do not
+decide whether a completed record save or captured run succeeded.
+
 | Script | Owns |
 |---|---|
 | `record.py` | Creating the record, pinning commits and optional required-use-case mode (`--previous <old out>` pins the output directory a new one replaces, with its record's SHA-256 and verdicts); merging criteria and immutable use-case plans. Every merge prints its effect: each criterion whose verdict it moves (`Unverified → Partial`, with each level's status) and the gate violations it adds and resolves; `merge --dry-run` checks a fragment and prints that effect without writing, and statement or expectation text that would leak internal detail into the client summary is refused while it can still be reworded |
 | `diff_profile.py` | The diff profile `record.py init --profile auto` pins when the requester asks for a lighter check: each file `git diff <base> <head>` lists classified by fixed rules (screens, config and dependencies, schema, tests, documents, styles, logic; unknown files count as screens), and the output-wide requirements those surfaces need (use cases, the output's before/after screenshot and video, a schema snapshot pair). `contract_check.py` classifies the pinned files again and compares them with `git diff` |
-| `run_capture.py` | Running a test command in an isolated per-capture environment; the run record, log, JUnit and fresh media. `--proof-report` keeps a proof checker's report of each theorem's statement and axioms beside its JUnit. Repeatable `--port NAME` allocates leased local ports for application/runner configuration. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. JUnit path aliases are fixed in hashed evidence when captured, so deleting a checkout or changing a symlink cannot change the verdict. Each collected file is listed with the test case that attached it, read from the JUnit's `[[ATTACHMENT|path]]` lines (Playwright's JUnit reporter writes them). For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
+| `run_capture.py` | Running a test command in an isolated per-capture environment; the run record, log, JUnit and fresh media. `--proof-report` keeps a proof checker's report of each theorem's statement and axioms beside its JUnit. Repeatable `--port NAME` allocates leased local ports for application/runner configuration. `--use-case` / `--scenario-results` capture a test-written scenario manifest, same-entity actual values and same-run recordings/output. Every nonempty JUnit file spelling is bound to the checkout in a complete versioned snapshot, including relative paths and internal symlinks. Unbound or ambiguous paths keep the run and raw evidence but cannot count; deleting the source checkout or changing a symlink cannot change a complete captured identity. Each collected file is listed with the test case that attached it, read from the JUnit's `[[ATTACHMENT|path]]` lines (Playwright's JUnit reporter writes them). For a feature without a screen, a probe at head and base: `--level output` keeps the files it wrote, `--level perf` times repeated runs (wall, CPU, peak memory, the command's own metrics) |
 | `progress.py` | `progress.html`: named phases with recorded and outstanding items, running captures with elapsed and expected time, estimated run time left, and links to the dashboard, client summary and test report with their source-record freshness. The reader controls automatic updates, manual updates and retries. Rewritten on every save of the record, by `render.py`, and by a watcher process every 5 s while `run_capture.py` runs a command (none for perf, so timings stay undisturbed); `record.py init --open` or `progress.py out --open` opens it. Counts only: the gate decides what is verified |
 | `run_environment.py` | Internal helper for `run_capture.py`: unique checkout/capture namespaces, private temporary/profile directories, scoped child environment and per-user host port leases; leases outlive the command's process group and are released when capture unwinds |
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
@@ -363,6 +370,14 @@ Missing or changed artifacts also prevent deleting or editing existing evidence
 citations until their integrity is restored; new citations and explanations can
 still be added.
 
+Fixed performance budgets compare numbers in the same exact decimal domain as
+the evaluator. A large integer and float that Python considers equal cannot
+silently replace different limits; equal decimal values such as `1` and `1.0`
+still match. Proof reports keep literal text, comments and layout-sensitive
+forms exact. Ordinary plain Lean printer wrapping remains supported; other
+checker names require identical statement text. This audits the captured text,
+not arbitrary Lean syntax or a wrapper's honesty (see the proof reference).
+
 Hashes detect changed evidence relative to the record; they are not signatures
 or an independent attestation. A party that can edit both the record and the
 files can fabricate a self-consistent bundle. Use a trusted local or disposable
@@ -390,350 +405,6 @@ make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
 Behaviour cases for the skill text itself live in `evals/cases.json`
 (see `evals/README.md`); they run against a model only on request.
 
-### Performance measurements
-
-The [2026-11-04 optimization report](docs/performance-20261104.md) records the
-comparison conditions, accepted changes, rejected candidates and verification
-limits. Synthetic timings are not application response-time guarantees.
-
-Most benchmarks below compare two revisions the same way: run the same script
-for both revisions, keep the workload options identical, run the commands
-sequentially without other tests, and compare the digests named for the
-benchmark before interpreting medians and individual samples. This applies as
-written to the evaluation, perf, scenario, artifact-registration, base-copy,
-video-track, image, PNG-filter and demo-subtitle benchmarks; the perf, scenario,
-artifact-registration, base-copy, video-track and PNG-filter benchmarks use the
-new checkout's script for both. The others state their own steps.
-
-Run `python3 scripts/benchmark.py` to measure evidence evaluation with 1,000
-JUnit cases in each of three captured runs and 50 proof checks, plus equality
-and display-diff comparisons of two 1280×720 pictures. It uses only Python's
-standard library and Git, creates disposable local evidence, and prints JSON
-with all five timing samples and their medians. Setup and capture are excluded
-from the timings; evaluation still validates the record, hashes every artifact
-and reparses captured JUnit on every sample. Image equality is measured with
-both empty and populated decode caches; display differences use populated caches.
-The operating system's file cache is not cleared. These are synthetic
-workloads, not estimates of application test, browser, or video-encoding time.
-
-To compare revisions, pass
-`--scripts /absolute/path/to/checkout/skills/feature-verify/scripts` for each, keep
-the machine as well as `--cases`, `--checks`, and `--samples` identical, and
-check that both `evaluation_digest` and `image_diff_digest` match.
-
-Case lookup uses an index local to each evaluation, with additional memory
-proportional to the matching requested selectors and cases with a selected
-name and class. Every case is scanned for selector matches; only these identity
-candidates need path normalization. Candidates include uncited repeats and base
-runs even when their raw paths or project spellings differ. No
-verification results or evidence-integrity checks are cached across evaluations.
-
-For sparse and dense JUnit citations, run `python3 scripts/benchmark_case_index.py`.
-It captures three runs with 3,000 cases each, then measures 50 citations and a
-control citing every case. Checks are distributed over at most 50 criteria.
-Use one absolute `--fixture` directory for both
-revisions so the captured files, commits, timestamps and input record are identical:
-
-```sh
-python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
-  --cases 3000 --checks 50 --samples 7 \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/cases-before.json
-python3 scripts/benchmark_case_index.py --fixture /absolute/path/to/case-fixture \
-  --cases 3000 --checks 50 --samples 7 \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/cases-after.json
-```
-
-Run the same new benchmark script sequentially for both revisions without other
-tests running. Compare `record_digest` and each scenario's `input_digest`,
-`check_digest` and `evaluation_digest` before interpreting the medians and samples.
-`index_and_checks` measures index construction and check evaluation after evidence
-validation; `evaluation` also includes record validation, all artifact hashes and
-JUnit reparsing on every sample. Both exclude record loading, fixture capture and
-rendering. `case_identity_calls` is counted separately, outside the timers. The
-fixture is generated only once and can be reused with different citation counts;
-changing `--cases` requires a new fixture directory.
-
-For budgeted performance checks, run `python3 scripts/benchmark_perf.py`.
-The main synthetic workload evaluates 50 checks of one probe, with 20 head
-and 20 base runs, 10 samples per run and three metrics including a derived
-quotient. Two smaller controls preserve known regressions when another run
-uses a different machine or omits a metric. The timings cover the performance
-comparison helper only; they exclude capture, record validation, evidence
-hashing and rendering.
-
-```sh
-python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/perf-before.json
-python3 scripts/benchmark_perf.py --checks 50 --runs 20 --repetitions 10 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/perf-after.json
-```
-
-Compare each scenario's input and result digests. `--runs` sets the number of head runs and the number of base runs in the main
-workload; `--repetitions` sets samples per run, while `--samples` sets timing
-repetitions.
-
-A fully comparable metric reuses its pooled comparison instead of repeating
-the same statistics in the per-machine regression search. Mixed machines or
-missing metric values still trigger that search, preserving any failure proved
-by a comparable subset. Each later check evaluates its samples again.
-
-For the scenario and report paths, run `python3 scripts/benchmark_scenarios.py`.
-Its default workload captures three scenario runs with 1,000 JUnit cases and 50
-API checkpoints each, plus a before/after pair of schema snapshots with 100
-tables, 20 columns and 20 foreign keys per table. It measures complete evidence
-evaluation (including loading the record), rendering both HTML pages, and schema
-validation separately. The synthetic scenario intentionally omits reviewed
-videos and remains Partial; the benchmark checks that both head attempts and the base
-attempt retain valid evidence. Capture and digest comparisons are outside the
-timed sections.
-
-To compare revisions against exactly the same evidence, keep the same absolute
-`--fixture` directory:
-
-```sh
-python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/before.json
-python3 scripts/benchmark_scenarios.py --fixture /absolute/path/to/scenario-fixture \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/after.json
-```
-
-The first command creates the fixture; later commands reuse it without changing
-its record. Keep `--cases`, `--checkpoints`, `--tables` and `--samples` identical,
-and compare `record_digest`, `evaluation_digest`, `dashboard_digest`,
-`summary_digest`, `gate_digest` and `schema_digest`. A fixture with different settings
-or a changed record is rejected. Without `--fixture`, temporary evidence is removed
-after the run.
-
-Checkpoint selectors are indexed once per scenario evaluation, retaining ambiguity
-when multiple JUnit cases match. During one render, the gate, navigation and ER
-diagrams share one schema read, and the use-case results are evaluated once for
-both verdict ceilings and display. Every later evaluation or render verifies the
-evidence again.
-
-To include test execution and evidence capture, run
-`python3 scripts/benchmark_capture.py` with a shared absolute fixture directory:
-
-```sh
-python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/before.json
-python3 scripts/benchmark_capture.py --fixture /absolute/path/to/capture-fixture \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/after.json
-```
-
-Use the same new benchmark script for both revisions. The timed operation includes
-the synthetic test subprocess, Git checks, fresh-file capture, attachment
-registration, hashing, locking and record persistence. Record initialization and
-verification are outside the timer. The benchmark checks saved scenario evidence
-against its plan and manifest, and compares a digest of stable result fields;
-generated run tokens are verified through their evidence bindings. Keep `--cases`,
-`--checkpoints` and `--samples` identical. CPU totals include the parent and its
-completed children. Allocation measurements run separately from ordinary timing.
-The reported RSS covers the entire worker lifetime, including setup and validation;
-use `--memory-samples 0` in fresh workers over an existing fixture for untraced RSS.
-
-For how soon a unit or e2e capture notices that its test command ended, run
-`python3 scripts/benchmark_wait.py`. It runs short commands (`true`, a bare
-Python start, 30 ms and 200 ms sleeps, a shell with a background child) through
-`run_capture.execute` 40 times each and prints the mean, P50, P95, P99 and
-maximum wall time, the recorder's own CPU time per call and its peak RSS, plus
-one 0.3 s timeout. The command's own run time is inside every sample, so only
-the difference between revisions is the recorder's overhead.
-
-```sh
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/base/skills/feature-verify/scripts
-python3 scripts/benchmark_wait.py --scripts /absolute/path/to/updated/skills/feature-verify/scripts
-```
-
-On Linux the capture waits on a pidfd, which becomes readable the moment the
-command exits; elsewhere, without `os.pidfd_open`, or for a timeout `poll(2)`
-cannot take (non-finite, negative or over about 24 days), it uses
-`Popen.wait(timeout)`, whose polling sleeps grow to 50 ms. The timeout bound,
-exit codes and process-group handling are the same on both paths.
-
-For batches of captured evidence files, run
-`python3 scripts/benchmark_artifact_registration.py`. The default workload registers
-2,000 small log files while preserving three orphan files left by an interrupted
-writer. `--existing` adds previously registered artifacts outside the timer. The
-timings include ID allocation, exclusive file creation, copying and SHA-256 hashing;
-they exclude fixture setup, record locking/saving, cleanup and integrity assertions.
-
-```sh
-python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/registration-before.json
-python3 scripts/benchmark_artifact_registration.py --artifacts 2000 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/registration-after.json
-```
-
-Compare `input_digest` and `artifacts_digest`. The result digest covers artifact IDs, paths, kinds,
-sizes and hashes; timestamps and absolute source paths are omitted. Every copied
-file is checked again outside the timer.
-
-Capture, manual media and keyframe batches share an ID allocator only within their
-locked registration transaction. It finds the maximum recorded artifact ID once,
-then advances after successful registrations. Changes from nested or direct
-registrations, rollback, or a failed copy refresh that record index. Every candidate
-ID is still checked against the evidence directories, so interrupted captures and
-other new orphan files remain protected independently of directory timestamp
-precision. Exclusive creation, symlink rejection, file hashes and rollback still
-apply to every registration. No allocation state is written into the record or
-reused by a later transaction.
-
-For base runs that copy many test files from head, run
-`python3 scripts/benchmark_base_copies.py`. It creates two real Git fixtures with
-1,000 distinct head blobs each: conventionally named test copies, and changed
-sources identified by a JUnit basename report. Both measure the matching-copy
-checks and separately confirm that an altered last file is rejected and accepted
-again after restoration. Fixture setup, copying, checkout/index snapshots and
-digest checks are outside the measured sections.
-
-```sh
-python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/copies-before.json
-python3 scripts/benchmark_base_copies.py --files 1000 --samples 5 \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/copies-after.json
-```
-
-Keep `--files` and `--samples` identical and compare each fixture's
-`input_digest`, `accepted_digest` and `result_digest`. The operating system's
-file cache is not cleared.
-
-Copy checks read raw blobs through one Git batch process per check, using pinned
-object IDs so filenames never enter the batch protocol. Each blob is consumed
-before requesting the next, keeping memory proportional to one file. The checks
-still compare actual bytes, allow only the pinned head's checkout conversion
-when raw bytes differ, and enforce regular-file and executable-bit requirements.
-Each later check opens a fresh reader and rereads the working copies.
-
-For complete reports that repeat image comparisons, run
-`python3 scripts/benchmark_report_images.py`. It captures synthetic e2e results and
-1280×720 before/after screenshots, then measures both HTML pages for 12 criteria
-sharing one image pair. Add `--unique-pairs` for a control with a separate pair per
-criterion. The fixture omits reviewed video evidence, so its missing-evidence
-gate messages and the criteria's verification results are included in the
-equivalence checks.
-
-```sh
-python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/report-images-before.json
-python3 scripts/benchmark_report_images.py --fixture /absolute/path/to/report-image-fixture \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/report-images-after.json
-```
-
-Run the same new script sequentially with identical workload options and the same
-absolute fixture directory. Compare the record, evaluation, gate, dashboard and
-summary digests before interpreting timings. Capture and digest comparisons are
-outside the timer; evidence validation and both HTML writes remain inside it.
-The operating system's file cache is not cleared.
-
-Within one report's comparison section, repeated ordered image pairs reuse their
-pixel differences and encoded difference image. This cache has a separate 16 MiB
-budget, including its retained keys and result metadata; oversized entries are
-not retained. Criterion-specific viewer IDs, captions and markup are regenerated.
-The cache is discarded after the section is rendered, so the next report still
-checks every file and cannot reuse an earlier report's evidence validation.
-
-For isolated report citation and base-test source checks, run
-`python3 scripts/benchmark_report_indexes.py`. The default synthetic inputs contain
-3,000 JUnit cases, 150 citations with two selector spellings each, and 3,000
-artifacts with direct and derived citations. A separate real Git fixture measures
-both rejection of a changed test source from base and acceptance of its exact
-head copy, with many cases sharing the same file. Setup and digest checks are
-outside the timed sections.
-
-Run the same script for both revisions with `--scripts` pointing to each checkout,
-keep `--cases`, `--citations`, `--artifacts` and `--samples` identical, and compare
-all `*_digest` values before comparing timings. These helper timings exclude
-complete capture, evidence validation and full-page rendering; use the scenario
-benchmark above to measure the complete report. Citation indexes are local to
-one render and retain citation order and duplicate-case behavior. Base-test path
-lookups are shared only within one check; later checks resolve paths again and
-still compare each reported source against the pinned head.
-
-For PNG decoding and the report's difference view, run
-`python3 scripts/benchmark_images.py`. Its four synthetic 1280×720 image pairs
-cover changes across the whole image, small separate patches, visible alpha
-changes alongside invisible colour changes, and indexed palettes. It measures
-decoding both images with an empty decode cache, then comparison, composite PNG
-generation and `render.pixel_diff` HTML fragments with populated decode caches.
-The HTML timing covers one difference view, not a complete verification report.
-
-Use the same script for both revisions:
-
-```sh
-python3 scripts/benchmark_images.py \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/images-before.json
-python3 scripts/benchmark_images.py \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/images-after.json
-```
-
-Keep `--width`, `--height` and `--samples` identical and compare each case's
-`input_sha256`, `decoded_sha256`, `comparison_sha256`, `composite_sha256` and
-`html_sha256`. Fixture generation, cache preparation and digest
-checks are outside the measured sections; the operating system's file cache is
-not cleared. Both images must fit in the bounded decode cache for warm timings.
-
-Image comparisons count visible differences a row at a time, group adjacent
-changed cells once, and draw contiguous changed or translucent spans in bulk.
-Palette and greyscale transparency conversion uses fixed-size byte tables.
-These operations preserve the decoded evidence, pixel counts, region geometry
-and generated PNG/HTML content; PNG integrity checks and decode/cache limits
-remain in place.
-
-To include PNG scanline reconstruction, run
-`python3 scripts/benchmark_png_filters.py`. It uses an independent scalar encoder
-to create screen-like and noisy 1280×720 RGBA pairs with each of the five PNG
-filters and a mix of filters. In addition to the image benchmark's timings and
-digests, it measures `render.pixel_diff` with an empty decode cache, so decoding
-cost is included in that difference-view timing. Decoded pixels must match the
-original fixture bytes, and cold and warm HTML fragments must be identical.
-
-```sh
-python3 scripts/benchmark_png_filters.py \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts > /absolute/path/to/filters-before.json
-python3 scripts/benchmark_png_filters.py \
-  --scripts /absolute/path/to/updated/skills/feature-verify/scripts > /absolute/path/to/filters-after.json
-```
-
-Keep `--width`, `--height`, `--samples`, `--patterns` and `--filters` identical
-and compare all of the image benchmark's digest fields. The
-`--patterns screen noise` and `--filters none sub up average paeth mixed`
-defaults include unchanged paths as controls.
-
-Sub and Up filters reconstruct bytes in blocks of at most 4,096 bytes, using
-integer operations without carries between channels. Small rows retain scalar
-reconstruction. Paeth reuses the preceding row when its residuals are all zero,
-or reduces to Sub after a zero row; other Paeth rows retain the general predictor.
-The block size bounds temporary integers independently of image width, and the
-existing PNG validation, decode and cache budgets still apply.
-
-For video-caption and narration lookup, run
-`python3 scripts/benchmark_video_tracks.py`. The default synthetic record contains
-200 videos with 20 keyframes each, repeated observations, contact sheets, uncited
-videos, and current, stale and broken narrations. It measures `video_tracks`
-alone; fixture construction and input/output digest checks are outside the timer.
-
-```sh
-python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/base/skills/feature-verify/scripts
-python3 scripts/benchmark_video_tracks.py --videos 200 --frames 20 --samples 7 \
-  --scripts /absolute/path/to/head/skills/feature-verify/scripts
-```
-
-Compare `input_digest` and `video_tracks_digest`. Caption indexes live
-only for one call, so later renders still use updated observations, evidence
-integrity results and narration metadata.
-
-For demo subtitle generation, run `python3 scripts/benchmark_demo_cues.py`.
-It covers small, normal and large checkpoint timelines, including simultaneous
-checkpoints, and compares cues, ASS and WebVTT digests. Its timings cover cue
-generation, excluding fixture preparation, output checks and video encoding.
-Compare its input and output digests.
-Allocation measurements are separate from wall and CPU samples.
-
-For data-flow diagrams, run `python3 scripts/benchmark_flow.py`. The default
-workloads include zero and one transition, and 5, 50 and 199 transitions with
-short and long labels. It verifies the complete SVG and that all nodes and
-transitions remain present. `--batch` can reduce timer noise for small diagrams;
-with a batch greater than one, the reported percentiles describe a batch, not
-one render. Compare the same parameters and output digests with each revision's
-`--scripts`; these measurements exclude full report generation and browser work.
+Benchmarks and regression replays live in the repository-root scripts directory: `benchmark*.py`,
+`verify_contract_identity.py`, `check_path_snapshot_model.py` (each script's docstring and `--help`).
+Removed measurement reports and study archives: `git log --diff-filter=D --stat -- docs evals/reliability`.

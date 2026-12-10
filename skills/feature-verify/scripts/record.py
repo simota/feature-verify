@@ -54,6 +54,7 @@ Exit codes: 0 written (or, with --dry-run, would be written), 1 fragment refused
 2 unreadable input.
 """
 import argparse
+from fractions import Fraction
 import os
 from pathlib import Path
 import sys
@@ -170,13 +171,37 @@ def check_expected_first(c, prior, earlier):
             raise RecordError(f"{c['id']}: an observation's expected must repeat expected[{key}] verbatim")
 
 
+def same_budget(first, second):
+    """Compare validated budgets in the evaluator's recorded-decimal number domain.
+
+    Python considers some large integer/float pairs equal even though their JSON
+    decimal values differ. Re-sending such a pair must not change a fixed limit or
+    regression budget. Equal decimal values such as 1 and 1.0 remain compatible.
+    """
+    if first.keys() != second.keys():
+        return False
+    for name, rule in first.items():
+        other = second[name]
+        if rule.keys() != other.keys():
+            return False
+        for key, value in rule.items():
+            candidate = other[key]
+            # Validated same-typed finite numbers have equal decimal values iff
+            # they compare equal. Only cross-type comparisons need conversion.
+            if key in ("max_regression", "limit") and type(value) is not type(candidate):
+                value, candidate = Fraction(str(value)), Fraction(str(candidate))
+            if value != candidate:
+                return False
+    return True
+
+
 def check_budget_first(c, prior, runs):
     """A budget is set before anything is timed, like an expectation before any image is opened:
     one chosen after seeing the numbers would fit them."""
     if "budget" not in c:
         return
     if prior and "budget" in prior:
-        if c["budget"] != prior["budget"]:
+        if not same_budget(c["budget"], prior["budget"]):
             raise RecordError(f"{c['id']}: budget is recorded and cannot change")
         return
     if any(run["level"] == PERF_LEVEL for run in runs):

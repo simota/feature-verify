@@ -123,7 +123,7 @@ class Drawing(unittest.TestCase):
                 self.assertIn(f'<li class="mayBreak"><b>{may}</b>: RL-002</li>', page)
                 self.assertIn('<li class="breaks">', page)
                 self.assertIn(path.replace(">", "&gt;"), page)
-                self.assertEqual(len(re.findall(r'<pre class="sc-source">---\ntitle: ', page)), 2)
+                self.assertEqual(len(re.findall(r'<pre class="sc-source" tabindex="0">---\ntitle: ', page)), 2)
                 self.assertIn("class s1 breaks", page)
 
 

@@ -110,9 +110,10 @@ demo: ## build a verified output from a throwaway app and gate it (DEMO_LANG=en 
 test: ## run the offline tests (git and python3 only; no browser, no ffmpeg)
 	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v
 
-check: test ## verify the skill is self-contained and internally consistent
+check: test ## verify the skill is self-contained, stdlib-only and internally consistent
 	@cd $(call shell_quote,$(REPO)) || exit 1; fail=0; skill=$(call shell_quote,$(SKILL)); \
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_doc_refs.py || fail=1; \
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_stdlib_only.py || fail=1; \
 	for f in "$$skill"/reference/*.md; do \
 	  [ -e "$$f" ] || continue; b=$$(basename "$$f"); \
 	  grep -qF "$$b" "$$skill/SKILL.md" || { echo "MISS reference/$$b exists but SKILL.md never names it" >&2; fail=1; }; \

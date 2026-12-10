@@ -71,6 +71,21 @@ def contrast(foreground, background, canvas="rgb(255,255,255)"):
     return (values[1] + 0.05) / (values[0] + 0.05)
 
 
+class PopupContextPending(Exception):
+    """The selected target has no default V8 execution context yet."""
+
+
+def observe_until(read, accepts, message, timeout=8):
+    """Poll browser observations without evaluating a string inside the page's CSP."""
+    deadline = time.monotonic() + timeout
+    value = read()
+    while not accepts(value) and time.monotonic() < deadline:
+        time.sleep(0.05)
+        value = read()
+    require(accepts(value), "%s; last observation: %r" % (message, value))
+    return value
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     """Keep stdlib file serving, adding the byte ranges native media needs."""
 
@@ -500,6 +515,7 @@ class Review:
         self.expect(page.locator("#AC-050")).to_be_visible()
         jump.focus()
         jump.select_option("evidence")
+        self.expect(jump).to_be_focused()
         jump.press("Tab")
         self.expect(page.locator('[data-act="jump"]')).to_be_focused()
         page.keyboard.press("Tab")
@@ -842,7 +858,7 @@ class Review:
         self.expect(page.locator("#progress-content")).to_have_attribute("data-updated", updated)
         return {"focused_content_deferred": True, "applied_after_focus_left": True, "context_mismatch_rejected": True}
 
-    def progress_file(self, page, context, denied=False):
+    def progress_file(self, page, context, denied=False, version="after"):
         if not denied:
             # Read-only event observations survive this test's same-origin
             # reload in window.name. They help separate saved coordinates,
@@ -873,7 +889,7 @@ class Review:
         page.clock.install()
         navigations = []
         page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
-        page.goto((self.root / "after/mixed-ja/progress.html").as_uri())
+        page.goto((self.root / version / "mixed-ja/progress.html").as_uri())
         toggle, refresh = page.locator("#progress-toggle"), page.locator("#progress-refresh")
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         count = len(navigations)
@@ -901,11 +917,19 @@ class Review:
             page.locator("#progress-updates").get_attribute("data-update-waiting"))
         page.locator("#phase-run").evaluate("e=>e.scrollIntoView({block:'start'})")
         # Keep the reading position while activating the persistent toolbar by
-        # keyboard. The page must restore both focus and scroll after reload.
+        # keyboard. Its status text can change height on reload, so preserve the
+        # content's viewport position rather than a document scroll coordinate.
         refresh.evaluate("button=>button.focus({preventScroll:true})")
-        scroll = page.evaluate("scrollY")
-        reading_top = page.locator("#phase-run").evaluate("section=>section.getBoundingClientRect().top")
-        require(scroll > 100, "The local refresh test must exercise a nonzero reading position")
+        self.expect(refresh).to_be_focused()
+        def position():
+            return page.evaluate("""() => ({scrollX, scrollY,
+              reading_top:document.querySelector('#progress-results').getBoundingClientRect().top,
+              toolbar_height:document.querySelector('#progress-updates').getBoundingClientRect().height,
+              anchors:[...document.querySelectorAll('#progress-content section[id]')]
+                .map(section=>({id:section.id,top:section.getBoundingClientRect().top}))})""")
+        before = position()
+        count = len(navigations)
+        require(before["scrollY"] > 100, "The local refresh test must exercise a nonzero reading position")
         page.evaluate("() => window.__reviewReloadTrace('before-keyboard-refresh',{})")
         with page.expect_navigation(wait_until="load"):
             # Locator.press focuses the element again without preventScroll;
@@ -913,24 +937,19 @@ class Review:
             page.keyboard.press("Enter")
         self.expect(refresh).to_be_focused()
         self.expect(toggle).to_have_attribute("aria-pressed", "true")
-        page.evaluate("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
-        after_scroll = page.evaluate("scrollY")
-        after_reading_top = page.locator("#phase-run").evaluate("section=>section.getBoundingClientRect().top")
-        self.diagnostics.append({"check": "progress-file-reload-controls", "before_y": scroll, "after_y": after_scroll,
-                                 "before_reading_top": reading_top, "after_reading_top": after_reading_top,
+        after = observe_until(position, lambda value: abs(value["reading_top"] - before["reading_top"]) <= 4,
+                              "Manual file refresh lost the reading content's viewport position", timeout=2)
+        require(len(navigations) == count + 1, "Manual file refresh caused an extra navigation")
+        self.diagnostics.append({"check": "progress-file-reload-controls", "version": version,
+                                 "before": before, "after": after,
                                  "events": json.loads(page.evaluate("window.name") or "[]")})
-        # The status message can gain or lose a wrapped line on reload. A saved
-        # section must stay at the same viewport position; absolute scrollY may
-        # correctly change by the resulting document-height difference.
-        require(abs(after_reading_top - reading_top) <= 4,
-                "Manual file refresh moved the reading target: before=%s, after=%s (scrollY %s→%s)"
-                % (reading_top, after_reading_top, scroll, after_scroll))
         toggle.click()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         page.reload()
         self.expect(toggle).to_have_attribute("aria-pressed", "false")
         return {"protocol": "file", "initially_paused": True, "explicit_start": True,
-                "active_link_deferred_reload": True, "manual_reload_focus_reading_position": True, "pause_persisted": True}
+                "active_link_deferred_reload": True, "manual_reload_focus_reading_position": True, "pause_persisted": True,
+                "reading_position": {"target": "#progress-results", "before": before, "after": after}}
 
     def theme_motion(self, page, _context):
         page.goto(self.url())
@@ -987,179 +1006,356 @@ class Review:
                 "magnification": "200%-equivalent reflow; native browser zoom not operated", "long_criteria": 50,
                 "long_runs": self.manifest["cases"]["long-many-ja"]["runs"]}
 
-    def modified_links(self, page, context):
-        diagnostic = {"check": "D20-modified-links", "preconditions": [], "popups": [],
-                      "context_events": [], "opened_pages": [], "dropped_context_events": 0,
-                      "cdp_targets": {"events": [], "dropped_events": 0}}
-        started = time.monotonic()
-        current_step = {"name": "setup"}
-        listeners, page_labels = [], {}
-        cdp = None
+    def _popup_targets(self, browser_session, context_id):
+        response = browser_session.send("Target.getTargets")
+        targets = response.get("targetInfos") if isinstance(response, dict) else None
+        require(isinstance(targets, list) and all(isinstance(item, dict) and
+                isinstance(item.get("targetId"), str) and item["targetId"] and
+                isinstance(item.get("type"), str) for item in targets), "Invalid CDP target list: %r" % response)
+        require(len({item["targetId"] for item in targets}) == len(targets), "Duplicate CDP target IDs")
+        return [item for item in targets if item.get("browserContextId") == context_id]
 
-        def listen(emitter, event, callback):
-            emitter.on(event, callback)
-            listeners.append((emitter, event, callback))
+    def _new_popup_targets(self, targets, previous):
+        return [item for item in targets if item["targetId"] not in previous and
+                item["type"] == "page" and item.get("subtype", "") == ""]
 
-        def context_event(event, observed=None):
-            item = {"event": event, "step": current_step["name"],
-                    "elapsed_ms": round((time.monotonic() - started) * 1000, 3)}
-            if observed is not None:
-                item.update(page=page_labels[id(observed)], url=observed.url[:2048])
-            if len(diagnostic["context_events"]) < 80:
-                diagnostic["context_events"].append(item)
-            else:
-                diagnostic["dropped_context_events"] += 1
+    def _find_popup_target(self, browser_session, context_id, trace, deadline):
+        previous = {item["targetId"] for item in trace["targets_before"]}
+        trace["target_deadline"] = deadline
+        polls = trace.setdefault("target_polls", [])
+        while True:
+            require(time.monotonic() < deadline, "No new popup target within 30 seconds")
+            targets = self._popup_targets(browser_session, context_id)
+            new = self._new_popup_targets(targets, previous)
+            polls.append({"observed_at": time.monotonic(), "targets": targets, "new_normal_pages": new})
+            require(time.monotonic() <= deadline, "Popup target discovered after its deadline")
+            require(len(new) <= 1, "Modified link created multiple new page targets")
+            if new:
+                trace["target"] = new[0]
+                return
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
-        def watch_page(observed, label=None):
-            page_labels[id(observed)] = label or "new-%d" % len(page_labels)
-            context_event("page", observed)
-            listen(observed, "close", lambda *_args: context_event("page-close", observed))
-            listen(observed, "crash", lambda *_args: context_event("page-crash", observed))
-            listen(observed, "framenavigated", lambda frame: context_event("navigation", observed)
-                   if frame == observed.main_frame else None)
+    def _popup_runtime(self, browser_session, context_id, trace, params, deadline):
+        require(time.monotonic() < deadline, "Popup transport deadline expired")
+        if "session_id" not in trace:
+            attached = browser_session.send("Target.attachToTarget", {"targetId": trace["target"]["targetId"], "flatten": False})
+            require(isinstance(attached.get("sessionId"), str) and attached["sessionId"], "Missing popup CDP session")
+            trace["session_id"] = attached["sessionId"]
+        self._popup_command_id = getattr(self, "_popup_command_id", 0) + 1
+        command_id, session_id = self._popup_command_id, trace["session_id"]
+        received = {}
+        command = {"id": command_id, "session_id": session_id, "deadline": deadline, "event_pumps": 0}
+        trace.setdefault("commands", []).append(command)
 
-        def target_info(info):
-            # Keep the identifiers needed to correlate native targets with
-            # contexts; omit potentially large titles and unrelated metadata.
-            return {key: value[:2048] if isinstance(value, str) else value
-                    for key, value in info.items() if key in
-                    ("targetId", "type", "url", "attached", "openerId", "openerFrameId",
-                     "browserContextId", "subtype", "canAccessOpener", "status", "errorCode")}
+        def receive(event):
+            if not isinstance(event, dict):
+                received.update(error="Non-object CDP event", invalid_event=event)
+                return
+            if event.get("sessionId") != session_id:
+                return
+            try:
+                message = json.loads(event["message"])
+                require(isinstance(message, dict), "Non-object nested CDP message")
+                if "id" not in message:
+                    require(isinstance(message.get("method"), str) and message["method"], "Invalid CDP notification")
+                    return  # Protocol notification, not a command response.
+                require(type(message["id"]) is int and message["id"] == command_id, "Unexpected or late CDP response ID")
+                require("reply" not in received, "Duplicate nested CDP response")
+                received.update(reply=message, received_at=time.monotonic())
+            except Exception as error:
+                received.update(error=str(error), invalid_event=event)
 
-        def target_event(event, payload):
-            item = {"event": event, "step": current_step["name"],
-                    "elapsed_ms": round((time.monotonic() - started) * 1000, 3),
-                    **target_info(payload.get("targetInfo", payload))}
-            target_log = diagnostic["cdp_targets"]
-            if len(target_log["events"]) < 120:
-                target_log["events"].append(item)
-            else:
-                target_log["dropped_events"] += 1
-
-        def targets_snapshot():
-            infos = cdp.send("Target.getTargets")["targetInfos"]
-            return {"targets": [target_info(info) for info in infos[:40]],
-                    "omitted": max(0, len(infos) - 40)}
-
-        watch_page(page, "source")
-        listen(context, "page", watch_page)
-        listen(context, "close", lambda *_args: context_event("context-close"))
-        listen(page, "popup", lambda popup: diagnostic["popups"].append({"url_at_event": popup.url[:2048]}))
-        page.add_init_script("""(() => {
-          const entries=window.__uiModifiedEvents=[];
-          const describe=e=>e?{tag:e.tagName,id:e.id,class:e.getAttribute&&e.getAttribute('class')}:null;
-          function record(event,phase){
-            const target=event.target instanceof Element?event.target:null,anchor=target&&target.closest('a[href]');
-            entries.push({step:window.__uiModifiedStep||'setup',type:event.type,phase,time:performance.now(),
-              ctrlKey:event.ctrlKey,metaKey:event.metaKey,shiftKey:event.shiftKey,altKey:event.altKey,
-              button:event.button,buttons:event.buttons,isTrusted:event.isTrusted,defaultPrevented:event.defaultPrevented,
-              clientX:event.clientX,clientY:event.clientY,key:event.key,code:event.code,
-              href:anchor&&anchor.getAttribute('href'),resolvedHref:anchor&&anchor.href,target:describe(target),
-              active:describe(document.activeElement),focused:document.hasFocus(),visibility:document.visibilityState,
-              userActivation:navigator.userActivation?{active:navigator.userActivation.isActive,ever:navigator.userActivation.hasBeenActive}:null});
-            if(entries.length>120)entries.shift();
-          }
-          ['pointerdown','pointerup','mousedown','mouseup','click','keydown','keyup'].forEach(type=>{
-            document.addEventListener(type,event=>{
-              record(event,'capture');setTimeout(()=>record(event,'after-dispatch'),0);
-            },{capture:true,passive:true});
-            window.addEventListener(type,event=>record(event,'window-bubble'),{passive:true});
-          });
-        })();""")
-
-        def foreground_link(link, step):
-            current_step["name"] = step
-            # Establish an observable foreground tab before native activation,
-            # both on entry and after closing a popup. Creating a Page after
-            # another context closes is not itself a focus assertion.
-            diagnostic["preconditions"].append(page.evaluate("""step=>({step,phase:'before-activation',
-              url:location.href,focused:document.hasFocus(),visibility:document.visibilityState})""", step))
-            page.bring_to_front()
-            page.wait_for_function("() => document.visibilityState==='visible' && document.hasFocus()")
-            link.scroll_into_view_if_needed()
-            link.hover()
-            state = link.evaluate("""(e,step)=>{
-              window.__uiModifiedStep=step;
-              const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-              return {step,phase:'ready',url:location.href,focused:document.hasFocus(),visibility:document.visibilityState,
-                href:e.getAttribute('href'),rect:{left:r.left,top:r.top,width:r.width,height:r.height},
-                hit:{tag:hit&&hit.tagName,id:hit&&hit.id,href:hit&&hit.closest('a[href]')&&hit.closest('a[href]').getAttribute('href')},
-                hitsTarget:!!hit&&(hit===e||e.contains(hit))};
-            }""", step)
-            diagnostic["preconditions"].append(state)
-            require(state["focused"] and state["visibility"] == "visible" and state["hitsTarget"],
-                    "The native modified-click source is not active and hittable: " + repr(state))
-
+        browser_session.on("Target.receivedMessageFromTarget", receive)
         try:
-            # Observe target lifecycle without attaching to, activating, or
-            # creating a target. These diagnostics never replace native input.
-            try:
-                cdp = self.browser.new_browser_cdp_session()
-                for event in ("Target.targetCreated", "Target.targetInfoChanged", "Target.targetDestroyed", "Target.targetCrashed"):
-                    listen(cdp, event, lambda payload, name=event: target_event(name, payload))
-                cdp.send("Target.setDiscoverTargets", {"discover": True})
-                diagnostic["cdp_targets"]["before"] = targets_snapshot()
-            except Exception as error:
-                diagnostic["cdp_targets"]["start_error"] = str(error)
-            page.goto(self.url())
-            diagnostic["initial"] = page.evaluate("""() => ({url:location.href,
-              focused:document.hasFocus(),visibility:document.visibilityState})""")
-            page.bring_to_front()
-            page.wait_for_function("() => document.visibilityState==='visible' && document.hasFocus()")
-            page.locator("#criteria-search").fill("AC-001")
-            original = page.url
-            for step, selector, fragment in (
-                    ("criterion", '.tally a[data-vf="Failed"]', "#criteria"),
-                    ("image", '#AC-001 a[href="#lb-ART-006"]', "#lb-ART-006")):
-                link = page.locator(selector).first
-                foreground_link(link, step)
-                with context.expect_page() as opened:
-                    link.click(modifiers=["Control"])
-                other = opened.value
-                other.bring_to_front()
-                other.wait_for_url(self.url(fragment=fragment), wait_until="load")
-                require(urlparse(other.url).fragment == fragment[1:], "Modified link did not open its native target")
-                if step == "image":
-                    self.expect(other.locator("#lb-ART-006")).to_be_visible()
-                diagnostic["opened_pages"].append({"step": step, "url": other.url,
-                                                   "page": page_labels.get(id(other))})
-                other.close()
-                page.bring_to_front()
-                require(page.url == original and self.visible_ids(page) == ["AC-001"],
-                        "Modified link changed the original report")
-                self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
-                require(not page.locator(".lb.is-open").count(), "Modified link opened a modal in the original tab")
-            return {"control_click_criterion": "new tab", "control_click_image": "new tab",
-                    "source_tab_activated_and_hit_tested": True, "original_view_retained": True}
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "Popup attach exceeded its deadline")
+            params = {**params, "timeout": min(params["timeout"], remaining * 1000)}
+            command["timeout_ms"] = params["timeout"]
+            # The outer ACK is not the Runtime result. Match the nested reply.
+            command["ack"] = browser_session.send("Target.sendMessageToTarget", {
+                "sessionId": session_id, "message": json.dumps({"id": command_id, "method": "Runtime.evaluate", "params": params})})
+            while True:
+                require(time.monotonic() <= deadline, "Popup Runtime response exceeded its deadline")
+                require("error" not in received, "Invalid nested CDP response: %r" % received)
+                if "reply" in received:
+                    require(received["received_at"] <= deadline, "Late nested CDP response")
+                    reply = received["reply"]
+                    error = reply.get("error")
+                    # V8 15.1.206.8-pgo ensureContext returns this before JS
+                    # execution when the default context does not exist yet.
+                    if (isinstance(error, dict) and "result" not in reply and
+                            type(error.get("code")) is int and error["code"] == -32000 and
+                            error.get("message") == "Cannot find default execution context"):
+                        raise PopupContextPending(error)
+                    require("error" not in reply and isinstance(reply.get("result"), dict), "CDP Runtime error: %r" % reply)
+                    return reply["result"]
+                # A public sync API call dispatches pending protocol events;
+                # sleeping alone does not advance Playwright's sync event loop.
+                self._popup_targets(browser_session, context_id)
+                command["event_pumps"] += 1
+                require(time.monotonic() <= deadline, "Popup event pump exceeded its deadline")
+                if "reply" not in received and "error" not in received:
+                    time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+        except Exception as error:
+            command["error"] = str(error)
+            raise
         finally:
+            browser_session.remove_listener("Target.receivedMessageFromTarget", receive)
+            command.update(received)
+
+    def _close_popup_target(self, browser_session, context_id, trace):
+        errors = trace.setdefault("cleanup_errors", [])
+        target = trace.get("target")
+        if not target:
+            trace["remaining_targets"] = self._popup_targets(browser_session, context_id)
+            return
+        previous = {item["targetId"] for item in trace["targets_before"]}
+        require(target["targetId"] not in previous and target.get("browserContextId") == context_id,
+                "Refusing to close a target not owned by this operation")
+        try:
+            targets = self._popup_targets(browser_session, context_id)
+            trace["targets_before_close"] = targets
+            require([item["targetId"] for item in self._new_popup_targets(targets, previous)] == [target["targetId"]],
+                    "New popup target was not unique before close")
+        except Exception as error:
+            errors.append(str(error))
+        if "session_id" in trace:
             try:
-                diagnostic["events"] = page.evaluate("window.__uiModifiedEvents||[]")
-                diagnostic["final"] = page.evaluate("""() => ({url:location.href,focused:document.hasFocus(),
-                  visibility:document.visibilityState,query:document.getElementById('criteria-search')?.value,
-                  selectedVerdict:document.querySelector('.tally a[aria-current]')?.getAttribute('data-vf')||null})""")
-                diagnostic["open_pages"] = [item.url for item in context.pages]
+                trace["detach"] = browser_session.send("Target.detachFromTarget", {"sessionId": trace["session_id"]})
             except Exception as error:
-                diagnostic["read_error"] = str(error)
-            if cdp is not None:
-                try:
-                    diagnostic["cdp_targets"]["after"] = targets_snapshot()
-                except Exception as error:
-                    diagnostic["cdp_targets"]["read_error"] = str(error)
-                try:
-                    cdp.send("Target.setDiscoverTargets", {"discover": False})
-                except Exception as error:
-                    diagnostic["cdp_targets"]["stop_error"] = str(error)
-                finally:
+                errors.append("detach: " + str(error))
+        try:
+            trace["close"] = browser_session.send("Target.closeTarget", {"targetId": target["targetId"]})
+            require(trace["close"].get("success") is True, "CDP did not accept popup closure")
+        except Exception as error:
+            errors.append("close: " + str(error))
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                require(time.monotonic() < deadline, "New popup targets remain after close")
+                targets = self._popup_targets(browser_session, context_id)
+                trace["remaining_targets"] = targets
+                require(time.monotonic() <= deadline, "Popup cleanup observation exceeded its deadline")
+                if (all(item["targetId"] != target["targetId"] for item in targets) and
+                        not self._new_popup_targets(targets, previous)):
+                    trace["closed"] = True
+                    break
+                time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        except Exception as error:
+            errors.append(str(error))
+        require(not errors, "Popup cleanup failed: " + repr(errors))
+
+    def _popup_observation(self, runtime, expected_url, deadline):
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "Popup observation deadline expired")
+        response = runtime({"expression": """(() => {
+          const targets=document.querySelectorAll('#lb-ART-006'),e=targets[0];
+          const rect=e&&e.getBoundingClientRect();
+          return {url:location.href,ready_state:document.readyState,target_count:targets.length,
+            connected:!!e&&e.isConnected,native_visible:!!e&&e.checkVisibility(),
+            visibility:e?getComputedStyle(e).visibility:null,
+            rect:rect?{x:rect.x,y:rect.y,width:rect.width,height:rect.height}:null};
+        })()""", "returnByValue": True, "timeout": min(2000, remaining * 1000),
+                            "allowUnsafeEvalBlockedByCSP": False}, deadline)
+        require(time.monotonic() <= deadline, "Popup observation completed after its deadline: %r" % response)
+        require(isinstance(response, dict) and "exceptionDetails" not in response,
+                "Invalid CDP observation: %r" % response)
+        result = response.get("result")
+        state = result.get("value") if isinstance(result, dict) else None
+        fields = {"url": str, "ready_state": str, "target_count": int, "connected": bool, "native_visible": bool}
+        require(isinstance(result, dict) and result.get("type") == "object" and isinstance(state, dict) and
+                all(type(state.get(key)) is kind for key, kind in fields.items()),
+                "Missing or invalid CDP observation fields: %r" % response)
+        rect = state.get("rect")
+        require(state["ready_state"] in ("loading", "interactive", "complete") and
+                ((state["target_count"] == 0 and rect is None and state.get("visibility") is None) or
+                 (state["target_count"] > 0 and isinstance(state.get("visibility"), str) and isinstance(rect, dict) and
+                  all(type(rect.get(key)) in (int, float) and abs(rect[key]) < float("inf")
+                      for key in ("x", "y", "width", "height")))),
+                "Invalid CDP document or geometry: %r" % response)
+        state["expected_url"] = expected_url
+        state["ready"] = state["url"] == expected_url and state["ready_state"] == "complete"
+        state["visible"] = (state["target_count"] == 1 and state["connected"] and state["native_visible"] and
+                            state["visibility"] == "visible" and rect["width"] > 0 and rect["height"] > 0)
+        return state
+
+    def _popup_oracle_controls(self, context, browser_session, context_id):
+        cases = (("visible", "", 1, True), ("opacity-zero", "opacity:0", 1, True),
+                 ("display-none", "display:none", 1, False), ("visibility-hidden", "visibility:hidden", 1, False),
+                 ("zero-width", "width:0", 1, False), ("zero-height", "height:0", 1, False),
+                 ("missing", "", 0, False), ("duplicate", "", 2, False))
+        log = self.evidence / "popup-oracle-controls.json"
+        record = {"scope": "separate synthetic page; product DOM unchanged", "required_cases": len(cases),
+                  "browser_context_id": context_id, "cases": []}
+        try:
+            record["targets_before"] = self._popup_targets(browser_session, context_id)
+            deadline = time.monotonic() + 30
+            control = context.new_page()
+            self._find_popup_target(browser_session, context_id, record, deadline)
+            runtime = lambda params, limit: self._popup_runtime(browser_session, context_id, record, params, limit)
+            for name, style, count, expected in cases:
+                box = '<div id="lb-ART-006" style="width:20px;height:20px;%s"></div>' % style
+                control.set_content("<!doctype html><html><body>" + box * count + "</body></html>", timeout=8000)
+                state = self._popup_observation(runtime, "about:blank", time.monotonic() + 2)
+                state["playwright_url"] = control.url
+                record["cases"].append({"name": name, "expected_visible": expected, "observation": state})
+                require(state["ready"] and state["visible"] == expected, "Popup oracle control failed: " + name)
+                if name == "visible":
+                    wrong = self._popup_observation(runtime, "about:blank#wrong-target", time.monotonic() + 2)
+                    record["wrong_url"] = wrong
+                    require(wrong["visible"] and not wrong["ready"], "Popup oracle accepted the wrong destination URL")
+            record["evidence"] = str(log.relative_to(self.root))
+            return record
+        except Exception as error:
+            record["error"] = str(error)
+            raise
+        finally:
+            failed = sys.exc_info()[0] is not None
+            try:
+                self._close_popup_target(browser_session, context_id, record)
+            except Exception as error:
+                record["cleanup_error"] = str(error)
+                if not failed:
+                    raise
+            finally:
+                log.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def modified_links(self, page, context):
+        log = self.evidence / "modified-link-transport.json"
+        record = {"required_samples": 5, "execution": "consecutive operations in the same page and context",
+                  "oracle_controls_first": True, "cleanup_errors": [], "detached_sessions": [],
+                  "transport_events": str(log.relative_to(self.root)),
+                  "transport_limit": "Playwright 1.62.0 has no public timeout for outer CDP sends; late replies fail the deadline check"}
+        source_session = browser_session = None
+        try:
+            source_session = context.new_cdp_session(page)
+            source = source_session.send("Target.getTargetInfo")["targetInfo"]
+            record["source_target"] = source
+            context_id = source.get("browserContextId")
+            require(isinstance(context_id, str) and context_id and source.get("type") == "page" and
+                    source.get("subtype", "") == "", "Cannot identify the original page's browser context")
+            browser_session = self.browser.new_browser_cdp_session()
+            record["oracle_controls"] = self._popup_oracle_controls(context, browser_session, context_id)
+            record["samples"] = []
+            for sample in range(1, 6):
+                record["samples"].append(self._modified_links_once(page, context, sample, browser_session, context_id))
+            return record
+        except Exception as error:
+            record["error"] = str(error)
+            raise
+        finally:
+            failed = sys.exc_info()[0] is not None
+            for name, session in (("browser", browser_session), ("source", source_session)):
+                if session is not None:
                     try:
-                        cdp.detach()
+                        session.detach()
+                        record["detached_sessions"].append(name)
                     except Exception as error:
-                        diagnostic["cdp_targets"]["detach_error"] = str(error)
-            for emitter, event, callback in listeners:
+                        record["cleanup_errors"].append(name + ": " + str(error))
+            try:
+                log.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except Exception:
+                if not failed:
+                    raise
+            if not failed:
+                require(not record["cleanup_errors"], "Popup session cleanup failed: " + repr(record["cleanup_errors"]))
+
+    def _modified_links_once(self, page, context, sample, browser_session, context_id):
+        page.goto(self.url())
+        page.locator("#criteria-search").fill("AC-001")
+        original = page.url
+        started, popups, playwright_pages = time.monotonic(), [], []
+        expected_url = self.url(fragment="#criteria")
+        log = self.evidence / ("modified-link-events-%02d.json" % sample)
+
+        def watch(popup):
+            trace = {"expected_url_when_reported": expected_url, "created_url": popup.url, "events": []}
+            playwright_pages.append((popup, trace))
+            def event(kind, **values):
+                trace["events"].append({"event": kind, "seconds": round(time.monotonic() - started, 6), **values})
+            popup.on("framenavigated", lambda frame: event("navigation", url=frame.url)
+                     if frame == popup.main_frame else None)
+            popup.on("domcontentloaded", lambda *_args: event("domcontentloaded", url=popup.url))
+            popup.on("load", lambda *_args: event("load", url=popup.url))
+            popup.on("console", lambda message: event("console", type=message.type, text=message.text)
+                     if message.type in ("error", "warning") else None)
+            popup.on("pageerror", lambda error: event("pageerror", error=str(error)))
+            popup.on("requestfailed", lambda request: event("requestfailed", url=request.url,
+                     resource_type=request.resource_type, failure=request.failure))
+            popup.on("response", lambda response: event("document_response", url=response.url, status=response.status)
+                     if response.request.is_navigation_request() else None)
+
+        def open_popup(link, target_url, image=False):
+            trace = {"expected_url": target_url, "observations": []}
+            popups.append(trace)
+            try:
+                trace["targets_before"] = self._popup_targets(browser_session, context_id)
+                deadline = time.monotonic() + 30
+                trace["click_commands"] = 1
+                link.click(modifiers=["Control"])
+                self._find_popup_target(browser_session, context_id, trace, deadline)
+                runtime = lambda params, limit: self._popup_runtime(browser_session, context_id, trace, params, limit)
+                deadline = time.monotonic() + 8
+                for phase in (("loaded", "visible") if image else ("loaded",)):
+                    if phase == "visible":
+                        deadline = time.monotonic() + 5
+                    while True:
+                        try:
+                            state = self._popup_observation(runtime, target_url, deadline)
+                        except PopupContextPending as error:
+                            require(phase == "loaded" and time.monotonic() <= deadline,
+                                    "Default execution context unavailable outside the load deadline")
+                            trace["observations"].append({"phase": phase, "ready": False,
+                                                         "seconds": round(time.monotonic() - started, 6),
+                                                         "protocol_error": error.args[0],
+                                                         "target_id": trace["target"]["targetId"]})
+                            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                            continue
+                        state.update(phase=phase, seconds=round(time.monotonic() - started, 6),
+                                     playwright_urls=[item.url for item, _trace in playwright_pages if not item.is_closed()])
+                        trace["observations"].append(state)
+                        if phase == "visible" and state["ready"]:
+                            require(state["target_count"] <= 1, "Modified image target is not unique")
+                        if state["ready"] and (phase == "loaded" or state["visible"]):
+                            trace[phase] = state
+                            break
+                        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                return state
+            except Exception as error:
+                trace["observation_error"] = str(error)
+                raise
+            finally:
+                failed = sys.exc_info()[0] is not None
                 try:
-                    emitter.remove_listener(event, callback)
+                    self._close_popup_target(browser_session, context_id, trace)
                 except Exception as error:
-                    diagnostic.setdefault("listener_cleanup_errors", []).append(str(error))
-            self.diagnostics.append(diagnostic)
+                    trace["cleanup_error"] = str(error)
+                    if not failed:
+                        raise
+
+        context.on("page", watch)
+        try:
+            # Page events and cached frame URLs can both lag the real tab.
+            # Identify each Ctrl-click's target through the browser protocol.
+            state = open_popup(page.locator('.tally a[data-vf="Failed"]'), expected_url)
+            require(urlparse(state["url"]).fragment == "criteria", "Modified criterion link did not open its native target")
+            require(page.url == original and self.visible_ids(page) == ["AC-001"], "Modified link changed the original report")
+            expected_url = self.url(fragment="#lb-ART-006")
+            open_popup(page.locator('#AC-001 a[href="#lb-ART-006"]').first, expected_url, image=True)
+            require(not page.locator(".lb:visible").count(), "Modified image link opened a modal in the original tab")
+            self.expect(page.locator("#criteria-search")).to_have_value("AC-001")
+            return {"sample": sample, "control_click_criterion": "new tab", "control_click_image": "new tab", "original_view_retained": True,
+                    "popup_events": str(log.relative_to(self.root))}
+        finally:
+            context.remove_listener("page", watch)
+            for popup, trace in playwright_pages:
+                trace.update(final_url=popup.url, closed=popup.is_closed())
+            log.write_text(json.dumps({"sample": sample, "required_samples": 5,
+                                       "browser_context_id": context_id,
+                                       "original_url": original, "final_original_url": page.url,
+                                       "popups": popups, "playwright_page_events": [trace for _, trace in playwright_pages]},
+                                      ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
 
     def baseline_observations(self, page, _context):
         """Observe old behavior without treating a historical defect as a gate."""
@@ -1205,6 +1401,26 @@ class Review:
             detail["progress"]["navigation_within_6_5_seconds"] = True
         except BrowserTimeoutError:
             detail["progress"]["navigation_within_6_5_seconds"] = False
+        # Re-evaluate both historical fixtures with the same corrected oracle
+        # and fresh contexts. Keep a historical failure visible without making
+        # it a gate for the current renderer.
+        for name, width, action in (
+                ("file_reading_contract", 390, lambda p, c: self.progress_file(p, c, version="before")),
+                ("video_contract", 1440, lambda p, c: self.media(p, c, version="before"))):
+            context = self.browser.new_context(viewport={"width": width, "height": 900},
+                                               color_scheme="light", reduced_motion="reduce")
+            candidate = context.new_page()
+            candidate.set_default_timeout(8000)
+            errors = []
+            candidate.on("pageerror", lambda error: errors.append(str(error)))
+            try:
+                observed = action(candidate, context)
+                require(not errors, "Uncaught page errors: " + repr(errors))
+                detail[name] = {"status": "passed", "detail": observed}
+            except Exception as error:
+                detail[name] = {"status": "failed", "error": str(error), "page_errors": errors}
+            finally:
+                context.close()
         return detail
 
     def flows(self, page, _context):
@@ -1248,9 +1464,9 @@ class Review:
                 "source_dimensions": source_dimensions, "source_characters": len(code),
                 "source_sha256": hashlib.sha256(code.encode()).hexdigest(), "source_matches_before": True}
 
-    def media(self, page, _context, local=False):
+    def media(self, page, _context, local=False, version="after"):
         protocol = "file" if local else "http"
-        diagnostic = {"check": "recorded-video-playback-" + protocol, "network": [], "states": []}
+        diagnostic = {"check": "recorded-video-playback-" + protocol, "version": version, "network": [], "states": []}
 
         def response_seen(response):
             if ".webm" in response.url:
@@ -1270,8 +1486,8 @@ class Review:
             source:video.currentSrc,error:video.error?{code:video.error.code,message:video.error.message}:null};
         }"""
         try:
-            target = ((self.root / "after/complete-ja/dashboard.html").as_uri() + "#AC-001" if local
-                      else self.url("complete-ja", fragment="#AC-001"))
+            target = ((self.root / version / "complete-ja/dashboard.html").as_uri() + "#AC-001" if local
+                      else self.url("complete-ja", version=version, fragment="#AC-001"))
             page.goto(target)
             page.locator('[data-act="expand"]').click()
             video = page.locator("video").first

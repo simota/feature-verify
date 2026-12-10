@@ -2142,7 +2142,7 @@ def statechart_block(plan, chosen, t, prefix=None, device_label=None, standalone
                              f'<br><span class="note">{esc(text)}</span></li>')
             parts.append(f'<p class="note">{esc(t["statechart_paths"])}</p><ol class="sc-paths">{"".join(paths)}</ol>')
         parts.append(f'<details{" open" if standalone else ""}><summary>{esc(t["statechart_source"])}</summary>'
-                     f'<pre class="sc-source">{esc(statechart.mermaid(diagram, plan["systems"], title))}</pre></details></figure>')
+                     f'<pre class="sc-source" tabindex="0">{esc(statechart.mermaid(diagram, plan["systems"], title))}</pre></details></figure>')
     return "".join(parts)
 
 

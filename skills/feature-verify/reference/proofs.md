@@ -28,8 +28,18 @@ The same command also writes a proof report to an ignored path:
                "axioms": ["propext", "Quot.sound"]}]}
 ```
 
-- `statement`: the theorem's type as the checker prints it (Lean `#check`);
-  whitespace runs compare as one space
+- `statement`: the theorem's type as the checker prints it (Lean `#check`).
+  Identical text always matches. Only plain `lean4` statements may differ in
+  runs of spaces, LF or CRLF, so ordinary printer wrapping still matches.
+  Quotes, escapes, quoted identifiers, comments and layout words (`by`, `do`,
+  `match`, `let`, `where`, `if`, `then`, `else`, `with`, `for`, `while`, `calc`,
+  `have`, `show`, `from`, `fun`, `suffices`, `letI`, `haveI`) require exact text.
+  The same applies to `λ`, braces, `:=`, `=>` and `%` forms such as `clear%`:
+  standard Lean syntax can use indentation or a linebreak as a separator.
+  Tabs, lone CR, other whitespace and every other checker name also require
+  exact text. In those cases, use the same printer
+  configuration in PLAN and RUN; a formatting difference is an unverified
+  statement, never permission to rewrite PLAN after seeing the proof
 - `axioms`: what the proof depends on, from the checker itself (Lean
   `#print axioms`), never from reading the source. For a checker without
   axioms, list each assumption the proof rests on (`admit`, an `assume`
@@ -39,6 +49,13 @@ The same command also writes a proof report to an ignored path:
   statement, not an assumption
 - `checker`: `lean4` allows `propext`, `Classical.choice` and `Quot.sound`;
   any other name allows none
+
+This comparison audits report text; it is not a Lean parser or a proof that
+arbitrary expressions mean the same thing. Lean permits custom syntax and
+notation, which this guard does not interpret. The wrapper must print the
+checker's actual theorem type faithfully, and the reviewer must check that
+the fixed statement expresses the criterion. A different string literal such
+as `"a  b"` versus `"a b"` must never be treated as printer wrapping.
 
 Keep the wrapper that writes the JUnit and the report outside the checkout, in
 scratch, like a probe (`reference/perf.md` §The probe), and name the report
@@ -51,6 +68,9 @@ python3 <skill>/scripts/run_capture.py <out> --level unit --label head --junit o
 The report is checked for freshness like the JUnit file and kept as the run's
 `proofs` and hashed `proofs_artifact`. A missing or malformed report is a
 capture problem: the run counts as a unit run without `proofs`.
+This includes JSON nested beyond the decoder's recursion limit. A malformed
+supplement must not discard a command that already ended: its exit code, log
+and JUnit remain recorded, and an actual head failure still counts as failure.
 
 ## Fixing the statements
 

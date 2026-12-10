@@ -379,7 +379,9 @@ def main(argv=None):
         print(f"unreadable: {exc}", file=sys.stderr)
         return 2
     if args.json:
-        print(json.dumps(json_report(found, seen), ensure_ascii=False, indent=2))
+        # Escaped lone surrogates are supported by the record (e.g. POSIX names).
+        # Keep them lossless without depending on stdout's encoding error policy.
+        print(json.dumps(json_report(found, seen), ensure_ascii=True, indent=2))
         return 1 if found else 0
     for line in found:
         print(f"VIOLATION {one_line(line)}")

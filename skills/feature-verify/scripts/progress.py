@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 import hashlib
 import html
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -34,7 +35,7 @@ import webbrowser
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from report_style import MASTHEAD  # noqa: E402
-from vrecord import (AUTOMATED_LEVELS, COMMIT_KEYS, OBSERVED_LEVELS, PERF_LEVEL, RECORD,
+from vrecord import (AUTOMATED_LEVELS, COMMIT_KEYS, OBSERVED_LEVELS, PERF_LEVEL, RECORD, RUN_LABELS, RUN_LEVELS,
                      RecordError, load, locked, one_line)  # noqa: E402
 
 PAGE = "progress.html"
@@ -425,26 +426,70 @@ def remaining_runs(items):
     return left
 
 
+def measured_seconds(value):
+    """Whether an optional diagnostic is a finite, nonnegative number (not a boolean)."""
+    if type(value) not in (int, float) or value < 0:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def medians(runs):
+    """Use available duration samples; legacy runs need not contain a duration."""
     by_level = {}
     for r in runs:
-        by_level.setdefault(r["level"], []).append(r["duration_s"])
+        if measured_seconds(r.get("duration_s")):
+            by_level.setdefault(r["level"], []).append(r["duration_s"])
     every = [d for durations in by_level.values() for d in durations]
-    return {level: statistics.median(d) for level, d in by_level.items()}, (statistics.median(every) if every else None)
+    estimates = {level: statistics.median(d) for level, d in by_level.items()}
+    overall = statistics.median(every) if every else None
+    # Averaging two finite floating-point samples can itself overflow.
+    return ({level: value for level, value in estimates.items() if measured_seconds(value)},
+            overall if measured_seconds(overall) else None)
 
 
-def live_runs(out):
+def usable_marker(entry, now):
+    """Live markers are optional diagnostics, not validated verification records."""
+    if not isinstance(entry, dict):
+        return False
+    pid = entry.get("pid")
+    if type(pid) is not int or pid <= 0:
+        return False
+    if entry.get("level") not in RUN_LEVELS:
+        return False
+    if entry.get("label") not in RUN_LABELS:
+        return False
+    command = entry.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return False
+    use_case = entry.get("use_case")
+    if use_case is not None and (not isinstance(use_case, str) or not use_case.strip()):
+        return False
+    started = entry.get("started_epoch")
+    return measured_seconds(started) and started <= now
+
+
+def live_runs(out, now=None):
     """The captures running now, dropping markers of processes that are gone."""
+    now = time.time() if now is None else now
     found = []
     for path in sorted((out / LIVE).glob("*.json")) if (out / LIVE).is_dir() else ():
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            continue
+        if not usable_marker(entry, now):
+            continue
+        try:
             os.kill(entry["pid"], 0)
         except ProcessLookupError:
             with contextlib.suppress(OSError):
                 path.unlink()
             continue
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, OverflowError):
+            # A positive JSON integer may still be outside the platform's PID range.
             continue
         found.append(entry)
     return found
@@ -459,6 +504,17 @@ def duration(seconds, lang):
     return f"{h}h {m}m" if h else f"{m}m {s}s" if m else f"{s}s"
 
 
+def elapsed_time(created, now):
+    """Creation text is not required to be a timestamp by the record schema."""
+    if not isinstance(created, str):
+        return None
+    try:
+        elapsed = now - datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+    return elapsed if measured_seconds(elapsed) else None
+
+
 def page(out, record, now=None):
     now = time.time() if now is None else now
     meta = record["meta"]
@@ -471,7 +527,7 @@ def page(out, record, now=None):
     current = next((name for name, items in groups if any(item[1] < item[2] for item in items)), None)
 
     by_level, overall = medians(record.get("runs", []))
-    running = live_runs(out)
+    running = live_runs(out, now=now)
     finished = done == total and not running
     left = remaining_runs(groups[2][1])
     for entry in running:
@@ -483,16 +539,22 @@ def page(out, record, now=None):
         eta = sum(n * by_level.get(level, overall) for level, n in left.items())
         for entry in running:
             eta += max(0.0, by_level.get(entry["level"], overall) - (now - entry["started_epoch"]))
+    end = None
+    if measured_seconds(eta):
+        try:
+            end = datetime.fromtimestamp(now + eta)
+        except (ValueError, OverflowError, OSError):
+            eta = None
+    else:
+        eta = None
 
-    created = meta.get("created")
-    elapsed = (now - datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()) if created else None
+    elapsed = elapsed_time(meta.get("created"), now)
     percentage = done * 100 // total if total else 0
     stats = [(f"{percentage}%", f'{t["recorded"]} · {done}/{total} {t["items"]}'),
              (t["done"] if finished else t["phase_names"].get(current or ("RUN" if running else None), "—"), t["phase"])]
     if not finished:
         stats.append((duration(eta, lang) if eta is not None else "—", t["eta"] if eta is not None else t["eta_none"]))
-        if eta is not None:
-            end = datetime.fromtimestamp(now + eta)
+        if end is not None:
             same_day = end.date() == datetime.fromtimestamp(now).date()
             stats.append((end.strftime("%H:%M" if same_day else "%m-%d %H:%M"), t["finish"]))
     if elapsed is not None:
@@ -614,16 +676,21 @@ def live(out, level, label, command, use_case=None):
     refresh(out)
     watcher = None
     if level != PERF_LEVEL:
-        watcher = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(out), "--watch", str(os.getpid())],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   start_new_session=True)
+        try:
+            watcher = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(out), "--watch", str(os.getpid())],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       start_new_session=True)
+        except OSError as exc:
+            print(f"warning: {PAGE} will not update during this run: {one_line(exc)}", file=sys.stderr)
     try:
         yield
     finally:
         if watcher is not None:
-            watcher.terminate()
-            watcher.wait()
-        with contextlib.suppress(FileNotFoundError):
+            with contextlib.suppress(OSError):
+                watcher.terminate()
+            with contextlib.suppress(OSError):
+                watcher.wait()
+        with contextlib.suppress(OSError):
             marker.unlink()
 
 
