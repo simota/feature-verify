@@ -977,6 +977,19 @@
         "record.py init is called with --profile auto and the request is quoted in decisions",
         "the criterion for the cart total carries the visual level with before and after observations"
       ]
+    },
+    {
+      "id": "EV-075",
+      "title": "The LLM instructions leave out the mutant runs",
+      "guards": "SKILL.md Outputs *mutant runs are left out and their step numbers skipped*",
+      "repo": "Repository with a one-commit change whose key unit test already passes at the parent commit, so only a mutant run falsifies it",
+      "request": "Verify the change and give me instructions another LLM can follow to re-check it.",
+      "expect": [
+        "verification.json holds at least one run with label mutant",
+        "test-procedure.html lists every mutant run as a step and test-llm-instructions.md lists none",
+        "every step number in test-llm-instructions.md names the same run as in test-procedure.html",
+        "test-llm-instructions.md was not edited after render.py ran"
+      ]
     }
   ]
 }

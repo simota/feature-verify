@@ -168,8 +168,7 @@ an unreadable-record error; it cannot reach the dashboard as an unchecked value.
 
 A level takes `failed` if any item failed. Otherwise **all cited items** must be
 `ok`. The computed
-verdict follows the table in `SKILL.md`. This deliberately replaces the former
-"any passing item" rule, which could hide missing checks or observations.
+verdict follows the table in `SKILL.md`.
 An unknown cited run cannot hide a failure that the selector identifies uniquely
 across usable clean head runs of the same level. That check stays `failed`, and
 the diagnostic also names the unknown run; ambiguous or unusable results do not
@@ -419,7 +418,7 @@ cannot enforce the new version marker or the complete mapping.
 | is Verified without a falsified check | Marking its key test `proof` after a base or mutant run, or naming it in `limitations` with why no test could be falsified |
 | is X; name it in limitations or decisions | Adding a limitation that starts with the ID and gives the reason, as in `SKILL.md`'s Verdict row |
 | has no declared verdict / is NotApplicable without a rationale | Merging the criterion's `verdict` (and, for `NotApplicable`, a `rationale` citing where the source descoped it) |
-| requires no automated level | Merging `unit` or `e2e` into its `levels` (levels may grow), with a check for it |
+| requires no automated level | Merging `unit`, `e2e` or `perf` into its `levels` (levels may grow), with a check for it; `perf` also needs its `budget` merged before the first perf run |
 | summary.html would expose a local path / a test name / a run or artifact ID / the assessor in … | The client summary shows the feature, statements and picture observations verbatim: rewording `meta.feature`, or an observation's `observed` text that records no failure, in a later merge, or, for a statement or expectation (which never change), starting over in a new output directory with the text reworded. `record.py merge` refuses a new statement or expectation that would leak, so this arises only from text recorded before a leaking path or test name became known |
 | unexpected output | Deleting the file from the output directory, or `--allow NAME` when the requester asked for it |
 | head mismatch or dirty runs after adding tests | Committing the test change and starting over with `record.py init` in a new output directory |
