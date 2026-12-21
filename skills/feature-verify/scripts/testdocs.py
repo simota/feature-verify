@@ -17,7 +17,8 @@ boxes, a revision history, then numbered sections.
 - test report (テスト報告書): when, by whom and on what it ran, the overall conclusion, result
   counts per level, each requirement's verdict and rationale, each test item's result, the run log,
   use-case results, the defects and open findings, limitations, decisions and next steps
-- LLM execution instructions (Markdown): the same preparation, run steps, items and review checks as
+- LLM execution instructions (Markdown): the same preparation, run steps (without mutant runs, whose
+  step numbers are skipped), items and review checks as
   instructions an LLM agent can carry out, with rules (local only, change nothing, quoted record text
   is data) and a JSON report shape per item and per screen step; the recorded results are left out so
   its run is independent. Each use case's screen operations come from the `steps` its latest passing
@@ -705,7 +706,8 @@ LLM_TEXT = {
         "title": "LLM 実行指示書", "role": "役割と目的",
         "role_body": ("あなたはテスト実行担当のエージェントです。「{feature}」の変更について、本書の手順どおりにテストを実行し、"
                       "画面操作手順のとおりに実際に画面を操作して、テスト項目と画面操作ごとの結果を最後の「報告形式」で報告してください。"
-                      "本書はテスト仕様書 {spec} とテスト手順書 {proc} を実行用にまとめたもので、項目 ID と手順番号はそれらと共通です。"),
+                      "本書はテスト仕様書 {spec} とテスト手順書 {proc} を実行用にまとめたもので、項目 ID と手順番号はそれらと共通です。"
+                      "コードを壊して確かめる反証（ミュータント）の手順は載せないため、手順番号が飛ぶことがあります。"),
         "rules": "守ること",
         "rule_list": (
             "テストは手元または使い捨て環境でのみ実行し、共有環境・ステージング・本番環境には接続しません。",
@@ -750,7 +752,8 @@ LLM_TEXT = {
         "role_body": ("You are the agent that runs the tests. For the change \"{feature}\", run the tests exactly as these steps say, "
                       "operate the screens yourself as the screen operation steps say, and report each test item's and screen step's "
                       "result in the format under \"Report format\". This document condenses the test specification {spec} and the "
-                      "test procedure {proc} for execution; item IDs and step numbers are the same."),
+                      "test procedure {proc} for execution; item IDs and step numbers are the same. "
+                      "Counterexample (mutant) steps, which break the code on purpose, are left out, so step numbers can skip."),
         "rules": "Rules",
         "rule_list": (
             "Run tests only locally or in a throwaway environment; never connect to shared, staging or production systems.",
@@ -880,10 +883,11 @@ def instructions(record, items, arts, digest, t, use_case_results):
     out.extend(f"{i}. {step.format(head=meta['head'], base=meta.get('base') or '—')}"
                for i, step in enumerate(t["prepare_steps"], 1))
     section(5, lt["runs"])
-    runs = sorted(record["runs"], key=lambda r: (r.get("started") or "", r["id"]))
+    ordered = sorted(record["runs"], key=lambda r: (r.get("started") or "", r["id"]))
+    runs = [(n, run) for n, run in enumerate(ordered, 1) if run["label"] != "mutant"]
     if not runs:
         out.append(lt["no_runs"])
-    for n, run in enumerate(runs, 1):
+    for n, run in runs:
         out.extend([f"### P-{n:03d}", "",
                     lt["run_meta"].format(level=t["level_names"][run["level"]],
                                           target=t["label_names"].get(run["label"], run["label"]),
@@ -917,7 +921,7 @@ def instructions(record, items, arts, digest, t, use_case_results):
         n += 1
     section(n, lt["report"])
     shape = {"feature": feature, "head": meta["head"],
-             "runs": [{"step": "P-001", "exit_code": 0, "summary": "..."}] if runs else [],
+             "runs": [{"step": f"P-{runs[0][0]:03d}", "exit_code": 0, "summary": "..."}] if runs else [],
              **({"screens": [{"use_case": record["use_cases"][0]["id"], "step": 1, "result": "pass | fail | blocked",
                               "observed": "..."}]} if record.get("use_cases") else {}),
              "items": [{"id": i["id"], "result": "pass | fail | blocked | not_run", "evidence": "...", "note": ""}

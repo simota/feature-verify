@@ -1,6 +1,7 @@
 """The test specification, procedure, report and LLM instructions: rendered beside the dashboard, stamped, consistent."""
 import hashlib
 from html.parser import HTMLParser
+import re
 import unittest
 
 import test_pipeline as fixtures
@@ -65,6 +66,21 @@ class TestDocuments(unittest.TestCase):
         # The agent judges independently: no recorded result or verdict is handed to it.
         for recorded in ("○", "×", "検証済み", "Verified"):
             self.assertNotIn(recorded, text)
+
+    def test_llm_instructions_leave_out_mutant_runs_and_keep_the_procedure_step_numbers(self):
+        tree = self.fixture.head_worktree()
+        (tree / "status.txt").write_text("fail\n")
+        self.assertEqual(self.fixture.run_suite("unit", "mutant", cwd=tree)[0], 0)
+        self.assertEqual(self.fixture.run_suite("unit", "head")[0], 0)
+        for lang, expected in (("ja", "反証対象のテストケースが失敗すること。"), ("en", "The test case under proof fails.")):
+            with self.subTest(lang=lang):
+                _, pages = self.render("--lang", lang)
+                procedure, text = pages[testdocs.PROCEDURE], pages[testdocs.INSTRUCTIONS]
+                last = max(int(n) for n in re.findall(r"P-(\d{3})", procedure))
+                self.assertIn(expected, procedure)
+                self.assertNotIn(expected, text)
+                self.assertEqual([int(n) for n in re.findall(r"^### P-(\d{3})$", text, re.M)],
+                                 [n for n in range(1, last + 1) if n != last - 1])
 
     def test_record_text_cannot_break_out_of_a_table_or_code_block(self):
         self.assertEqual(testdocs.md_cell("a | b\n## heading"), "a \\| b ## heading")
