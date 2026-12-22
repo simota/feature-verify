@@ -2,7 +2,7 @@
 """Run one test command and record what actually happened.
 
     python3 run_capture.py OUT --level unit|e2e --label head|base|mutant \
-        [--cwd DIR] [--junit PATH] [--collect DIR ...] [--overlay PATH ...] [--timeout SECONDS] \
+        [--cwd DIR] [--junit PATH] [--collect DIR ...] [--overlay PATH ...] [--video-spec PATH ...] [--timeout SECONDS] \
         [--port NAME ...] [--proof-report PATH (unit only)] \
         -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level output --label head|base [--output PATH ...] -- COMMAND [ARG ...]
@@ -55,6 +55,11 @@ must be fresh files inside --collect directories. The original manifest and a
 normalized manifest with run-owned artifact IDs are both preserved. Invalid or
 missing scenario evidence leaves the executed run recorded with a gap, never a
 fabricated pass. See reference/cross-application.md for the manifest contract.
+The recording harness is not committed: the first `--video-spec PATH` names the
+untracked spec the command runs, each further one an untracked helper beside or
+below it. They are checked like an overlay, hashed in `video_spec_sha256` and
+copied into the evidence as `video_spec_artifacts`; they do not make the run dirty.
+Every run of one use case, at head, base or mutant, must use the same files.
 
 --demo-results names the JSON a demo run writes: one continuous screen recording
 of every planned use case's happy path, in plan order, with where each use case
@@ -144,7 +149,7 @@ from vrecord import (  # noqa: E402
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children, safe_artifact_path,
-    parse_json, parse_proofs, produced_by, demo_spec_only, demo_spec_reason,
+    parse_json, parse_proofs, produced_by, demo_spec_only, demo_spec_reason, video_spec_conflict,
 )
 from junit import parse_junit  # noqa: E402
 from progress import live  # noqa: E402
@@ -1016,7 +1021,7 @@ def check_capture_storage(out, args):
     if args.junit:
         kinds.update(("junit", "other"))
     if (args.level == PERF_LEVEL or args.overlay or args.label == "mutant" or args.proof_report
-            or args.scenario_results or args.demo_results or args.demo_spec):
+            or args.scenario_results or args.demo_results or args.demo_spec or args.video_spec):
         kinds.add("other")
     if args.output:
         kinds.add("output")
@@ -1064,8 +1069,10 @@ def capture(args):
         raise RecordError("--demo-results belongs to a head e2e run without --use-case: a demo run records every "
                           "use case in one continuous recording")
     if args.demo_spec and not args.demo_results:
-        raise RecordError("--demo-spec belongs to a demo run (--demo-results): only a demo, never evidence, "
-                          "may run an uncommitted spec")
+        raise RecordError("--demo-spec belongs to a demo run (--demo-results); a use-case attempt names "
+                          "its untracked spec with --video-spec")
+    if args.video_spec and not args.use_case:
+        raise RecordError("--video-spec belongs to a use-case attempt (--use-case and --scenario-results)")
     probe = args.level in PROBE_LEVELS
     if not args.junit and not probe:
         raise RecordError("--junit PATH is required: a run whose results cannot be read counts for nothing, and a "
@@ -1136,6 +1143,33 @@ def untracked_input(args, meta, cwd, given, path, flag, what, how=None):
         raise RecordError(f"{given}: the command does not name this {how}")
 
 
+def untracked_specs(args, meta, cwd, checkout_top, given_paths, flag, kind):
+    """The resolved files of a repeatable FLAG: the untracked spec the command runs, then its helpers."""
+    paths = [(cwd / path).resolve() for path in given_paths]
+    if len(set(paths)) != len(paths):
+        raise RecordError(f"{flag} names each {kind} file once")
+    for index, (path, given) in enumerate(zip(paths, given_paths)):
+        if index == 0 and not OVERLAY_TEST_NAME.search(path.name):
+            raise RecordError(f"{path.name}: the first {flag} names the {kind}'s test spec such as "
+                              f"{kind}.spec.ts; its helpers follow")
+        if not path.is_file():
+            raise RecordError(f"{given}: {flag} names an existing file")
+        if checkout_top not in path.parents:
+            raise RecordError(f"{given}: {flag} names a file inside the checkout")
+        untracked_input(args, meta, cwd, given, path, flag, f"{kind} file",
+                        f"{kind} spec (pass {given} to the test runner)" if index == 0 else None)
+    return paths
+
+
+def check_video_files(paths):
+    """A video run counts as evidence, so its untracked files cannot reconfigure the committed tests."""
+    for path in paths:
+        if SETUP_NAME.match(path.name) or path.name == "conftest.py":
+            raise RecordError(f"{path.name}: --video-spec names a spec or its helper, not test configuration")
+        if paths[0].parent not in path.parents:
+            raise RecordError(f"{path}: a --video-spec helper stays in the spec's directory or below it")
+
+
 def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     if len(overlay) > 1:
@@ -1147,23 +1181,20 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                               "not a test or source file")
         untracked_input(args, meta, cwd, given, path, "--overlay", "runner config",
                         f"overlay (pass it as --config {given})")
-    # The first --demo-spec is the spec the command runs; any later one is a helper only it uses.
-    # They exist for the report alone, so they stay uncommitted; their run never counts as evidence.
-    demo_spec = [(cwd / path).resolve() for path in args.demo_spec]
-    if len(set(demo_spec)) != len(demo_spec):
-        raise RecordError("--demo-spec names each demo file once")
-    for index, (path, given) in enumerate(zip(demo_spec, args.demo_spec)):
-        if index == 0 and not OVERLAY_TEST_NAME.search(path.name):
-            raise RecordError(f"{path.name}: the first --demo-spec names the demo's test spec such as "
-                              "demo.spec.ts; its helpers follow")
-        if not path.is_file():
-            raise RecordError(f"{given}: --demo-spec names an existing file")
-        untracked_input(args, meta, cwd, given, path, "--demo-spec", "demo file",
-                        f"demo spec (pass {given} to the test runner)" if index == 0 else None)
+    checkout_top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
+    demo_spec = untracked_specs(args, meta, cwd, checkout_top, args.demo_spec, "--demo-spec", "demo")
+    video_spec = untracked_specs(args, meta, cwd, checkout_top, args.video_spec, "--video-spec", "video")
+    check_video_files(video_spec)
+    excused = overlay + demo_spec + video_spec
     overlay_hashes = {str(path): sha256_file(path) for path in overlay}
     demo_spec_hashes = {str(path): sha256_file(path) for path in demo_spec}
+    video_spec_hashes = {path.relative_to(checkout_top).as_posix(): sha256_file(path) for path in video_spec}
+    if args.use_case:
+        conflict = video_spec_conflict(load(Path(args.out))["runs"], args.use_case, video_spec_hashes)
+        if conflict:
+            raise RecordError(f"{conflict}; restore those files, or start over in a new output directory")
     # The demo spec is excused from the check so that any other uncommitted file still names itself.
-    commit, dirty_before = git_commit(cwd), dirty_reason(cwd, overlay + demo_spec)
+    commit, dirty_before = git_commit(cwd), dirty_reason(cwd, excused)
     dirty = dirty_before is not None or bool(demo_spec)
     before_diff = git_tree_digest(cwd)
     if args.label != "base" and commit != meta["head"]:
@@ -1174,7 +1205,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         raise RecordError(f"{cwd} is at {commit[:12]}, not the pinned base; use a worktree at meta.base")
     copies = []
     if args.label == "base":
-        changes = base_changes_problem(cwd, meta, overlay, found=copies,
+        changes = base_changes_problem(cwd, meta, excused, found=copies,
                                        require_head_tests=args.level not in PROBE_LEVELS)
         if changes:
             raise RecordError(f"a base run is the old code with the new tests copied from the pinned head, but "
@@ -1198,7 +1229,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     if args.label == "mutant":
         # The mutation is the whole change: a new conftest.py or runner beside it is not in the diff
         # the report keeps, and could make the test fail by itself.
-        besides = dirty_reason(cwd, overlay, tracked=False)
+        besides = dirty_reason(cwd, excused, tracked=False)
         if besides:
             raise RecordError(f"a mutant run changes tracked feature code only, but {besides}; remove it and capture again")
         outside = mutation_outside_feature(cwd, meta, mutation)
@@ -1250,6 +1281,8 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         frozen_overlay = [snapshot(path, scratch / "overlay" / path.name) for path in overlay]
         frozen_demo_spec = [snapshot(path, scratch / "demo-spec" / str(index) / path.name)
                             for index, path in enumerate(demo_spec)]
+        frozen_video_spec = [snapshot(path, scratch / "video-spec" / str(index) / path.name)
+                             for index, path in enumerate(video_spec)]
         if mutation:
             (scratch / "mutation.diff").write_text(mutation, encoding="utf-8", errors="surrogateescape")
         samples, capture_problems = [], []
@@ -1267,16 +1300,17 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
         checkout_problem, dirty_after = None, None
         try:
             after_commit = git_commit(cwd)
-            dirty_after = dirty_reason(cwd, overlay + demo_spec)
+            dirty_after = dirty_reason(cwd, excused)
             dirty = dirty or dirty_after is not None
             after_diff = git_tree_digest(cwd)
             after_overlays = {str(path): sha256_file(path) for path in overlay}
             after_demo_spec = {str(path): sha256_file(path) for path in demo_spec}
+            after_video_spec = {path.relative_to(checkout_top).as_posix(): sha256_file(path) for path in video_spec}
             if (after_commit != commit or after_diff != before_diff or after_overlays != overlay_hashes
-                    or after_demo_spec != demo_spec_hashes):
-                checkout_problem = "checkout, overlay or demo spec changed while the command ran"
+                    or after_demo_spec != demo_spec_hashes or after_video_spec != video_spec_hashes):
+                checkout_problem = "checkout, overlay, demo spec or video spec changed while the command ran"
             # Copied tests are untracked, outside the tree digest: they are checked again as a whole.
-            changes = (base_changes_problem(cwd, meta, overlay, copies,
+            changes = (base_changes_problem(cwd, meta, excused, copies,
                                             require_head_tests=args.level not in PROBE_LEVELS)
                        if args.label == "base" else None)
             if changes and not checkout_problem:
@@ -1390,6 +1424,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                         register_artifact(out, record, frozen, "other", allocator=allocator, run=run_id,
                                           commit=commit, origin=str(path))["id"]
                         for path, frozen in zip(demo_spec, frozen_demo_spec)]
+                if video_spec:
+                    run["video_spec"] = list(video_spec_hashes)
+                    run["video_spec_sha256"] = video_spec_hashes
+                    run["video_spec_artifacts"] = [
+                        register_artifact(out, record, frozen, "other", allocator=allocator, run=run_id,
+                                          commit=commit, origin=str(path))["id"]
+                        for path, frozen in zip(video_spec, frozen_video_spec)]
                 if overlay:
                     run["overlay"] = [str(path) for path in overlay]
                     run["overlay_sha256"] = overlay_hashes
@@ -1549,6 +1590,9 @@ def main(argv=None):
     parser.add_argument("--demo-spec", action="append", default=[],
                         help="the untracked spec a demo run executes, then any untracked helper only it uses; "
                              "copied into the evidence, never committed")
+    parser.add_argument("--video-spec", action="append", default=[],
+                        help="the untracked spec that records a use-case attempt, then any untracked helper beside or "
+                             "below it; copied into the evidence, never committed")
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--port", action="append", default=[], metavar="NAME",
                         help="lease a private loopback port as FEATURE_VERIFY_PORT_NAME / FEATURE_VERIFY_URL_NAME; "

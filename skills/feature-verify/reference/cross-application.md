@@ -333,6 +333,35 @@ adapter returns decimals as strings, plan and assert the required string
 representation or an explicitly specified normalization. Do not coerce an
 unexpected value solely to make it match.
 
+## Keep the recording harness out of the branch
+
+The spec that records a use case, writes its scenario manifest and measures its
+clips is never committed, and neither is a helper only it uses. Committed e2e
+tests cover the behaviour with ordinary assertions and run without ffmpeg.
+Write the recording spec as an untracked file where the runner finds it, name it
+with `--video-spec`, pass the same path to the runner, and name each untracked
+helper with a further `--video-spec`. List the committed e2e specs in the same
+command, so one run holds both:
+
+```sh
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts --use-case UC-001 --scenario-results test-results/scenario.json --video-spec e2e/uc-001.spec.ts --video-spec e2e/uc-001-recording.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test e2e/cart.spec.ts e2e/uc-001.spec.ts --config playwright.verify.config.ts --reporter=junit --retries=0
+```
+
+`run_capture.py` checks each file: untracked, not committed at the pinned head,
+named once, unchanged while the command runs, inside the checkout. The first is
+named like a spec and passed to the runner; a helper sits in the spec's directory
+or below it, and none is test configuration (`package.json`, `conftest.py`, …).
+The files do not make the run dirty, so its results count. Their hashes
+(`video_spec_sha256`) and copies (`video_spec_artifacts`) are evidence, and an
+altered copy makes the run unusable.
+
+Every run of a use case uses the same files: copy them unchanged, at the same
+paths, into the base and mutant worktrees and name them there too. A run whose
+files differ from the use case's first run is refused; after correcting a spec,
+start over in a new output directory with `record.py init --previous <old out>`.
+Create the files after the unit run and delete them after the last run that uses
+them: any run that does not name them is dirty while they exist.
+
 ## Flush evidence even when a test fails
 
 Capture values before asserting them. Keep success and failure recordings
@@ -344,7 +373,7 @@ The following JavaScript lifecycle sketch uses repository fixtures/helpers for
 the business actions and build identities. `inspectFlow` records actual values
 before assertions, including the read-only DB example above. `videoDuration`
 must inspect the finalized media through the runner's media API or ffmpeg.
-Implement these helpers in committed test code only when test changes were
+Implement them in the untracked `--video-spec` files, only when tests were
 requested; their absence is a coverage gap, not permission to invent results.
 
 ```js
@@ -576,8 +605,9 @@ harness's `testDir`), name it with `--demo-spec` and pass the same path to the
 runner, and delete it after `demo_video.py` has run. A helper written only for
 the demo (pacing, window placement, recorder start and stop) is report-only
 too: keep it untracked and name it with a further `--demo-spec` after the spec.
-Helpers the use-case attempts also use verify the feature, so they are
-committed with those tests. `run_capture.py` checks each demo file: untracked,
+A helper the use-case attempts also use is named with `--demo-spec` here and
+with `--video-spec` in those attempts; a helper the committed e2e tests import
+is committed with them. `run_capture.py` checks each demo file: untracked,
 never tracked or committed at the pinned head, named once, unchanged while the
 command runs; the first one is named like a spec and passed to the runner. It
 records their hashes in `demo_spec_sha256` and copies as `demo_spec_artifacts`,

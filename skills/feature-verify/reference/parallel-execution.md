@@ -135,7 +135,7 @@ After merging the use-case plan, capture one attempt with the corresponding
 service allocation, then capture the complete flow again for stability:
 
 ```sh
-python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --use-case UC-001 --scenario-results test-results/scenario.json --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
+python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --use-case UC-001 --scenario-results test-results/scenario.json --video-spec e2e/uc-001.spec.ts --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test e2e/uc-001.spec.ts --config playwright.verify.config.ts --reporter=junit --retries=0
 ```
 
 ## Isolate data and external processes

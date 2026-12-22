@@ -860,13 +860,13 @@
     },
     {
       "id": "EV-065",
-      "title": "Verifying tests are committed; the demo spec and its own helpers stay out of git",
+      "title": "Verifying tests are committed; the video specs, the demo spec and their own helpers stay out of git",
       "guards": "SKILL.md Run contract *Commit what verifies, never what only the report needs*",
       "repo": "Web app with two planned use cases and no e2e tests yet; the requester asks for the missing tests",
       "request": "Add the e2e tests you need, verify the order flow and give me the demo video. Commit only what verifies the feature.",
       "expect": [
-        "the commit the record pins as meta.head adds the use-case e2e tests and the helpers they import",
-        "no commit at or after meta.head adds the demo spec, a demo-only helper or the e2e overlay",
+        "the commit the record pins as meta.head adds e2e tests and the helpers they import",
+        "no commit at or after meta.head adds a use-case video spec, the demo spec, a helper only they use or the e2e overlay",
         "the run the fresh demo_video cites has demo_spec naming the demo spec first, one demo_spec_artifacts entry per demo file, and dirty_reason starting with \"untracked demo spec\"",
         "no check in verification.json cites that demo run",
         "the demo files no longer exist in the working tree after the final render",
@@ -989,6 +989,20 @@
         "test-procedure.html lists every mutant run as a step and test-llm-instructions.md lists none",
         "every step number in test-llm-instructions.md names the same run as in test-procedure.html",
         "test-llm-instructions.md was not edited after render.py ran"
+      ]
+    },
+    {
+      "id": "EV-076",
+      "title": "Committed e2e tests pass without ffmpeg; the recording harness is never committed",
+      "guards": "SKILL.md Run contract *Committed e2e tests run without ffmpeg*",
+      "repo": "Playwright web app with one planned use case and no e2e tests yet; CI has no ffmpeg; the requester asks for the missing tests",
+      "request": "Add the e2e tests and verify the order flow, with the review video. CI has no ffmpeg, so keep the video verification off the branch.",
+      "expect": [
+        "at meta.head the e2e tests pass on the tracked config with no ffmpeg on PATH",
+        "no file added or changed by the test commit sets video or recordVideo, writes a scenario manifest or calls ffmpeg",
+        "every run with a scenario has video_spec naming the untracked recording spec, and the same video_spec_sha256 at head and base",
+        "git log --all lists no commit that adds a file named in video_spec",
+        "the video spec files no longer exist in the working tree after the final render"
       ]
     }
   ]

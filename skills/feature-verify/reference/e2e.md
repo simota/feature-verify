@@ -180,9 +180,17 @@ limitation.
 Inside a test, take a named screenshot right after the assertion that
 matters, named after the criterion so the review is unambiguous:
 `await page.screenshot({ path: 'test-results/AC-001-total.png' })`
-(Cypress: `cy.screenshot('AC-001-total')`). Capture settings can then go in
-the tracked config. Commit, then `record.py init` again in a new output
-directory before any run.
+(Cypress: `cy.screenshot('AC-001-total')`). Commit, then `record.py init` again
+in a new output directory before any run.
+
+Committed e2e tests run without ffmpeg, in the repository's own CI as well. Keep
+every recording setting (`video`, `recordVideo`), scenario manifest and ffmpeg
+call out of the committed tests, their helpers and the tracked config. Video
+settings stay in the untracked overlay; the spec that records a use case and
+writes its manifest is an untracked file named with `--video-spec`
+(`reference/cross-application.md` *Keep the recording harness out of the
+branch*). Before asking to commit, run the new tests once on the tracked config
+with no ffmpeg on `PATH`; that trial is not a capture and is never evidence.
 
 ## Run twice
 
@@ -195,7 +203,8 @@ python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web
 python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web --junit playwright-report/junit.xml --collect test-results --overlay playwright.verify.config.ts -- env PLAYWRIGHT_JUNIT_OUTPUT_NAME=playwright-report/junit.xml npx playwright test --config playwright.verify.config.ts --reporter=junit --retries=0
 ```
 
-With test changes committed, drop `--overlay` and `--config` and keep the rest.
+With test changes committed, keep `--overlay` and `--config`: the overlay still holds
+the video settings.
 
 `run_capture.py` prints `DIRTY (<reason>)` when a head run will not count; fix
 the reason before the second run.

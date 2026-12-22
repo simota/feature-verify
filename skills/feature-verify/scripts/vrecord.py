@@ -484,6 +484,29 @@ def demo_spec_only(run):
                 and run.get("dirty_reason") == demo_spec_reason(run["demo_spec"]))
 
 
+def video_spec_conflict(runs, use_case, hashes):
+    """Why HASHES ({path in the repository: SHA-256}) are not the video spec files of USE_CASE's first run."""
+    for run in runs:
+        if (run.get("scenario") or {}).get("use_case") == use_case:
+            first = run.get("video_spec_sha256", {})
+            changed = sorted(name for name in first.keys() | hashes.keys() if first.get(name) != hashes.get(name))
+            return (f"{use_case}: video spec files differ from {run['id']}'s ({', '.join(changed)})"
+                    if changed else None)
+    return None
+
+
+def video_spec_problem(run, runs, arts, broken):
+    """Why a use-case run's untracked video spec is not the one captured for every run of that use case."""
+    for name, aid in zip(run.get("video_spec", []), run.get("video_spec_artifacts", [])):
+        art = arts.get(aid)
+        if (not art or aid in broken or art["kind"] != "other" or art.get("run") != run["id"]
+                or art.get("commit") != run["commit"] or art["sha256"] != run["video_spec_sha256"].get(name)):
+            return f"video_spec_artifacts: {aid} is not this run's intact copy of {name}"
+    if "scenario" in run:
+        return video_spec_conflict(runs, run["scenario"]["use_case"], run.get("video_spec_sha256", {}))
+    return None
+
+
 def tracked_diff(repo, prefix=""):
     """Every tracked change relative to HEAD as a binary diff, including the files changed inside
     checked-out submodules (their paths prefixed with the submodule's). Each submodule is diffed on
@@ -937,6 +960,10 @@ def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_prob
                 break
         if run["id"] in problems:
             continue
+        spec_problem = video_spec_problem(run, record["runs"], arts, broken)
+        if spec_problem:
+            problems[run["id"]] = f"{run['id']}: {spec_problem}"
+            continue
         if run["level"] == PERF_LEVEL:
             # The samples the record holds are the ones the capture hashed, not numbers typed later.
             try:
@@ -984,7 +1011,7 @@ def run_evidence_problems(out, record, broken, junit_paths=None, junit_path_prob
                 art = arts.get(run.get("mutation", ""))
                 # The run's own captured diff: not another of its files (the overlay copy).
                 if (not art or art["kind"] != "other" or art.get("run") != run["id"] or art["id"] in broken
-                        or art["id"] == run.get("overlay_artifact")
+                        or art["id"] in (run.get("overlay_artifact"), *run.get("video_spec_artifacts", []))
                         or not art["path"].endswith(("-mutation.diff", "-mutation.diff.txt"))):
                     problems[run["id"]] = f"{run['id']}: a mutant run without its captured mutation diff breaks nothing provable"
         except (RecordError, OSError) as exc:

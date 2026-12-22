@@ -398,6 +398,20 @@ def validate_record(record):
             object_value(run["demo_spec_sha256"], f"{run['id']}.demo_spec_sha256")
             for value in run["demo_spec_sha256"].values():
                 text(value, f"{run['id']}.demo_spec_sha256")
+        video_keys = [key for key in ("video_spec", "video_spec_sha256", "video_spec_artifacts") if key in run]
+        if video_keys:
+            require(len(video_keys) == 3 and "scenario" in run,
+                    f"{run['id']}: video spec files belong to a use-case run, each with its hash and captured copy")
+            string_list(run["video_spec"], f"{run['id']}.video_spec")
+            object_value(run["video_spec_sha256"], f"{run['id']}.video_spec_sha256")
+            list_value(run["video_spec_artifacts"], f"{run['id']}.video_spec_artifacts")
+            for value in run["video_spec_sha256"].values():
+                text(value, f"{run['id']}.video_spec_sha256")
+            for aid in run["video_spec_artifacts"]:
+                identifier(aid, "ART", f"{run['id']}.video_spec_artifacts")
+            require(run["video_spec"] and set(run["video_spec"]) == set(run["video_spec_sha256"])
+                    and len(run["video_spec"]) == len(run["video_spec_sha256"]) == len(run["video_spec_artifacts"]),
+                    f"{run['id']}: video spec files, hashes and copies must match one to one")
     paths = set()
     for artifact in record["artifacts"]:
         require(artifact.get("kind") in ARTIFACT_KINDS, f"{artifact['id']}: invalid artifact kind")

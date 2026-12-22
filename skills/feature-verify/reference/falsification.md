@@ -33,7 +33,8 @@ mutant runs and makes separate clones/worktrees safe to run concurrently.
 3. Copy every new or changed test and test-support file from head into the
    worktree, unchanged (`git -C <scratch>/base checkout <meta.head> -- <test files>`);
    for an e2e run, also copy the overlay config and name it with `--overlay`
-   and `--config` as at head. Remove test files deleted at head; a renamed test
+   and `--config` as at head, and copy a use case's `--video-spec` files to the
+   same paths and name them again. Remove test files deleted at head; a renamed test
    needs both the old name removed and the new file copied. If a test/support
    file became a directory at head, replace the old file with that directory
    and copy its head test/support files unchanged; the directory must not be a

@@ -286,7 +286,7 @@ and listed as an added violation.
 
 A `base` run is
 recorded only when its checkout differs from `meta.base` by test files copied
-unchanged from `meta.head` (and the named overlay). A filtered copy must match
+unchanged from `meta.head` (and the named overlay and `--video-spec` files). A filtered copy must match
 head's stored bytes or the checkout conversion under head's pinned attributes,
 not base's different rules.
 
@@ -330,7 +330,10 @@ hashes still cannot prove the workspace was not prepared to deceive (README,
 Capture may add `checkout_problem`, `capture_problems`, `dirty_reason`,
 `overlay_sha256`, `overlay_artifact` (a copy of the overlay), `demo_spec`,
 `demo_spec_sha256`, `demo_spec_artifacts` (a demo run's untracked spec and helpers, and their copies;
-the run is then dirty with that reason, `reference/cross-application.md`), `junit_paths_artifact`
+the run is then dirty with that reason, `reference/cross-application.md`), `video_spec`,
+`video_spec_sha256`, `video_spec_artifacts` (a use-case run's untracked recording spec and helpers by
+path in the repository, and their copies; the run stays clean, and is unusable when they differ from
+the use case's first run), `junit_paths_artifact`
 (the path-identity snapshot described below) and `mutation` to a
 run, and `origin` to an artifact. Screenshots and keyframes carry
 `width`/`height` read from the image header (both or neither); keyframes
