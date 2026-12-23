@@ -2,7 +2,8 @@
 
 `record.py init --profile auto` stores it; `contract_check.py` classifies the stored files again and
 refuses a record whose requirements are lighter than the current rules give. A file no rule names is
-`app`, so a wrong guess makes the profile heavier, never lighter (reference/diff-profile.md).
+`app`, and a `spec`, `docs` or `i18n` directory that may hold product code settles nothing, so a wrong
+guess makes the profile heavier, never lighter (reference/diff-profile.md).
 """
 import fnmatch
 from pathlib import PurePosixPath
@@ -10,7 +11,7 @@ from pathlib import PurePosixPath
 from vrecord import RecordError, git
 
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 SURFACES = ("app", "schema", "test", "doc", "style", "logic")
 REQUIREMENTS = ("use_cases", "screenshot", "video", "schema")
 
@@ -34,17 +35,47 @@ LOGIC_PATTERNS = ("*.py", "*.go", "*.rb", "*.java", "*.kt", "*.rs", "*.cs", "*.e
                   "*.h", "*.cc", "*.cpp", "*.hpp")
 # Server code in these directories renders a screen.
 VIEW_DIRS = {"templates", "views", "components", "pages"}
+SUPPORT_DIRS = set().union(*(dirs for surface, dirs, _ in RULES if surface in ("test", "doc")))
+WORKSPACE_DIRS = {"packages", "apps", "libs", "services", "crates"}
+PACKAGE_DIRS = {"frontend", "backend", "client", "server"}
+JVM_TEST_ROOTS = {("src", "test", kind) for kind in ("java", "kotlin", "scala", "groovy", "resources")}
+CATALOGUE_PATTERNS = ("*.json", "*.yml", "*.yaml", "*.toml", "*.properties", "*.strings", "*.xlf", "*.xliff",
+                      "*.arb", "*.ftl", "*.resx", "*.pot", "*.mo", "*.txt")
+NO_HEAVIER_THAN = {"test": {"doc", "logic"}, "style": {"doc", "logic"}}
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def in_support_tree(directories):
+    return (bool(SUPPORT_DIRS.intersection(directories[:1]))
+            or directories[0] in PACKAGE_DIRS and bool(SUPPORT_DIRS.intersection(directories[1:2]))
+            or directories[0] in WORKSPACE_DIRS and bool(SUPPORT_DIRS.intersection(directories[2:3]))
+            or "__tests__" in directories
+            or any(directories[at:at + 3] in JVM_TEST_ROOTS for at in range(len(directories))))
+
+
+def directory_settles(surface, directories, name):
+    if surface == "style":
+        return matches(name, CATALOGUE_PATTERNS)
+    return surface not in ("test", "doc") or in_support_tree(directories)
 
 
 def classify(path):
     parts = PurePosixPath(path).parts
-    directories, name = set(parts[:-1]), parts[-1].lower()
+    directories, name = parts[:-1], parts[-1].lower()
+    suggested = None
     for surface, dirs, patterns in RULES:
-        if directories & dirs or any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
-            return surface
-    if any(fnmatch.fnmatchcase(name, pattern) for pattern in LOGIC_PATTERNS) and not directories & VIEW_DIRS:
-        return "logic"
-    return "app"
+        named = bool(dirs.intersection(directories))
+        if matches(name, patterns) or named and directory_settles(surface, directories, name):
+            found = surface
+            break
+        if named and suggested is None:
+            suggested = surface
+    else:
+        found = "logic" if matches(name, LOGIC_PATTERNS) and not VIEW_DIRS.intersection(directories) else "app"
+    return suggested if found in NO_HEAVIER_THAN.get(suggested, ()) else found
 
 
 def requirements(surfaces):

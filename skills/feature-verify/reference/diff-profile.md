@@ -21,10 +21,23 @@ default `full` profile requires everything.
 |---|---|
 | `app` | Dependency, build and CI files (manifests, lock files, `Dockerfile`, `Makefile`, `.github/`), a moved submodule, and every file no rule below names: scripts and components (`.js`, `.ts`, `.vue`…), templates (`.html`, `.erb`), `.php`, configuration |
 | `schema` | `migrations/`, `alembic/`, `.sql`, `schema.rb`, `.prisma` |
-| `test` | `tests/`, `test/`, `spec/`, `e2e/`, `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*` |
-| `doc` | `docs/`, `.md`, `.rst`, `.adoc`, `LICENSE`, `CHANGELOG` |
-| `style` | Stylesheets, images, fonts, `locales/`, `i18n/`, `.po` |
+| `test` | `tests/`, `test/`, `spec/`, `e2e/` where the name is reliable (below), `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*` |
+| `doc` | `docs/` where the name is reliable (below), `.md`, `.rst`, `.adoc`, `LICENSE`, `CHANGELOG` |
+| `style` | Stylesheets, images, fonts, `.po`, translation catalogues (`.json`, `.yml`, `.properties`, `.xlf`…) in `locales/` and `i18n/` |
 | `logic` | Server and library code (`.py`, `.go`, `.rb`, `.java`, `.kt`, `.rs`, `.cs`, `.ex`, `.scala`, C/C++) outside `templates/`, `views/`, `components/` and `pages/` |
+
+A screen can live in a directory of any name (`app/spec/page.tsx`,
+`resources/views/test/index.blade.php`), so a wrong guess has to make the
+profile heavier. A test or document directory name is reliable at the top of
+the repository, at the top of a package (`packages/*/`, `apps/*/`, `libs/*/`,
+`services/*/`, `crates/*/`, `frontend/`, `backend/`, `client/`, `server/`),
+anywhere below such a directory, and in `src/test/java` and its siblings
+(`kotlin`, `scala`, `groovy`, `resources`). Elsewhere the file's own name and the
+other rules decide: `app/docs/page.tsx` and a helper such as
+`src/cart/tests/render.ts` are `app`, `app/docs/logo.png` is `style`. A file
+those rules call `logic` or `doc` stays `test` in a test directory and `style`
+in a translation directory. Code in a translation directory
+(`src/i18n/index.ts`, also `i18n/en.ts`) is `app`.
 
 The output-wide requirements follow from the union of the surfaces:
 

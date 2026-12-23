@@ -76,7 +76,7 @@ class TestDocuments(unittest.TestCase):
             with self.subTest(lang=lang):
                 _, pages = self.render("--lang", lang)
                 procedure, text = pages[testdocs.PROCEDURE], pages[testdocs.INSTRUCTIONS]
-                last = max(int(n) for n in re.findall(r"P-(\d{3})", procedure))
+                last = max(int(n) for n in re.findall(r"\bP-(\d{3})\b", procedure))
                 self.assertIn(expected, procedure)
                 self.assertNotIn(expected, text)
                 self.assertEqual([int(n) for n in re.findall(r"^### P-(\d{3})$", text, re.M)],

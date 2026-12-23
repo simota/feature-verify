@@ -34,6 +34,36 @@ class Classify(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(diff_profile.classify(path), surface)
 
+    def test_a_directory_name_never_makes_a_product_file_lighter(self):
+        for path, surface in (
+                ("app/spec/page.tsx", "app"), ("resources/views/test/index.blade.php", "app"),
+                ("src/i18n/index.ts", "app"), ("app/docs/page.tsx", "app"),
+                ("src/pages/tests/index.vue", "app"), ("app/e2e/page.tsx", "app"), ("web/spec/page.tsx", "app"),
+                ("app/views/test/show.py", "app"), ("apps/docs/app/page.tsx", "app"),
+                ("packages/web/src/docs/index.tsx", "app"), ("app/i18n/page.tsx", "app"),
+                ("i18n/index.ts", "app"), ("locales/[lang]/page.tsx", "app"),
+                ("app/docs/service.py", "logic"), ("app/docs/logo.png", "style"), ("app/spec/logo.png", "style")):
+            with self.subTest(path=path):
+                self.assertEqual(diff_profile.classify(path), surface)
+
+    def test_tests_documents_and_translations_keep_their_surface(self):
+        for path, surface in (
+                ("tests/helpers.py", "test"), ("tests/pages/login.ts", "test"), ("spec/models/user_spec.rb", "test"),
+                ("spec/support/page.html", "test"), ("e2e/fixtures/x.json", "test"), ("test/docs/x.html", "test"),
+                ("app/spec/page.test.tsx", "test"), ("src/cart/__tests__/render.tsx", "test"),
+                ("packages/cart/tests/helpers.ts", "test"), ("apps/web/e2e/pages/login.ts", "test"),
+                ("frontend/tests/render.tsx", "test"), ("shop/tests/factories.py", "test"),
+                ("shop/tests/README.md", "test"), ("src/test/java/com/acme/Carts.java", "test"),
+                ("api/src/test/resources/cart.json", "test"),
+                ("docs/guide.md", "doc"), ("docs/img/a.png", "doc"), ("docs/conf.py", "doc"),
+                ("docs/index.html", "doc"), ("packages/cart/docs/img/a.png", "doc"), ("app/docs/guide.md", "doc"),
+                ("docs/spec/api.yaml", "test"),
+                ("locales/ja.json", "style"), ("i18n/en.json", "style"), ("src/locales/ja.json", "style"),
+                ("config/locales/ja.yml", "style"), ("app/i18n/messages.properties", "style"),
+                ("locales/ja/formats.py", "style")):
+            with self.subTest(path=path):
+                self.assertEqual(diff_profile.classify(path), surface)
+
     def test_requirements_are_the_union_of_surfaces(self):
         self.assertEqual(diff_profile.requirements({"logic", "test"}), [])
         self.assertEqual(diff_profile.requirements({"logic", "style"}), ["screenshot"])
@@ -81,6 +111,18 @@ class Profile(unittest.TestCase):
         head = self.commit({"README.md": "y\n"})
         with self.assertRaisesRegex(RecordError, "no executable file"):
             diff_profile.profile(self.repo, self.base, head)
+
+    def test_a_screen_below_docs_is_not_a_documentation_only_change(self):
+        head = self.commit({"app/docs/page.tsx": "x\n"})
+        self.assertEqual(diff_profile.profile(self.repo, self.base, head)["requires"],
+                         ["use_cases", "screenshot", "video"])
+
+    def test_a_profile_of_the_earlier_rules_starts_over(self):
+        head = self.commit({"app/spec/page.tsx": "x\n"})
+        stored = {"rules": 1, "files": [["app/spec/page.tsx", "test"]], "requires": []}
+        self.assertEqual(list(diff_profile.problems(stored, self.repo, self.base, head)),
+                         ["the profile was classified with rules v1, these are v2; "
+                          "start over in a new output directory with record.py init --profile auto"])
 
     def test_a_trimmed_or_relabelled_profile_is_named(self):
         head = self.commit({"app/service.py": "RATE = 2\n", "web/cart.js": "x\n"})
@@ -164,6 +206,21 @@ class Gate(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn("no reviewed visual evidence", output)
         self.assertIn("no use-case plans recorded", output)
+
+    def test_a_screen_in_a_spec_directory_needs_the_media_and_use_cases(self):
+        self.setUp(extra={"app/spec/page.tsx": "x\n"})
+        self.assertTrue(vrecord.load(self.out)["meta"].get("require_use_cases"))
+        code, output = self.gate()
+        self.assertEqual(code, 1, output)
+        self.assertIn("no reviewed visual evidence", output)
+        self.assertIn("no use-case plans recorded", output)
+
+    def test_a_test_helper_beside_a_logic_change_passes_without_media(self):
+        self.setUp(extra={"packages/cart/tests/helpers.ts": "x\n"})
+        tree = self.base_worktree()
+        fixtures.git(tree, "checkout", "-q", vrecord.load(self.out)["meta"]["head"], "--", "packages")
+        code, output = self.verify_without_media()
+        self.assertEqual(code, 0, output)
 
     def test_a_fragment_cannot_lighten_the_profile(self):
         code, text = self.merge({"meta": {"profile": {"rules": 1, "files": [], "requires": []}}})
