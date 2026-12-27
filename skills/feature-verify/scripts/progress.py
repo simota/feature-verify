@@ -660,6 +660,12 @@ def refresh(out, record=None):
         print(f"warning: {PAGE} not updated: {one_line(exc)}", file=sys.stderr)
 
 
+# Most captures end before the first refresh is due, so the watcher waits first and only then loads this
+# module: started and stopped with every run, it takes little from the tests it runs beside.
+WATCHER = ("import sys, time; time.sleep(float(sys.argv[1])); sys.path.insert(0, sys.argv[2]); "
+           "import progress; progress.watch(sys.argv[3], int(sys.argv[4]))")
+
+
 @contextlib.contextmanager
 def live(out, level, label, command, use_case=None):
     """While the block runs, mark this capture as running and keep a watcher process rewriting the page
@@ -678,7 +684,8 @@ def live(out, level, label, command, use_case=None):
     watcher = None
     if level != PERF_LEVEL:
         try:
-            watcher = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(out), "--watch", str(os.getpid())],
+            watcher = subprocess.Popen([sys.executable, "-S", "-c", WATCHER, str(REFRESH_S),
+                                        str(Path(__file__).resolve().parent), str(out), str(os.getpid())],
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        start_new_session=True)
         except OSError as exc:
@@ -696,26 +703,22 @@ def live(out, level, label, command, use_case=None):
 
 
 def watch(out, pid):
-    """Rewrite the page every REFRESH_S seconds until PID ends (or this process is terminated)."""
+    """Rewrite the page now and every REFRESH_S seconds until PID ends (or this process is terminated)."""
     while True:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return
-        time.sleep(REFRESH_S)
         refresh(out)
+        time.sleep(REFRESH_S)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
-    parser.add_argument("--watch", type=int, metavar="PID", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     out = Path(args.out)
-    if args.watch:
-        watch(out, args.watch)
-        return 0
     try:
         with locked(out, write=False):
             write(out, load(out))

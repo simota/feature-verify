@@ -5,9 +5,9 @@ Source of the `feature-verify` agent skill: `skills/feature-verify/SKILL.md` (in
 ## Commands
 
 ```sh
-make check                    # the gate CI runs: tests, then doc/frontmatter/stdlib checks
+make check                    # the gate CI runs: doc/frontmatter/stdlib checks, then all tests in parallel
 make demo                     # gated output from the tests/test_pipeline.py fixture
-cd tests && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_media.Dashboard   # narrowed run (tests import each other)
+python3 scripts/ci/run_tests.py test_media.Dashboard test_summary   # narrowed run, in parallel; never replaces make check
 ```
 
 ## Map

@@ -561,9 +561,9 @@ def base_changes_problem(cwd, meta, overlay, required=(), found=None, require_he
     wanted, required_tests = set(names), set(head_tests)
     if found is not None:
         found.extend(names)                                 # FOUND gets them, for the check after
-    file_mode = git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
+    file_mode = bool(names) and git(cwd, "config", "--bool", "--default", "true", "core.fileMode") == "true"
     head = {}
-    for entry in git(cwd, "ls-tree", "-r", "-t", "-z", "--full-tree", meta["head"]).split("\0"):
+    for entry in git(cwd, "ls-tree", "-r", "-t", "-z", "--full-tree", meta["head"]).split("\0") if names else ():
         info, _, name = entry.partition("\t")
         if name in wanted:
             head[name] = info.split()
@@ -1115,7 +1115,7 @@ def capture(args):
     with capture_lock(cwd, args.timeout) as lock_fd:
         checkout = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
         with isolated_environment(checkout, ports) as environment:
-            return capture_in_checkout(args, out, meta, cwd, lock_fd, environment)
+            return capture_in_checkout(args, out, meta, cwd, checkout, lock_fd, environment)
 
 
 def untracked_input(args, meta, cwd, given, path, flag, what, how=None):
@@ -1170,7 +1170,7 @@ def check_video_files(paths):
             raise RecordError(f"{path}: a --video-spec helper stays in the spec's directory or below it")
 
 
-def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
+def capture_in_checkout(args, out, meta, cwd, checkout_top, lock_fd=None, environment=None):
     overlay = [(cwd / path).resolve() for path in args.overlay]
     if len(overlay) > 1:
         raise RecordError("--overlay names one runner config; a second untracked file is an uncommitted change")
@@ -1181,7 +1181,6 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                               "not a test or source file")
         untracked_input(args, meta, cwd, given, path, "--overlay", "runner config",
                         f"overlay (pass it as --config {given})")
-    checkout_top = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
     demo_spec = untracked_specs(args, meta, cwd, checkout_top, args.demo_spec, "--demo-spec", "demo")
     video_spec = untracked_specs(args, meta, cwd, checkout_top, args.video_spec, "--video-spec", "video")
     check_video_files(video_spec)
@@ -1216,13 +1215,13 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
     if args.label == "mutant" and not mutation.strip():
         # An untracked file alone breaks nothing; the mutation is a change to tracked code, kept as evidence.
         raise RecordError(f"{cwd} has no tracked change; a mutant run needs the feature broken in this checkout first")
-    requester = Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve()
-    own = Path(git(cwd, "rev-parse", "--show-toplevel")).resolve()
-    cwd_in_repo = Path(os.path.relpath(cwd.resolve(), own)).as_posix()
+    cwd_in_repo = Path(os.path.relpath(cwd.resolve(), checkout_top)).as_posix()
     # A worktree inside the requester's checkout is an untracked directory there: later head runs
     # in it would be dirty.
-    if args.label != "head" and (own == requester or requester in own.parents):
-        where = "is" if own == requester else "is inside"
+    requester = (checkout_top if Path(meta["repo"]).resolve() == cwd
+                 else Path(git(meta["repo"], "rev-parse", "--show-toplevel")).resolve())
+    if args.label != "head" and (checkout_top == requester or requester in checkout_top.parents):
+        where = "is" if checkout_top == requester else "is inside"
         raise RecordError(f"{cwd} {where} the requester's checkout; make the worktree outside it "
                           f"(git worktree add --detach <scratch>/{args.label} "
                           f"{(meta['head'] if args.label == 'mutant' else meta.get('base', ''))[:12]}) and pass --cwd")
@@ -1333,7 +1332,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                       f"({wall:.1f}-{ended:.1f})")
                 captured_junit = snapshot(junit, scratch / "junit" / junit.name)
                 results = parse_junit(captured_junit)
-                junit_paths = capture_junit_paths(results, str(own), str(cwd))
+                junit_paths = capture_junit_paths(results, str(checkout_top), str(cwd))
                 if any(path is None for path in junit_paths.values()):
                     junit_path_problem = ("a JUnit file identity could not be bound to the checkout; "
                                           "capture again with paths inside the checkout in a new output directory")
@@ -1454,7 +1453,7 @@ def capture_in_checkout(args, out, meta, cwd, lock_fd=None, environment=None):
                                                               run=run_id, commit=commit, origin=str(junit))["id"]
                 if junit_paths:
                     kept = scratch / "junit-paths.json"
-                    kept.write_text(json.dumps({"version": 2, "root": str(own), "cwd": str(cwd),
+                    kept.write_text(json.dumps({"version": 2, "root": str(checkout_top), "cwd": str(cwd),
                                                 "junit_sha256": sha256_file(captured_junit),
                                                 "paths": junit_paths}), encoding="utf-8")
                     run["junit_paths_artifact"] = register_artifact(out, record, kept, "other", allocator=allocator,

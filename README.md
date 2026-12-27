@@ -405,8 +405,19 @@ video establishes the recorded scope, not untested behavior.
 
 ```sh
 make test     # offline tests: a throwaway git repo and a fake suite, no browser
-make check    # tests plus document and frontmatter consistency
+make check    # document and frontmatter consistency, then the tests
 make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
+```
+
+The tests run in several processes (`scripts/ci/run_tests.py`; `TEST_JOBS=1` for one after another).
+The tests write many small repositories; on Linux, `TMPDIR=/dev/shm make check` keeps them in memory
+and takes about a tenth less time.
+While editing, name the modules or classes concerned; `make check` stays the gate before a commit:
+
+```sh
+python3 scripts/ci/run_tests.py test_media.Dashboard test_summary
+python3 scripts/ci/run_tests.py --shuffle 7 --durations 20   # all tests, random order, slowest listed
+python3 scripts/benchmark_check.py main . --samples 5        # time `make check` of two revisions
 ```
 
 Behaviour cases for the skill text itself live in `evals/cases.json`

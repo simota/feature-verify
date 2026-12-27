@@ -3,6 +3,7 @@ import copy
 import errno
 import json
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -2319,16 +2320,21 @@ class CaptureAndMerge(unittest.TestCase):
 
     def test_sigterm_kills_the_tests_and_records_nothing(self):
         marker = self.scratch / "survivor"
-        script = f"import time, pathlib; time.sleep(3); pathlib.Path({str(marker)!r}).touch()"
+        # The test holds a pipe open while it runs: its first line says it started, end of file that it is gone.
+        os.mkfifo(marker)
+        reader = os.open(marker, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        script = f"import time; pipe = open({str(marker)!r}, 'w'); print('started', file=pipe, flush=True); time.sleep(60)"
         capture = subprocess.Popen([sys.executable, str(fixtures.SCRIPTS / "run_capture.py"), str(self.out),
                                     "--level", "unit", "--label", "head", "--junit", "out/junit.xml",
                                     "--", sys.executable, "-c", script],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(1)
+        self.assertTrue(select.select([reader], [], [], 30)[0], "the test never started")
+        self.assertEqual(os.read(reader, 100), b"started\n")
         capture.terminate()
         self.assertEqual(capture.wait(timeout=10), 128 + signal.SIGTERM)
-        time.sleep(3)
-        self.assertFalse(marker.exists(), "the test kept running after run_capture was terminated")
+        self.assertTrue(select.select([reader], [], [], 10)[0], "the test kept running after run_capture was terminated")
+        self.assertEqual(os.read(reader, 100), b"")
         self.assertEqual(self.saved()["runs"], [])
 
     def test_unwritable_output_is_found_before_the_command_runs(self):

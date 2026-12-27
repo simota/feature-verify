@@ -59,8 +59,11 @@ SUITE = textwrap.dedent("""\
 
 
 def git(repo, *args):
+    # The developer's own commit.gpgsign would sign every throwaway commit (slow, or a passphrase prompt),
+    # and each commit would start a check whether the new repository needs maintenance.
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                    *args], check=True, capture_output=True)
+                    "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
+                   check=True, capture_output=True)
 
 
 def quiet(func, *args):
