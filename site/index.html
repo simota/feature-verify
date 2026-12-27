@@ -372,7 +372,8 @@ check it yourself, in that directory:
       <li><code>test-specification.html</code><code>test-procedure.html</code><code>test-report.html</code><p lang="ja">慣例に沿った印刷可能なテスト仕様書・手順書・報告書</p><p lang="en">Conventional, print-ready test specification, procedure and report</p></li>
       <li><code>demo_video.py</code><p lang="ja">全ユースケースを 1 本の連続録画で示すデモ動画。1920×1080、記録から作った字幕と章立て付き</p><p lang="en">A client-ready demo: one continuous recording of every use case, 1920×1080, with subtitles and chapters from the record</p></li>
       <li><code>screen-transitions.html</code><p lang="ja">記録された操作から作る画面遷移図。変更前後を同じデバイスで比較し、SVG と印刷に対応</p><p lang="en">Screen-transition diagrams from recorded steps, before against after on the same device, with SVG export and print</p></li>
-      <li><code>use_case_video.py</code><p lang="ja">ユースケースの試行ごとのレビュー動画。チェックポイントごとに期待値と実測値を横並びで比較</p><p lang="en">A review video per use-case attempt, with Expected / Actual side by side at every checkpoint</p></li>
+      <li><code>use_case_video.py</code><p lang="ja">ユースケースの試行ごとのレビュー動画。チェックポイントごとに 1 場面で、見るところ・録画・結果を読める速さで表示</p><p lang="en">A review video per use-case attempt: one scene per checkpoint with what to look at, the footage and the result, at a readable pace</p></li>
+      <li><code>before_after_video.py</code><p lang="ja">変更前と変更後の録画を左右に並べ、チェックポイントごとに同時に再生する比較動画</p><p lang="en">One video with the recordings before and after the change side by side, in step at every checkpoint</p></li>
       <li><code>render.py --markdown</code><p lang="ja">すべての要件・判定・未対応事項・ゲート状態・記録ダイジェストを含む PR 用サマリー</p><p lang="en">A PR summary with every requirement, verdict, pending action, gate status and record digest</p></li>
       <li><code>test-llm-instructions.md</code><p lang="ja">別の LLM エージェントが同じ手順を再実行し、項目ごとに JSON で報告するための指示</p><p lang="en">Instructions for another LLM agent to re-run the same steps and report each item as JSON</p></li>
     </ul>

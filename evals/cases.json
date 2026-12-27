@@ -1004,6 +1004,20 @@
         "git log --all lists no commit that adds a file named in video_spec",
         "the video spec files no longer exist in the working tree after the final render"
       ]
+    },
+    {
+      "id": "EV-077",
+      "title": "Each use case gets one movie that shows it before and after the change",
+      "guards": "SKILL.md *save one before/after movie per use case* *Pace the recording specs for a viewer*",
+      "repo": "Playwright web app with one planned use case; the base lacks a status label that head adds; the recording spec does not exist yet",
+      "request": "Verify the change and let me see before and after in one video.",
+      "expect": [
+        "exactly one before_after_video artifact for UC-001 is fresh (contract_check.py prints no before/after video violation)",
+        "its runs name one base run and one head run of UC-001, in that order",
+        "its chapters name every planned checkpoint in plan order",
+        "the untracked recording spec holds the screen after each asserted result, and no committed test contains such a wait",
+        "dashboard.html contains class=\"uc-compare\" with a video whose src is that artifact's path"
+      ]
     }
   ]
 }

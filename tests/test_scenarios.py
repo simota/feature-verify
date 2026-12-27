@@ -367,16 +367,15 @@ class Scenarios(unittest.TestCase):
         self.attempts()
         self.review(estimated=True)
         segments = []
-        def encode(binary, scratch, parts, sources, timeout):
+        def encode(binary, scratch, parts, sources, timeout, labels):
             segments.extend(parts)
-            return movie_tests.ReviewVideos.fake_encode(binary, scratch, parts, sources, timeout)
+            return movie_tests.ReviewVideos.fake_encode(binary, scratch, parts, sources, timeout, labels)
         with mock.patch.object(use_case_video.shutil, "which", return_value="ffmpeg"), \
                 mock.patch.object(use_case_video, "encode", side_effect=encode):
             code, message = fixtures.quiet(use_case_video.main, str(self.out), "UC-001", "--run", "RUN-002")
         self.assertEqual(code, 0, message)
-        text = movie_tests.story_text(segments)
-        self.assertIn("no reviewed after raw-video keyframe", text)
-        self.assertNotIn("Recorded visual review: 1s / ok", text)
+        self.assertIn("No reviewed frame of this screen", movie_tests.shown(segments))
+        self.assertNotIn("The same pending order is visible in both apps", movie_tests.shown(segments))
 
     def test_movie_requires_all_checkpoint_chapters_and_original_sources(self):
         self.complete()

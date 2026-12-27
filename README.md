@@ -65,6 +65,7 @@ python3 $S/record.py merge out scratch/frag-001.json
 python3 $S/narrate.py out ART-012                 # after the last observations: spoken captions
 python3 $S/use_case_video.py out UC-001 --run RUN-002  # selected head attempt (After)
 python3 $S/use_case_video.py out UC-001 --run RUN-004  # selected base attempt (Before); use its actual ID
+python3 $S/before_after_video.py out UC-001           # before and after side by side in one movie
 python3 $S/run_capture.py out --level e2e --label head --junit playwright-report/junit.xml --collect test-results/demo \
   --demo-results test-results/demo/demo.json -- npx playwright test demo.spec.ts  # one continuous recording
 python3 $S/demo_video.py out                          # client-ready demo with subtitles
@@ -90,7 +91,9 @@ decide whether a completed record save or captured run succeeded.
 | `artifact_capture.py` | Screenshots, videos or traces from a manual browser session at a clean head (or, with `--state before`, a clean base); refuses a copy of a committed picture and warns about a capture left untracked in the checkout |
 | `keyframes.py` | Timestamped stills (by interval or scene change) and a contact sheet from a recorded video, so an agent can review it |
 | `narrate.py` | A narrated copy of a video: its captions (what the observations saw at each cited keyframe) spoken by `say`/`espeak-ng` and muxed with them by ffmpeg; shown beside the video, never evidence |
-| `use_case_video.py` | A saved, silent MP4 for one use-case attempt: results first, every ordered checkpoint, typed side-by-side Expected / Actual comparisons, full source intervals, and a final result/provenance summary. Cards wrap and paginate without omitting values, and their duration follows their reading load. Original recordings remain intact; changed source evidence or judgments make an existing review video stale |
+| `use_case_video.py` | A saved, silent MP4 for one use-case attempt, one checkpoint per scene at a readable pace: what to look at, the recorded footage, then the held last frame with the observation and result; an Expected / Actual table, differing fields first, where there is no footage or the result is not as expected. Original recordings remain intact; changed source evidence or judgments make an existing review video stale |
+| `before_after_video.py` | One MP4 per use case with the base recording on the left and the head recording on the right, in step at every checkpoint, and a closing before / after list. The gate reports a missing or stale one once both attempts exist |
+| `video_scenes.py` | Internal helper of the movie scripts: layout, text fitting, reading time, footage pacing and encoding |
 | `demo_video.py` | The client-ready happy-path demo: the demo run's one continuous recording of every use case (`run_capture.py --demo-results`), re-encoded whole at 1920x1080 H.264 (never cut or stitched), with subtitles from the record burned in and saved as WebVTT, a chapter per use case. Refused unless the demo run is a clean passing head run matching every planned after value; the gate requires a fresh one; stale after a later demo run or changed evidence |
 | `flow.py` | Screen-transition diagrams for `render.py`: the `steps` a use-case test recorded become a graph per attempt (a node per screen with its screenshot, an edge per action), compared before (base) against after (head) within the same recorded device, drawn as inline SVG with one lane per system, plus a data-flow view of the hand-overs between systems, and checks the plan's `never reach` rules against each recorded path, drawing a violation's path in red (presentation only); the gate requires steps in every recorded device's base and passing head attempt |
 | `statechart.py` | Statecharts of the same recorded steps for `render.py`: a state per screen inside a parent state per system, start and end pseudo-states, transitions labelled with their actions, `breaks`/`mayBreak` marks from the plan's rules, the states on the shortest path to each break and that path step by step, drawn as inline SVG and written as Mermaid `stateDiagram-v2` source (presentation only) |
@@ -231,37 +234,41 @@ attempt, with every UI/admin checkpoint reviewed through a raw-video keyframe
 inside that checkpoint's measured time range. The base movie similarly keeps
 reviews of the checkpoints it reached and labels the remaining gaps.
 
-`use_case_video.py` produces one silent 1280 × 720, 24 fps MP4 per selected
-attempt. The opening summary identifies the use case, Before/base or
-After/head, run, systems, checkpoint counts and recorded results before the
-details. Each planned checkpoint then has its ID/name, position, system,
-acceptance criterion, status and source evidence, followed by a side-by-side
-Expected / Actual comparison and its complete recorded video interval when
-one exists. The ending lists checkpoint and AC results, failures and gaps,
-run/commit/correlation identities and the input digest.
+`use_case_video.py` produces one silent 1920 × 1080, 30 fps MP4 per selected
+attempt: a short opening with the result, one scene per planned checkpoint and a
+closing list of every checkpoint's result with the run, commit and system
+revisions. Footage plays between a header and a footer that never cover it, says
+first what to look at, then holds its last frame with the observation and the
+result. A checkpoint without footage, or one not as expected, gets an
+Expected / Actual table with the differing fields first.
 
-The movie shows the main result and AC effective verdicts as the shared
-evaluation computed them immediately before generation, without this movie, so
+`before_after_video.py` produces one MP4 per use case with the base recording on
+the left and the head recording on the right, checkpoint by checkpoint in step,
+and a closing list of what each checkpoint showed before and after.
+
+Pages last their reading time. Intervals under 3 seconds play at 0.75x or 0.5x,
+stretches without any change are shortened and an empty opening page is skipped;
+the picture names a changed speed or shortened stretch.
+
+The movie shows the use case's result as the shared
+evaluation computed it immediately before generation, without this movie, so
 a first movie may show Partial while required review movies are still absent.
 Re-render the dashboard and run the gate after generation for the current
 completion result. Movie registration does not change its input digest, which
 tracks the original evidence and judgments rather than derived presentations.
 
-The comparison aligns nested JSON fields and array positions, highlights
-differences and distinguishes `false`, `0`, `null`, `""` and a missing key.
-Uncaptured checkpoints say **NOT CAPTURED / 未収集**. Long values and text are
-wrapped and paginated without ellipses; card timing grows with the amount to
-read. Display differences never determine or override a verdict. Status text
-accompanies green (success), red (failure), yellow (incomplete evidence) and
-grey (not captured), so color is not the only cue. Recorded intervals retain
-their planned `start_s` / `end_s` and playback speed; annotations use a separate
-bottom band, two lines at a time, instead of covering the source application's UI.
+The tables distinguish `false`, `0`, `null`, `""` and a missing key. Uncaptured
+checkpoints say **NOT CAPTURED / 未収集**. A page shows up to five fields and
+two reasons and counts the rest; the dashboard holds all of them. Display
+differences never determine or override a verdict. A mark and text accompany
+green (success), red (failure), yellow (incomplete evidence) and grey (not
+captured), so color is not the only cue.
 
 The dashboard groups evidence by use case and run. A checkpoint's chapter
 link seeks the corresponding embedded review player; with JavaScript
 disabled, it remains a timestamped MP4 link. Use Tab and Enter to activate
-links. Before and After remain separate movies: an unreached base checkpoint
-is a visible gap, and a failed head attempt remains failed even when another
+links. Each attempt keeps its own review movie, and the before/after movie sits
+above them: an unreached base checkpoint is a visible gap, and a failed head attempt remains failed even when another
 attempt passes.
 
 Raw videos, images and output remain available beside the movie. A generated
@@ -275,23 +282,23 @@ fails without registering a successful artifact.
 
 ### レビュー動画の見方
 
-冒頭でユースケース、Before（base）/ After（head）、対象RUN・システム、全CPの
-件数、各ACの本文と記録済みの判定を確認できます。続いて全CPを計画順に、確認する
-内容（説明・AC本文・期待値）、実際の画面（元映像の指定区間を通常速度で再生し、
-説明は下部余白に2行ずつ）、期待値/実測値の横並び比較、実際の結果と判定・理由の
-順で表示します。
-証拠IDなどの来歴は全CPの後にまとめます。
-ネスト・配列・値の型を保ち、不一致やキー欠落、未収集を文字と色で区別します。
-長い値は省略せずページ分割し、情報量に応じた表示時間を確保します。最後にCP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
-ダイジェストを確認できます。
+冒頭で変更前・変更後の別、ユースケース、結果、確認項目を示し、確認項目ごとに
+1場面ずつ進みます。録画の場面は「見るところ」を読んでから再生が始まり、最後の画面で
+止まって観察した内容と結果を表示します。録画のない項目と期待どおりでない項目は、
+期待値と実測値の表で差のある項目を先に示します。収まらない項目は件数を示し、全件は
+ダッシュボードで確認できます。短い区間はゆっくり再生し、動きのない区間は短縮して、
+どちらも画面に明記します。
 
-主結果とAC実効判定は動画生成直前の評価で、この動画自身の保存は未反映です。
+`before_after_video.py` の動画は、左に変更前、右に変更後の録画を並べ、同じ確認項目を
+同時に再生します。最後に確認項目ごとの変更前と変更後を一覧で示します。
+
+ユースケース全体の判定は動画生成直前の評価で、この動画自身の保存は未反映です。
 初回生成時に必要なレビュー動画が未保存ならPartialになることがあります。
 生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
 
 ダッシュボードのCPリンクから同じRUNの埋め込み動画へ移動できます。リンクは
 キーボードでも操作でき、JavaScriptが無効でも時刻付きMP4リンクとして利用できます。
-BeforeとAfterは別動画で、baseで到達できないCPは未収集のまま表示されます。
+レビュー動画はBeforeとAfterで分かれ、baseで到達できないCPは未収集のまま表示されます。
 判定の情報源は `verification.json` であり、比較表示が成功判定を追加することは
 ありません。動画はレビュー用の派生成果物なので、元動画・キーフレーム・DBの
 実測証拠も確認してください。証拠や評価を更新したら動画を再生成します。

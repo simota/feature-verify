@@ -140,7 +140,8 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
             for problem in flow_problems(cases[uid]):
                 yield f"{uid}: {problem}"
         if plans and all(plan["id"] in cases for plan in plans):
-            from scenarios import demo_problems
+            from scenarios import before_after_problems, demo_problems
+            yield from before_after_problems(None, record, cases, evaluation, broken)
             # EVALUATION and BROKEN are given, so the digest reads no file: no output directory is needed.
             yield from demo_problems(None, record, {plan["id"]: cases[plan["id"]] for plan in plans},
                                      evaluation, broken)

@@ -57,7 +57,7 @@ TEXT = {
         "budget": "性能の予算を記録", "run": "{level}/{label} run", "attempt": "{uc} の head 試行（2 回成功）",
         "base_attempt": "{uc} の base 試行", "base_run": "テストの base run（変更前の結果）", "demo": "デモ run", "proof": "{ac} の反証（proof）",
         "observation": "{ac} の {level}（{state}）を観察", "verdict": "全基準の判定を宣言",
-        "review_video": "{uc} のレビュー動画", "demo_video": "デモ動画", "pages": "dashboard と summary を描画",
+        "review_video": "{uc} のレビュー動画", "before_after_video": "{uc} の変更前後の比較動画", "demo_video": "デモ動画", "pages": "dashboard と summary を描画",
         "phase_names": {"SCOPE": "対象を定める", "PLAN": "期待する結果を決める", "RUN": "テストを実行する",
                         "FALSIFY": "反証を確かめる", "OBSERVE": "画面・出力を確認する", "JUDGE": "判定を記録する", "REPORT": "結果を届ける"},
         "phase_notes": {"SCOPE": "要求を受け入れ基準と利用シナリオに整理します。",
@@ -105,7 +105,7 @@ TEXT = {
         "budget": "Perf budgets recorded", "run": "{level}/{label} run", "attempt": "{uc} head attempts (2 passing)",
         "base_attempt": "{uc} base attempt", "base_run": "Base run of the tests (results before the change)", "demo": "Demo run", "proof": "{ac} falsified (proof)",
         "observation": "{ac} {level} ({state}) observed", "verdict": "Verdict declared for every criterion",
-        "review_video": "{uc} review video", "demo_video": "Demo video", "pages": "Dashboard and summary rendered",
+        "review_video": "{uc} review video", "before_after_video": "{uc} before/after video", "demo_video": "Demo video", "pages": "Dashboard and summary rendered",
         "phase_names": {"SCOPE": "Define the scope", "PLAN": "Set expectations", "RUN": "Run the tests",
                         "FALSIFY": "Check counterexamples", "OBSERVE": "Review the evidence", "JUDGE": "Record verdicts", "REPORT": "Prepare the results"},
         "phase_notes": {"SCOPE": "Turn the request into acceptance criteria and use cases.",
@@ -408,8 +408,9 @@ def phases(out, record, t, reports=None):
     judge = [(t["verdict"], sum("verdict" in c for c in criteria), len(criteria), None)] if criteria else []
 
     report = []
-    videos = {a.get("use_case") for a in arts if a["kind"] == "review_video"}
-    report.extend((t["review_video"].format(uc=uc["id"]), int(uc["id"] in videos), 1, None) for uc in use_cases)
+    for kind in ("review_video", "before_after_video"):
+        videos = {a.get("use_case") for a in arts if a["kind"] == kind}
+        report.extend((t[kind].format(uc=uc["id"]), int(uc["id"] in videos), 1, None) for uc in use_cases)
     if need_uc:
         report.append((t["demo_video"], int(any(a["kind"] == "demo_video" for a in arts)), 1, None))
     reports = report_states(out)[1] if reports is None else reports

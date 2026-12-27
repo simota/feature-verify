@@ -310,6 +310,9 @@ TEXT["ja"].update({
     "uc_correlation": "対象データ・照合ID", "uc_system": "アプリケーション・システム", "uc_actual": "実測値",
     "uc_missing": "未収集", "uc_movie": "確認用の動画", "uc_raw": "元の録画", "uc_no_movie": "確認用の動画が未生成です",
     "uc_stale": "この動画は現在の証拠・判定と一致しません。生成し直してください。",
+    "uc_compare": "変更前と変更後の比較動画",
+    "uc_compare_scope": "左が変更前、右が変更後の録画です。確認項目ごとに同時に再生し、最後の画面で止めて比べられます。",
+    "uc_compare_none": "比較動画が未生成です。before_after_video.py を実行してください。",
     "uc_scope": "宣言した確認項目の範囲を示します。派生動画は元の証拠の代わりにはなりません。",
     "uc_no_runs": "このユースケースはまだ実行されていません。", "uc_sources": "元の証拠",
     "uc_jump": "動画の該当箇所", "uc_before_gap": "変更前の未到達・不足項目",
@@ -389,6 +392,9 @@ TEXT["en"].update({
     "use_cases": "Verification by use case", "uc_attempts": "Every attempt", "uc_checkpoints": "Checkpoints",
     "uc_correlation": "Entity / correlation", "uc_system": "Application / system", "uc_actual": "Actual",
     "uc_missing": "Not captured", "uc_movie": "Review movie", "uc_raw": "Original recording", "uc_no_movie": "Review movie has not been generated",
+    "uc_compare": "Before / after movie",
+    "uc_compare_scope": "The recording before the change is on the left, after it on the right. Each checkpoint plays on both sides together and holds the last frames to compare.",
+    "uc_compare_none": "The before/after movie has not been generated. Run before_after_video.py.",
     "uc_stale": "This movie no longer matches the evidence or verdicts. Generate it again.",
     "uc_scope": "This covers the declared checkpoints. The derived movie does not replace source evidence.",
     "uc_no_runs": "This use case has not been run yet.", "uc_sources": "Source evidence",
@@ -774,7 +780,7 @@ background:var(--surface-2);font:.8125rem/1.65 var(--mono);white-space:pre-wrap;
 .erd-fk path{fill:none;stroke:var(--muted);stroke-width:1.5}.erd-fk.added path{stroke:var(--ok);stroke-width:2.4}
 .erd-fk.removed path{stroke:var(--failed);stroke-width:2.4;stroke-dasharray:6 4}.erd-fk.changed path{stroke:var(--weak)}
 .erd-mark{fill:none;stroke:var(--muted);stroke-width:1.4}
-.uc-attempt{margin-top:20px}.uc-movie{width:100%;max-width:960px}
+.uc-attempt{margin-top:20px}.uc-compare video{width:100%}.uc-movie{width:100%;max-width:960px}
 .uc-checkpoints{display:grid;gap:16px;padding:0;list-style:none}.uc-checkpoint{border:1px solid var(--line);border-radius:8px;padding:18px;min-width:0}
 .uc-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .uc-values>div{min-width:0}
@@ -1275,7 +1281,7 @@ def citations(record):
                 if aid:
                     arts.setdefault(aid, []).append(plan["id"])
     for artifact in record["artifacts"]:
-        if artifact.get("use_case") in plans and artifact["kind"] == "review_video":
+        if artifact.get("use_case") in plans and artifact["kind"] in ("review_video", "before_after_video"):
             arts.setdefault(artifact["id"], []).append(artifact["use_case"])
         if artifact["kind"] == "demo_video":
             arts.setdefault(artifact["id"], []).extend(c["use_case"] for c in artifact["chapters"] if c["use_case"] in plans)
@@ -2325,6 +2331,26 @@ def schema_section(out, record, broken, gate, t, snapshots=None):
     return "".join(parts)
 
 
+def before_after_section(out, record, plan, result, evaluation, broken, t):
+    """One use case's before/after movie with a jump per checkpoint, once there is a pair of attempts to compare."""
+    import scenarios
+    pair, fresh, latest = scenarios.before_after_status(out, record, plan, result, evaluation, broken)
+    movie = fresh or latest
+    if not pair and not movie:
+        return ""
+    title = f'{t["uc_compare"]} · {plan["id"]}'
+    if movie is None or movie["id"] in broken:
+        return f'<h4>{esc(title)}</h4><p class="note weak">{esc(t["uc_compare_none"])}</p>'
+    descriptions = {checkpoint["id"]: checkpoint["description"] for checkpoint in plan["checkpoints"]}
+    jumps = "".join(f'<a href="{href(movie)}#t={media_time(chapter["start_s"])}"><b>{esc(chapter["checkpoint"])}</b>'
+                    f'<span>{esc(descriptions[chapter["checkpoint"]])}</span></a>' for chapter in fresh["chapters"]) if fresh else ""
+    return (f'<div class="uc-compare"><h4>{esc(title)}</h4><p class="note">{esc(t["uc_compare_scope"])}</p>'
+            + ("" if fresh else f'<p class="note weak">{esc(t["uc_stale"])}</p>')
+            + f'<video controls preload="metadata" tabindex="0" aria-label="{esc(title)}" src="{href(movie)}"></video>'
+            + (f'<div class="video-chapters" role="group" aria-label="{esc(title)}">{jumps}</div>' if jumps else "")
+            + f'<p class="note">{link(movie, movie["id"])} · {esc(" → ".join(movie["runs"]))} · sha256:{esc(movie["sha256"][:12])}</p></div>')
+
+
 def use_cases_section(out, record, results, evaluation, arts, broken, t):
     """One review path per use case, retaining every head/base attempt and all gaps."""
     if not record.get("use_cases"):
@@ -2348,6 +2374,7 @@ def use_cases_section(out, record, results, evaluation, arts, broken, t):
             parts.append(f'<details><summary>{esc(t["uc_before_gap"])}</summary><ul>'
                          + "".join(f'<li>{esc(problem)}</li>' for problem in result["before_gaps"]) + '</ul></details>')
         systems = {system["id"]: system for system in plan["systems"]}
+        parts.append(before_after_section(out, record, plan, result, evaluation, broken, t))
         parts.append(f'<p class="flow-tools"><a href="{FLOW_PAGE}#{esc(plan["id"])}" '
                      f'target="_blank" rel="noopener">{esc(t["flow_open"])}</a></p>')
         parts.append(flow_section(plan, result, arts, broken, t))

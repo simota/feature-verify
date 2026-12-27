@@ -16,6 +16,7 @@ import test_pipeline as fixtures
 import keyframes
 import narrate
 import use_case_video
+import video_scenes
 import vrecord
 
 
@@ -47,9 +48,9 @@ class DecoderResults(unittest.TestCase):
                 with self.subTest(level=level, prefix=prefix):
                     result = subprocess.CompletedProcess([], 0, "", prefix + "[" + level + "] damaged packet\n")
                     self.assertTrue(keyframes.ffmpeg_failed(result))
-                    with mock.patch.object(use_case_video, "ffmpeg", return_value=result):
+                    with mock.patch.object(video_scenes, "ffmpeg", return_value=result):
                         with self.assertRaises(vrecord.RecordError):
-                            use_case_video.run_ffmpeg("ffmpeg", [], 1)
+                            video_scenes.run_ffmpeg("ffmpeg", [], 1)
 
     def test_metadata_error_words_are_not_decoder_errors(self):
         log = ("[info]     title: error report [error]\n[info]     comment: [fatal] is literal text\n"
@@ -206,7 +207,7 @@ class MediaRegistration(unittest.TestCase):
 @unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
 class ReviewEncodingPaths(unittest.TestCase):
     def test_relative_encoder_paths_are_resolved_before_changing_directory(self):
-        if not use_case_video.has_subtitles(FFMPEG, 30):
+        if not video_scenes.has_subtitles(FFMPEG, 30):
             self.skipTest("ffmpeg has no subtitles filter (libass)")
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
@@ -221,26 +222,24 @@ class ReviewEncodingPaths(unittest.TestCase):
                         with self.subTest(binary=binary):
                             scratch = root / ("encoding-" + str(index))
                             scratch.mkdir()
-                            segments = [{"kind": "card", "card": {"title": ["Review"], "lines": ["Fixture"],
-                                                                     "footer": "Review", "duration_s": 0.2}}]
-                            movie, _, duration = use_case_video.encode(binary, scratch, segments, {}, 30)
+                            segments = [{"duration_s": 0.2, "items": [video_scenes.text_item("Fixture", 60, 60, 30)]}]
+                            movie, _, duration = video_scenes.encode(binary, scratch, segments, {}, 30, use_case_video.TEXT["en"])
                             self.assertGreater(movie.stat().st_size, 0)
-                            self.assertAlmostEqual(duration, 0.2, delta=1 / use_case_video.FPS)
+                            self.assertAlmostEqual(duration, 0.2, delta=1 / video_scenes.FPS)
             finally:
                 os.chdir(previous)
 
     def test_special_characters_in_temporary_parent_do_not_become_filter_syntax(self):
-        if not use_case_video.has_subtitles(FFMPEG, 30):
+        if not video_scenes.has_subtitles(FFMPEG, 30):
             self.skipTest("ffmpeg has no subtitles filter (libass)")
         with tempfile.TemporaryDirectory() as name:
             scratch = Path(name) / "parent with:colon'quote,comma[brackets]"
             scratch.mkdir()
-            segments = [{"kind": "card", "card": {"title": ["Review"], "lines": ["Fixture"],
-                                                     "footer": "Derived review", "duration_s": 0.2}}]
-            movie, chapters, duration = use_case_video.encode(FFMPEG, scratch, segments, {}, 30)
+            segments = [{"duration_s": 0.2, "items": [video_scenes.text_item("Fixture", 60, 60, 30)]}]
+            movie, chapters, duration = video_scenes.encode(FFMPEG, scratch, segments, {}, 30, use_case_video.TEXT["en"])
             self.assertGreater(movie.stat().st_size, 0)
             self.assertEqual(chapters, [])
-            self.assertAlmostEqual(duration, 0.2, delta=1 / use_case_video.FPS)
+            self.assertAlmostEqual(duration, 0.2, delta=1 / video_scenes.FPS)
 
 
 if __name__ == "__main__":

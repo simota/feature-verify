@@ -480,9 +480,15 @@ def validate_record(record):
                 require(chapter["use_case"] not in seen, f"{artifact['id']}: duplicate chapter")
                 seen.add(chapter["use_case"])
                 end = finish
-        if artifact["kind"] == "review_video":
+        if artifact["kind"] in ("review_video", "before_after_video"):
             identifier(artifact.get("use_case"), "UC", f"{artifact['id']}.use_case")
-            identifier(artifact.get("run"), "RUN", f"{artifact['id']}.run")
+            if artifact["kind"] == "review_video":
+                identifier(artifact.get("run"), "RUN", f"{artifact['id']}.run")
+            else:
+                list_value(artifact.get("runs"), f"{artifact['id']}.runs")
+                for value in artifact["runs"]:
+                    identifier(value, "RUN", f"{artifact['id']}.runs")
+                require(len(artifact["runs"]) == 2, f"{artifact['id']}: a before/after video shows one base and one head run")
             require(isinstance(artifact.get("input_sha256"), str)
                     and re.fullmatch(r"[0-9a-f]{64}", artifact["input_sha256"]),
                     f"{artifact['id']}: invalid input_sha256")

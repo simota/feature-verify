@@ -15,6 +15,8 @@ from vrecord import (COMPARISON_LABELS, demo_spec_only, HEAD_FAILING, MIN_E2E_RE
 
 SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
 UI_KINDS = ("ui", "admin")
+PRESENTATION_KINDS = ("review_video", "before_after_video", "demo_video", "narration")
+NOT_CAPTURED = "checkpoint was not captured"
 FLOW_DEVICES = ("desktop", "mobile", None)
 USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
 # Optional: screens the recorded flow must never reach, drawn on the screen-transition diagram.
@@ -417,7 +419,7 @@ def _attempt(out, record, plan, run, arts, broken, invalid, cases=None):
         notes = item["problems"]
         observed = actual.get(pid)
         if observed is None:
-            notes.append("checkpoint was not captured")
+            notes.append(NOT_CAPTURED)
             continue
         item.update({"actual": observed["actual"], "video": observed.get("video"),
                      "evidence": observed.get("evidence", []), "correlation_id": observed["correlation_id"]})
@@ -516,7 +518,7 @@ def use_case_input_digest(out, record, use_case, run, evaluation=None, broken=No
     # Raw criteria evidence can come from unit/perf/manual captures as well as the scenario.
     cited = {o["artifact"] for c in criteria for o in c.get("observations", [])}
     run_ids.update(ch["run"] for c in criteria for ch in c.get("checks", []))
-    raw = [a for a in record["artifacts"] if a["kind"] not in ("review_video", "demo_video", "narration")
+    raw = [a for a in record["artifacts"] if a["kind"] not in PRESENTATION_KINDS
            and (a.get("run") in run_ids or a["id"] in cited)]
     source_ids = {a.get("derived_from") for a in raw}
     raw.extend(a for a in record["artifacts"] if a["id"] in source_ids and a not in raw)
@@ -616,11 +618,65 @@ def review_video_problem(artifact, plan, attempt, arts, broken, input_sha256):
         # Only this run's auxiliary console log may be empty; checkpoints and movies need bytes.
         own_log = source is not None and source["kind"] == "log" and aid == run.get("log")
         problem = _owned(source, run, broken, allow_empty=own_log)
-        if not problem and source["kind"] in ("review_video", "demo_video", "narration"):
+        if not problem and source["kind"] in PRESENTATION_KINDS:
             problem = "review video source is another presentation"
         if problem:
             return problem
     return None
+
+
+def comparison_attempts(attempts):
+    """The (before, after) attempts a before/after movie shows: the latest complete passing head attempt, else
+    the latest head attempt, with the latest usable base attempt recorded on the same device."""
+    def device(attempt):
+        return (attempt.get("manifest") or {}).get("device")
+    heads = [a for a in attempts if a["run"].get("label") == "head" and a["integrity_ok"]]
+    bases = [a for a in attempts if a["run"].get("label") == "base" and a["integrity_ok"]
+             and any(cp.get("evidence_ok") for cp in a["checkpoints"])]
+    for after in sorted(heads, key=lambda a: a["status"] == "ok")[::-1]:
+        before = next((a for a in reversed(bases) if device(a) == device(after)), None)
+        if before:
+            return before, after
+    return None
+
+
+def comparison_input_digest(before_sha256, after_sha256):
+    return digest({"before": before_sha256, "after": after_sha256})
+
+
+def before_after_status(out, record, plan, result, evaluation=None, broken=None):
+    """(pair to show or None, fresh movie or None, latest movie or None) of one use case."""
+    if broken is None:
+        broken = artifact_problems(out, record)
+    movies = [a for a in record["artifacts"] if a["kind"] == "before_after_video" and a.get("use_case") == plan["id"]]
+    latest = movies[-1] if movies else None
+    attempts = {a["run_id"]: a for a in result.get("attempts", [])}
+    pair = comparison_attempts(list(attempts.values()))
+    known = {a["id"] for a in record["artifacts"]}
+    for movie in reversed(movies):
+        before, after = (attempts.get(run_id) for run_id in movie["runs"])
+        if not before or not after or movie["id"] in broken or any(a not in known or a in broken for a in movie["sources"]):
+            continue
+        if ((before["state"], after["state"]) != ("before", "after")
+                or [chapter["checkpoint"] for chapter in movie["chapters"]] != [cp["id"] for cp in plan["checkpoints"]]):
+            continue
+        digests = [use_case_input_digest(out, record, plan, a["run"], evaluation, broken) for a in (before, after)]
+        if movie["input_sha256"] == comparison_input_digest(*digests):
+            return pair, movie, latest
+    return pair, None, latest
+
+
+def before_after_problems(out, record, results, evaluation=None, broken=None):
+    """Every use case with a comparable pair of attempts has one fresh movie showing both side by side."""
+    problems = []
+    for plan in record.get("use_cases", []):
+        pair, fresh, latest = before_after_status(out, record, plan, results[plan["id"]], evaluation, broken)
+        if fresh or not (pair or latest):
+            continue
+        command = f"run before_after_video.py <out> {plan['id']}"
+        problems.append(f"{plan['id']}: " + (f"{latest['id']}: before/after video is stale; {command} after the last evidence change"
+                                             if latest else f"no before/after video; {command}"))
+    return problems
 
 
 def evaluate_use_cases(out, record, evaluation=None, broken=None, invalid=None, require_video=True):

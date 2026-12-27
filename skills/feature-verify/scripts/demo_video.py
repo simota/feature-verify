@@ -5,11 +5,12 @@
 
 The demo run (run_capture.py --demo-results) records every planned use case's happy path in one
 continuous screen recording and says where each use case and checkpoint happens on it. This script
-re-encodes that recording whole, never cut or stitched: 1920x1080 (letterboxed), 30 fps, H.264
-High, yuv420p, faststart, no audio. It burns in subtitles built from the record: each use case's
-title at the top while it plays, each checkpoint's description at the bottom while it happens, with
-the captured actual value of each database, API or worker checkpoint. The same cues are saved as a
-WebVTT file (a `captions` artifact) that the dashboard uses as the player's caption track.
+re-encodes that recording whole, never cut or stitched: 1920x1080, 30 fps, H.264 High, yuv420p,
+faststart, no audio. The recording sits between two bands that hold subtitles built from the record, so
+they never cover it: each use case's title above while it plays, each checkpoint's description below
+while it happens, with the captured actual value of each database, API or worker checkpoint. The same
+cues are saved as a WebVTT file (a `captions` artifact) that the dashboard uses as the player's caption
+track.
 
 A demo_video is derived presentation, never evidence. It is refused while the latest demo run has a
 problem (not a clean passing head run, a checkpoint whose actual differs from the planned after
@@ -28,15 +29,16 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scenarios  # noqa: E402
 from keyframes import VIDEO_FORMATS  # noqa: E402
-from use_case_video import (ass_text, decoded_duration, has_subtitles, progress, publish_encoded,  # noqa: E402
-                            run_ffmpeg, wrapped)
+from video_scenes import (COLOURS, FONT, FONT_SCALE, ass_stamp, ass_text, decoded_duration, has_subtitles,  # noqa: E402
+                          progress, publish_encoded, run_ffmpeg, wrapped)
 from vrecord import (RecordError, evaluate_all, finite_number, load, locked, parse_json,  # noqa: E402
                      register_artifact, registering, safe_artifact_path, save, sha256_file,
                      wait_for_own_children)
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
-CAPTION_WIDTH = 64          # display cells per subtitle line at 46px on a 1920px frame, inside its margins
-CAPTION_LINES = 3           # lines shown at once; longer text pages through its time
+STAGE = (160, 68, 1600, 900)
+CAPTION_WIDTH = 92
+CAPTION_LINES = 2
 MIN_CAPTION_S = 2.5         # a short checkpoint keeps its caption up long enough to read
 TOLERANCE_S = 0.1           # decoded durations differ by frame rounding only
 
@@ -117,25 +119,20 @@ def readable(value):
     return one(value)
 
 
-def ass_stamp(seconds):
-    centis = round(seconds * 100)
-    return f"{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}"
-
-
 def vtt_stamp(seconds):
     millis = round(seconds * 1000)
     return f"{millis // 3600000:02d}:{millis // 60000 % 60:02d}:{millis // 1000 % 60:02d}.{millis % 1000:03d}"
 
 
 def ass_file(found):
-    """Burned-in subtitles: an opaque, readable box at the top (title) and bottom (caption)."""
+    """Burned-in subtitles in the bands above (title) and below (caption) the picture, never over it."""
     style = ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
              "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
              "Alignment, MarginL, MarginR, MarginV, Encoding")
     lines = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {WIDTH}", f"PlayResY: {HEIGHT}", "WrapStyle: 2",
              "ScaledBorderAndShadow: yes", "", "[V4+ Styles]", style,
-             "Style: Title,Noto Sans CJK JP,34,&H00FFFFFF,&H00FFFFFF,&H40000000,&H40000000,1,0,0,0,100,100,0,0,3,10,0,7,48,48,36,1",
-             "Style: Caption,Noto Sans CJK JP,46,&H00FFFFFF,&H00FFFFFF,&H33000000,&H33000000,0,0,0,0,100,100,0,0,3,14,0,2,96,96,56,1",
+             f"Style: Title,{FONT},{round(32 * FONT_SCALE)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,7,48,48,18,1",
+             f"Style: Caption,{FONT},{round(36 * FONT_SCALE)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,48,48,14,1",
              "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     for cue in found:
         style_name = "Title" if cue["track"] == "title" else "Caption"
@@ -164,8 +161,9 @@ def encode(binary, scratch, source, subtitles, duration, timeout):
     captions = scratch / "demo.ass"
     captions.write_text(subtitles, encoding="utf-8")
     working, target = scratch / "demo-encoding.mp4", scratch / "happy-path-demo.mp4"
-    filters = [f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv",
-               f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=0x10151c", "setsar=1", f"fps={FPS}",
+    filters = [f"scale={STAGE[2]}:{STAGE[3]}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
+               ":out_color_matrix=bt709:out_range=tv",
+               f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:{STAGE[1]}+({STAGE[3]}-ih)/2:color=0x{COLOURS['background']}", "setsar=1", f"fps={FPS}",
                # Only the generated basename enters filtergraph syntax; the encoder runs in SCRATCH.
                "subtitles=" + captions.name]
     result = run_ffmpeg(binary, ["-protocol_whitelist", "file,pipe", "-format_whitelist", VIDEO_FORMATS,

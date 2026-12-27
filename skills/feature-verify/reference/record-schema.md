@@ -143,6 +143,10 @@ movie is a presentation of recorded evidence and is never an artifact that
 can satisfy an ordinary `video` observation. Raw recordings and keyframes
 remain necessary under the existing rules.
 
+`before_after_video.py` writes a `before_after_video` artifact with its use
+case, `runs` (the base run, then the head run), the head commit, the source IDs
+of both, ordered chapters and an input digest over both attempts' digests.
+
 A demo run (`run_capture.py --demo-results`) carries `demo`: `run_token`,
 `plans_sha256`, the captured raw manifest `source_artifact`, and the
 normalized `manifest` (its `video` an artifact ID) with `manifest_artifact`;
@@ -428,6 +432,7 @@ cannot enforce the new version marker or the complete mapping.
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
 | scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
+| no before/after video / before/after video is stale | Running `before_after_video.py <out> UC-001` after final evidence, then rendering and gating again |
 | no schema snapshot of database X / schema snapshot … has no before/after pair / invalid schema snapshot / not from a usable clean run | Dumping the planned database's schema at head and base with one output probe, `system` set to its plan ID; running the same dump probe at the missing state, or fixing the dump to the `feature-verify-schema/1` shape and capturing it again (`reference/data-model.md`) |
 | no full happy-path demo video / demo run cannot be presented / demo video is stale | Recording one continuous demo run of every use case with `run_capture.py --demo-results` (fixing the harness when the run names a problem), then running `demo_video.py <out>`, rendering and gating again |
 | no screen-transition steps in any base/head attempt / no complete passing head attempt recorded screen-transition steps | Making the e2e harness write `steps` into the scenario manifest (`reference/cross-application.md` §Record the screen transitions) and capturing the missing state for the named device again; another device's attempt cannot fill it. A bad step screenshot is captured again fresh in its run |

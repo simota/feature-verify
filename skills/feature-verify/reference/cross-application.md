@@ -12,6 +12,7 @@ a flow crosses applications, roles, a database, an API or a background worker.
 - Declare transition rules
 - Connect DB values to the same business entity
 - Flush evidence even when a test fails
+- Pace the recordings for a viewer
 - Save and review each use-case video
 - Save the full happy-path demo
 - Interpret completeness and limits
@@ -432,6 +433,22 @@ manifest and available videos. Do not fill its `actual` with its expectation.
 Failures remain in the record even if a later attempt succeeds. A capture
 marked `UNUSABLE` or `DIRTY` does not become verified by rendering a movie.
 
+## Pace the recordings for a viewer
+
+The movies are made from these recordings, so *record at a pace a person can
+follow*. This applies to the untracked recording specs only, never to committed
+tests:
+
+- Wait for each result with an assertion, then hold the screen for about one
+  second (`page.waitForTimeout(1000)`) so the viewer sees it before it changes
+- Type with `locator.pressSequentially(text, { delay: 60 })` instead of `fill`
+- Scroll the asserted element into view and keep it visible at the end of the
+  checkpoint's interval: the movie holds that last frame
+- Start `start_s` when the screen the checkpoint concerns is shown and end
+  `end_s` after its result was held; leave login and setup outside
+- Use the same viewport, data and steps at base and head, so that the
+  before/after movie differs only where the feature does
+
 ## Save and review each use-case video
 
 After raw-keyframe observations and the final checks have been merged, run
@@ -441,47 +458,50 @@ example IDs:
 ```sh
 python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002  # head / After
 python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004  # base / Before
+python3 <skill>/scripts/before_after_video.py <out> UC-001            # both, side by side
 python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
 Generate a review video for every use case, including failed or
-partial attempts needed to explain the result. The command creates one silent
-1280 × 720, 24 fps MP4 for that selected attempt; Before and After
-are separate movies. A viewer learns from the movie alone what was verified
-and what the screen and data actually did; the sequence is:
+partial attempts needed to explain the result, and one before/after video.
+Each is a silent 1920 × 1080, 30 fps MP4 whose scenes show one thing at a time:
 
-1. **Result and scope first.** The use-case ID/name, Before/base or After/head,
-   run, systems, total checkpoint count and success/failure/weak/missing
-   counts precede the detail, with each declared AC's statement. The result
-   comes from the shared evaluators, alongside the declared verification scope.
-2. **Every planned checkpoint, in order: what to check, the screen, what
-   happened.** A card names what to check: the checkpoint ID/name and
-   position (for example, 2 / 5), description, its AC's statement, the system
-   and the expected value field by field. A recorded checkpoint then plays its
-   source application clip's entire `start_s` / `end_s` interval at normal
-   speed; its ID, status, description and the reviewed expected / actual sit
-   in a bottom band, two lines at a time, instead of covering the original UI.
-   When a short clip cannot hold long metadata legibly, it points to the
-   cards that follow; it does not extend or accelerate the recording to fit
-   the text. The Expected / Actual comparison and a card with the result,
-   gaps, failures and reviewed frames follow, all inside the checkpoint's
-   chapter. Provenance (original evidence IDs, test, correlation, measured
-   review times, interval) comes after the last checkpoint.
-3. **Expected / Actual, side by side.** Corresponding JSON paths and array
-   positions align, and text labels distinguish a match, a difference and a
-   missing value. Types remain visible: `false`, `0`, `null`, `""`, a missing
-   key, an empty array and an empty object are distinct. A checkpoint that
-   was never captured says **NOT CAPTURED / 未収集** instead of supplying an
-   invented actual value. Database checks use these cards even when there
-   is no browser recording. The comparison explains the values; it never
-   changes the evaluated checkpoint, use-case or AC status.
-4. **Final results and provenance.** The summary lists the use-case result,
-   every checkpoint, AC effective verdicts, failures and insufficient checks,
-   run/commit/correlation identities and the review input SHA-256. It also
-   identifies the movie as derived review material, not primary evidence.
+1. **Opening (at most 9 s).** Before or After, the use case, this attempt's
+   result with its count of checkpoints as expected, and the checkpoints to come.
+2. **One scene per planned checkpoint, in order.** The header holds the
+   description and position. Recorded footage plays between the header and a
+   footer that never covers it: first what to look at (the reviewed `expected`),
+   then, on the held last frame, the result and what was observed. A
+   checkpoint without footage, or one not as expected, gets a table of
+   Expected / Actual fields, those that differ first, with the reasons.
+3. **Closing (at most 12 s).** Every checkpoint's result, those not as expected
+   first, the use case's result so far, the run, commit and system revisions.
 
-The main result and AC effective verdicts use the shared evaluators' snapshot
+A page shows up to five fields and two reasons and counts the rest ("35 more
+fields, 0 of them differing"); text too long for its place ends in "…". The
+dashboard holds every field, reason, evidence ID and original recording. Values
+stay typed: `false`, `0`, `null`, `""` and an absent key are distinct. A
+checkpoint that was never captured says **NOT CAPTURED / 未収集**.
+
+Pages last as long as they take to read (about 7 Japanese or 17 Latin
+characters a second). Footage waits on its first frame until its caption can
+have been read. An interval under 3 seconds plays at 0.75x or 0.5x, a stretch
+of 2.5 seconds or more in which the picture does not change is shortened, and
+an empty page before the first content is skipped; the picture names a changed
+speed or shortened stretch. Everything else plays at the recorded speed.
+
+`before_after_video.py` puts the base recording on the left and the head
+recording on the right. Both start each checkpoint together, the shorter one
+waits on its last frame, and what each showed is then written under it.
+Checkpoints without footage become a before / after table with the changed
+fields first; one the base never reached says so and is not called a change.
+The closing page lists every checkpoint before and after. It pairs the latest
+complete passing head attempt with the latest usable base attempt on the same
+device; name others with `--before RUN-004 --after RUN-002`. The gate reports a
+missing or stale one once both attempts exist. It sets no verdict.
+
+The use case's result uses the shared evaluators' snapshot
 immediately before generation, including the current review-video
 requirements. That snapshot cannot include the movie being generated, so an
 initial movie can show Partial because one of the required movies is still
@@ -520,16 +540,9 @@ generation fails, report the missing recording and the exact command;
 do not substitute an HTML page, storyboard, old recording or success-only clip.
 
 Success is green, failure red, incomplete evidence yellow and missing capture
-grey; every status also has text. Long Japanese/English descriptions, keys
-and values wrap and continue across pages, without ellipses or dropped
-fields. Cards last at least five seconds, with additional time based on their
-wrapped lines and displayed character widths (18 display cells per second,
-plus setup time). Dense pages are not forced into a fixed six-second window.
+grey; every status also has a mark and text.
 Braces, backslashes and control characters use visible escapes so external
-text cannot become subtitle commands. If complete rendering would
-exceed the safety limits, generation refuses instead of presenting a
-truncated success report; keep all required assertions when adjusting the
-captured fields.
+text cannot become subtitle commands.
 
 The dashboard groups recordings, checkpoints and original evidence by use
 case and run. Activate a checkpoint's chapter link to seek that run's
@@ -555,24 +568,23 @@ Before/After labels; they do not count as successful head attempts.
 
 ### 日本語での確認手順
 
-上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeを別々の
-MP4として保存します。冒頭で対象UC・RUN・システム・CP件数・判定を確認し、
-全CPを計画順にたどってください。各CPは「確認する内容（名称・位置・説明・AC本文・
-システム・期待値）→ 実際の画面（元映像の指定区間を通常速度で再生し、下部余白に名称・
-判定・内容とレビューした期待値/実測値）→ 期待値/実測値の比較 → 実際の結果と判定・
-理由」の順で、動画だけで何を確かめ、画面とデータがどうなったかが分かります。映像に
-存在しない操作や結果は補いません。元証拠ID、テスト、照合ID、キーフレームの測定時刻
-などの来歴は全CPの後にまとめます。短い映像の下部余白に長い情報を読みやすく収め
-られない場合は、録画の後に続くカードで全文を確認できます。情報を収めるために元映像を引き延ばしたり加速したりしません。
+上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeのMP4と、
+左に変更前・右に変更後を並べた比較動画を保存します。どれも冒頭で結果と確認項目を
+示し、確認項目ごとに1場面ずつ進みます。録画の場面は「見るところ」を読んでから
+再生が始まり、最後の画面で止まって、観察した内容と結果を表示します。字幕は録画に
+重なりません。3秒未満の区間は0.75倍速か0.5倍速で再生し、2.5秒以上動きのない区間は
+短縮し、最初の内容が出る前の空白ページは飛ばします。速度の変更と短縮は画面に表示します。
 
-期待値と実測値は同じJSONのパスを横並びにし、一致・不一致・欠落を区別します。
+録画のない確認項目と期待どおりでない確認項目は、期待値と実測値の表で示し、
+差のある項目を先に出します。1画面に出すのは5項目と理由2件までで、残りは件数を
+示します。全項目、理由、証拠ID、元の録画はダッシュボードで確認できます。
 `false`、`0`、`null`、空文字列、キー不存在は別の値です。未収集のCPに実測値を
-埋めることはありません。長い文章やJSONも全ページを確認でき、カードの表示時間は
-最低5秒で、改行後の行数と表示文字幅に応じて増えます。差分表示は説明用であり、
-判定を変更しません。
+埋めることはありません。
 
-最後のサマリーで全CP・ACの判定、不足・失敗、RUN・コミット・照合ID・入力
-ダイジェストを照合できます。ダッシュボードのCPリンクは同じRUNの動画へ移動し、
+比較動画は、同じ確認項目の録画を左右同時に始め、短いほうを最後の画面で止めて
+待ちます。変更前に到達していない確認項目はそう表示し、変化とは呼びません。
+
+ダッシュボードのCPリンクは同じRUNの動画へ移動し、
 キーボードでも利用できます。JavaScriptが無効でも時刻付きMP4リンクが残ります。
 キーフレーム・元録画の区間・チャプターへのリンクは、記録された時刻を丸めずに
 十進秒で保持します。変異版の実行は「変異版（反証）」と表示し、変更後の成功実行には数えません。
@@ -664,9 +676,8 @@ with SIGINT so the file is finalized; the recorders above read no stdin, so `q`
 does not reach them. Measure every time on that recording's own timeline: note
 the recorder's start, then take `start_s` / `end_s` for each use case and
 checkpoint as seconds since then. Run the demo spec with the same synthetic
-data rules as the attempts, with a fresh entity per use case, and keep pacing
-natural: wait for what a viewer must see (a toast, a status change) rather than
-sleeping.
+data rules as the attempts, with a fresh entity per use case, and pace it as in
+[Pace the recordings for a viewer](#pace-the-recordings-for-a-viewer).
 
 The harness writes this shape; the recorder issues `FEATURE_VERIFY_RUN_TOKEN`
 and sets `FEATURE_VERIFY_DEMO=1`:
@@ -696,9 +707,10 @@ one it counts for none. Either way it is never a use-case attempt and does not r
 pinned head, its tests all passed, its systems are the planned after
 revisions, and every checkpoint's `actual` equals the planned after value;
 otherwise it refuses and the gate names the problem. It re-encodes the whole
-recording once (1920x1080 letterboxed, 30 fps, H.264 High, yuv420p,
+recording once (1920x1080, 30 fps, H.264 High, yuv420p,
 faststart, no audio) and checks that the result is as long as the recording:
-nothing is cut, reordered or joined. Subtitles come from the record: the use
+nothing is cut, reordered or joined. The recording fills 1600x900 between two
+bands, so the subtitles never cover it. Subtitles come from the record: the use
 case playing (`1/2 UC-001: title`) at the top, the checkpoint happening at the
 bottom while it happens, with the captured actual value of a database, API or
 worker checkpoint. They are burned into the picture, so every player shows

@@ -223,48 +223,34 @@ head and base attempts separately, then render and run the gate:
 ```sh
 python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-002  # actual head ID
 python3 <skill>/scripts/use_case_video.py <out> UC-001 --run RUN-004  # actual base ID
+python3 <skill>/scripts/before_after_video.py <out> UC-001            # both, side by side
 python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-The silent 1280 × 720, 24 fps movie is built so that a viewer learns what was
-verified and what the screen and data actually did without the record. It
-opens with the selected use case, Before/base or After/head, run, systems,
-each declared AC with its statement, checkpoint counts and evaluated result.
-Every planned checkpoint follows in order, even if execution stopped before
-reaching one: what to check (description, AC statement, system and the
-expected value field by field), the original clip's whole `start_s` / `end_s`
-interval at normal speed when recorded (annotations in a separate bottom band,
-at most two lines at a time, so the source UI remains visible), the Expected /
-Actual comparison, and what happened with its result and the reasons.
-Provenance (source artifact IDs, test, correlation, measured review times,
-interval) follows the last checkpoint, then the summary with each AC's
-statement and verdict. The source video/audio, screenshots and output bytes
-are not edited.
+Each movie opens with the result, gives every planned checkpoint its own scene
+in order, even one that was never reached, and closes with every checkpoint's
+result, the run, commit and system revisions. Footage is never covered by text;
+its first and last frames are held, a changed speed or a shortened unchanged
+stretch is named in the picture, and an empty opening page is skipped. A page
+counts the fields and reasons it leaves to the dashboard
+(`reference/cross-application.md`). The source video/audio, screenshots and
+output bytes are not edited.
 
-Expected / Actual cards align corresponding JSON fields and array positions,
-retain types and distinguish matches, differences and missing values. `false`,
-`0`, `null`, `""` and an absent key are never interchangeable; an uncaptured
-checkpoint says **NOT CAPTURED / 未収集**. Long values, keys and Japanese or
-English descriptions continue across wrapped, paginated cards with enough
-reading time for their content. Literal braces, backslashes and control
-characters are displayed as escapes, not interpreted as ASS commands.
-Safety limits cause an explicit refusal, not silent clipping or omission.
-The display comparison does not determine any verdict. Color reinforces
-status text: success green, failure red, incomplete evidence yellow and
-missing capture grey.
+`false`, `0`, `null`, `""` and an absent key are never interchangeable; an
+uncaptured checkpoint says **NOT CAPTURED / 未収集**. Literal braces, backslashes
+and control characters are displayed as escapes, not interpreted as ASS commands.
+The displayed comparison does not determine any verdict.
 
-The closing summary retains all checkpoint results, AC effective verdicts,
-failures/gaps and run/commit/correlation identities, along with the input
-digest and a derived-material notice. In the dashboard, checkpoint links
-seek the same use case and run's embedded movie; they are keyboard links and
-remain timestamped MP4 links when JavaScript is unavailable. Before and After
-never share a player target. Inspect every checkpoint against its underlying
-raw recording or output attachment. A review movie or its success card never
-substitutes for a raw video's keyframe observation.
+In the dashboard, checkpoint links seek the same use case and run's embedded
+movie; they are keyboard links and remain timestamped MP4 links when JavaScript
+is unavailable. The before/after movie has its own player and links. Inspect
+every checkpoint against its underlying raw recording or output attachment. A
+review or before/after movie never substitutes for a raw video's keyframe
+observation.
 
-The main result and AC effective verdicts in the movie are a snapshot of the
-shared evaluation **immediately before generation** and do not include saving
+The use case's result in the movie is a snapshot of the
+shared evaluation **immediately before generation** and does not include saving
 this movie. A first movie can therefore say Partial because a required review
 movie was still absent. After generation, the newly rendered dashboard and
 `contract_check.py` give the current completion result. The gate still
@@ -285,16 +271,11 @@ automatic evidence but do not require duplicate manual keyframe reviews.
 
 ### レビュー動画と一次証拠の区別
 
-レビュー動画は、動画だけで「何を検証し、画面とデータが実際にどうなったか」が
-分かるように構成します。冒頭で結果・対象範囲と各ACの本文を示し、全CPを計画順に
-「確認する内容（説明・AC本文・期待値）→ 実際の画面（元映像の該当区間）→ 期待値/
-実測値の比較 → 実際の結果と判定・理由」の順でたどります。証拠IDなどの来歴は全CPの
-後にまとめ、最後にACごとの本文と判定を含む結果・根拠サマリーを置きます。Beforeはbase、Afterはheadの
-別動画です。到達できないbaseのCPは未収集と表示し、失敗や証拠不足を省略しません。
-JSONの型・ネスト・配列を保持し、長い値をページ分割して全表示します。色だけでなく
-文字でも判定と差分を示し、元映像のUIには字幕を重ねません。
+レビュー動画は冒頭で結果を示し、全CPを計画順に1場面ずつ表示して、最後に全CPの結果を
+一覧にします。比較動画は変更前と変更後の録画を左右に並べ、同じCPを同時に再生します。
+画面に収まらない項目は件数を示し、全件はダッシュボードで確認できます。
 
-動画内の主結果とAC実効判定は生成直前の評価で、この動画自身の保存はまだ反映されて
+動画内のユースケース全体の判定は生成直前の評価で、この動画自身の保存はまだ反映されて
 いません。初回生成時に必要な動画が未保存ならPartialと表示されることがあります。
 生成後の最新の完了判定は、再生成したダッシュボードとゲートで確認してください。
 ダッシュボードのCPリンクは同じUC・RUNの動画へ移動し、JavaScriptが無効でも

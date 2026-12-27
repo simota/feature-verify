@@ -15,7 +15,7 @@ import contract_check
 import demo_video
 import render
 import scenarios
-import use_case_video
+import video_scenes
 import vrecord
 
 # A demo harness: one recording of every planned use case, and where each checkpoint happens on it.
@@ -362,10 +362,10 @@ class RealDemoVideo(unittest.TestCase):
         record = vrecord.load(self.out)
         demo = record["artifacts"][-1]
         path = vrecord.safe_artifact_path(self.out, demo["path"])
-        duration = use_case_video.decoded_duration(movie_tests.FFMPEG, path, 30)
+        duration = video_scenes.decoded_duration(movie_tests.FFMPEG, path, 30)
         self.assertAlmostEqual(duration, 4.0, delta=0.1)              # the whole 4 s recording, nothing cut
         self.assertAlmostEqual(demo["video_duration_s"], duration, delta=0.1)
-        probe = use_case_video.run_ffmpeg(movie_tests.FFMPEG, ["-i", str(path), "-f", "null", "-"], 30)
+        probe = video_scenes.run_ffmpeg(movie_tests.FFMPEG, ["-i", str(path), "-f", "null", "-"], 30)
         self.assertIn("1920x1080", probe.stderr)
         self.assertIn("h264", probe.stderr)
         self.assertFalse(any("demo video" in v for v in gate(self.out)))
