@@ -20,6 +20,9 @@ shell_quote = '$(subst ','"'"',$(1))'
 REPO    := $(shell cd -- $(call shell_quote,$(dir $(lastword $(MAKEFILE_LIST)))) && pwd -P)
 SKILL   := $(REPO)/skills/$(NAME)
 PYTHON  ?= python3
+# How many processes run the tests; empty means 1.5 per CPU. TEST_JOBS=1 runs them one after another.
+TEST_JOBS ?=
+RUN_TESTS = PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/run_tests.py $(if $(TEST_JOBS),--jobs $(TEST_JOBS))
 
 AGENT   ?= claude codex agy
 PROJECT ?=
@@ -60,7 +63,7 @@ help: ## list targets
 	@echo
 	@printf '%s\n' $(call shell_quote,  skill:  $(SKILL))
 	@echo "  vars:   AGENT PROJECT SKILLS_DIR CODEX_HOME AGY_HOME"
-	@echo "          PYTHON"
+	@echo "          PYTHON TEST_JOBS"
 
 link: ## symlink the skill into every installed host's skills dir
 	@n=0; skill=$(call shell_quote,$(SKILL)); where=$(call shell_quote,$(WHERE)); \
@@ -108,10 +111,11 @@ demo: ## build a verified output from a throwaway app and gate it (DEMO_LANG=en 
 	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/demo.py --lang $(or $(DEMO_LANG),ja)
 
 test: ## run the offline tests (git and python3 only; no browser, no ffmpeg)
-	@cd $(call shell_quote,$(REPO)) && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -v
+	@cd $(call shell_quote,$(REPO)) && $(RUN_TESTS)
 
-check: test ## verify the skill is self-contained, stdlib-only and internally consistent
-	@cd $(call shell_quote,$(REPO)) || exit 1; fail=0; skill=$(call shell_quote,$(SKILL)); \
+# The document checks take under a second, so their result comes first; the tests run either way.
+check: ## run the tests, and verify the skill is self-contained, stdlib-only and internally consistent
+	@cd $(call shell_quote,$(REPO)) || exit 1; fail=0; tests=; skill=$(call shell_quote,$(SKILL)); \
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_doc_refs.py || fail=1; \
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_stdlib_only.py || fail=1; \
 	for f in "$$skill"/reference/*.md; do \
@@ -125,9 +129,11 @@ check: test ## verify the skill is self-contained, stdlib-only and internally co
 	[ "$$d" -le 400 ] || { echo "MISS description is $$d chars; listings truncate well before that" >&2; fail=1; }; \
 	if grep -nE '`[^`]*\.\./' $(DOCS) >&2; then \
 	  echo "MISS a cited path reaches through a parent directory" >&2; fail=1; fi; \
-	for p in "$$skill"/scripts/*.py; do \
-	  $(PYTHON) -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$$p" \
-	    || { echo "MISS $$p does not parse" >&2; fail=1; }; \
-	done; \
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/ci/check_parses.py "$$skill"/scripts/*.py || fail=1; \
+	if [ $$fail -eq 0 ]; then echo "document checks ok, running the tests"; \
+	else echo "document checks FAILED (see MISS above), running the tests" >&2; fi; \
+	$(RUN_TESTS) || { echo "check FAILED: tests" >&2; tests=1; }; \
+	[ $$fail -eq 0 ] || echo "check FAILED: document checks (see MISS at the top)" >&2; \
+	[ -z "$$tests" ] || fail=1; \
 	[ $$fail -eq 0 ] && echo "check ok - $$(ls "$$skill"/reference/*.md | wc -l | tr -d ' ') reference files cited and headed, scripts parse"; \
 	exit $$fail

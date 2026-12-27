@@ -638,6 +638,13 @@ class RealReviewVideo(unittest.TestCase):
         real_suite = real_suite.replace(old, new)
         with mock.patch.object(capture_fixtures, "SCENARIO_SUITE", real_suite):
             capture_fixtures.ScenarioCapture.setUp(self)
+        # Every frame is really drawn, encoded and decoded, but a movie as long as a viewer needs to read
+        # it adds only more still frames. The pacing itself is Pacing's and ReviewEncoding's subject.
+        for module, name, value in ((video_scenes, "WIDE_CHARS_PER_SECOND", 140), (video_scenes, "NARROW_CHARS_PER_SECOND", 340),
+                                    (video_scenes, "MIN_HOLD_SECONDS", 0.5), (movie, "MIN_PAGE_SECONDS", 1.0)):
+            patcher = mock.patch.object(module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_real_cli_builds_decodable_video_with_every_chapter(self):
         code, message = self.capture()

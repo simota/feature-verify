@@ -300,6 +300,20 @@ def workstation_file(name):
             or any(part in WORKSTATION_DIRS for part in parts[:-1]))
 
 
+def git_paths(repo, *questions):
+    """git rev-parse's answer to each question (a tuple of its arguments), from one process for them all."""
+    answers = git(repo, "rev-parse", *(part for question in questions for part in question)).split("\n")
+    if len(answers) != len(questions):                       # a directory name holding a newline
+        answers = [git(repo, "rev-parse", *question) for question in questions]
+    return answers
+
+
+def top_and_attributes(repo):
+    """The work tree's top and its .git/info/attributes."""
+    top, attributes = map(Path, git_paths(repo, ("--show-toplevel",), ("--git-path", "info/attributes")))
+    return top, attributes if attributes.is_absolute() else Path(repo) / attributes
+
+
 def dirty_reason(repo, allow=(), tracked=True):
     """Why the checkout differs from its commit, or None when it is clean.
 
@@ -322,24 +336,26 @@ def dirty_reason(repo, allow=(), tracked=True):
     if changed and tracked:
         lines = [line.strip() for line in changed.splitlines()]
         return f"tracked change: {lines[0]}" + (f" (+{len(lines) - 1} more)" if len(lines) > 1 else "")
-    top = Path(git(repo, "rev-parse", "--show-toplevel"))
-    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0"):
+    top, attributes = top_and_attributes(repo)
+    hidden = []
+    # One listing of the index: with -v, each entry's flags as a letter before its mode.
+    for entry in git(repo, "ls-files", "-z", "-s", "-v", "--full-name", "--", ":/").split("\0"):
+        if not entry:
+            continue
         info, _, name = entry.partition("\t")
+        tag, mode = info.split(" ")[:2]
+        if tag.islower() or tag == "S":
+            hidden.append((tag, name))
         # Untracked files inside a submodule are invisible to the parent's status; an uninitialized
         # one (no .git) is an empty directory, and git commands there would run in the parent.
-        if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
+        if mode == "160000" and os.path.lexists(top / name / ".git"):
             reason = dirty_reason(top / name, allow, tracked)
             if reason:
                 return f"submodule {name}: {reason}"
-    attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
-    attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
     if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
                                     for line in attributes.read_text(errors="replace").splitlines()):
         return f"{attributes} sets attributes outside the repository"
-    entries = [(entry[0], entry.partition(" ")[2]) for entry in
-               git(repo, "ls-files", "-z", "-v", "--full-name", "--", ":/").split("\0") if entry]
-    hidden = [(tag, name) for tag, name in entries if tag.islower() or tag == "S"]
-    sparse = git(repo, "config", "--bool", "--default", "false", "core.sparseCheckout") == "true"
+    sparse = bool(hidden) and git(repo, "config", "--bool", "--default", "false", "core.sparseCheckout") == "true"
     for tag, name in hidden:
         # A deleted file is a change git status no longer reports; only a sparse checkout leaves
         # skip-worktree files out of the work tree on purpose.
@@ -515,11 +531,12 @@ def tracked_diff(repo, prefix=""):
     diff = git(repo, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
                "--ignore-submodules=none", "--submodule=short",
                f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}", "HEAD")
-    top = Path(git(repo, "rev-parse", "--show-toplevel"))
     parts = [diff] if diff else []
-    for entry in git(repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0"):
-        info, _, name = entry.partition("\t")
-        if info.startswith("160000 ") and os.path.lexists(top / name / ".git"):
+    submodules = [name for info, _, name in (entry.partition("\t") for entry in git(
+        repo, "ls-files", "-z", "-s", "--full-name", "--", ":/").split("\0")) if info.startswith("160000 ")]
+    top = Path(git(repo, "rev-parse", "--show-toplevel")) if submodules else None
+    for name in submodules:
+        if os.path.lexists(top / name / ".git"):
             inner = tracked_diff(top / name, f"{prefix}{name}/")
             if inner:
                 parts.append(inner)

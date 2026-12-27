@@ -58,7 +58,8 @@ class ReviewEncoding(unittest.TestCase):
     def inspect(self, path):
         # showinfo sees the original decoded size/rate before the small raw output.
         # No fps filter is used: duplicates, drops and timeline gaps stay observable.
-        result = self.ffmpeg("-i", path, "-map", "0:v:0", "-an", "-vf", "showinfo,scale=2:2",
+        # Only the number of raw frames is read, so neither their checksums nor a fine scaler are needed.
+        result = self.ffmpeg("-i", path, "-map", "0:v:0", "-an", "-vf", "showinfo=checksum=0,scale=2:2:flags=neighbor",
                              "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1", verbose=True)
         log = result.stderr.decode("utf-8", "replace")
         frames = re.findall(r"\bn:\s*(\d+)\s+pts:\s*\S+\s+pts_time:(\S+).*?\bs:(\d+)x(\d+)", log)

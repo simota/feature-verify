@@ -5,13 +5,12 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 
-from vrecord import GIT_ISOLATION, RecordError, git, git_bytes
+from vrecord import GIT_ISOLATION, RecordError, git, git_bytes, git_paths, top_and_attributes
 
 
 class AttributeSnapshot:
-    def __init__(self, repo, directory):
-        self.top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
-        git_dir = git(repo, "rev-parse", "--absolute-git-dir")
+    def __init__(self, repo, top, directory):
+        self.top = top
         self.directory = Path(directory)
         self.work = self.directory / "work"
         self.work.mkdir()
@@ -22,8 +21,11 @@ class AttributeSnapshot:
         self.env["FEATURE_VERIFY_FILTER_CWD"] = str(self.top)
         # Ordinary discovery leaves GIT_DIR unset at a .git directory, but exports it for a
         # linked or explicitly configured worktree. Preserve that distinction for filters.
-        source_dir = git(self.top, "rev-parse", "--git-dir")
-        explicit_worktree = git(self.top, "config", "--get-regexp", r"^core\.worktree$", ok_codes=(0, 1))
+        git_dir, source_dir = git_paths(self.top, ("--absolute-git-dir",), ("--git-dir",))
+        config = [entry.partition("\n")[::2] for entry in git(
+            self.top, "config", "-z", "--get-regexp", r"^(core\.worktree|filter\..*\.(clean|smudge|process))$",
+            ok_codes=(0, 1)).split("\0") if entry]
+        explicit_worktree = any(key == "core.worktree" for key, _ in config)
         self.env["FEATURE_VERIFY_FILTER_GIT_DIR"] = source_dir if source_dir != ".git" or explicit_worktree else ""
         # Git 2.30 understands single-quoted key=value entries. Restore just the usual isolation
         # options: the snapshot's -c filter wrappers must not become a nested git's configuration.
@@ -32,11 +34,8 @@ class AttributeSnapshot:
                                                        for value in config_values)
         self.command = ["git", *GIT_ISOLATION, "-C", str(self.work),
                         f"--git-dir={git_dir}", f"--work-tree={self.work}"]
-        config = git(repo, "config", "-z", "--get-regexp", r"^filter\..*\.(clean|smudge|process)$",
-                     ok_codes=(0, 1))
-        for entry in config.split("\0"):
-            key, _, command = entry.partition("\n")
-            if command:
+        for key, command in config:
+            if command and key != "core.worktree":
                 # Git exports our explicit worktree/index and command-line configuration into
                 # its filter children. Restore the normal Git context too: merely changing cwd
                 # would leave `git ls-files` and `git rev-parse` pointing at this snapshot.
@@ -68,9 +67,8 @@ class AttributeSnapshot:
 
 
 @contextlib.contextmanager
-def attribute_directory(repo):
+def attribute_directory(top):
     """Keep snapshot files out of the checkout a filter may inspect with git ls-files."""
-    top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     candidates = [top.parent]
     problem = None
     try:
@@ -102,13 +100,13 @@ def pinned_attributes(repo, ref):
     .gitattributes too. The private index prevents a missing/deleted attribute file from
     falling back to the live index. No other repository files are copied or checked out.
     """
-    attributes = Path(git(repo, "rev-parse", "--git-path", "info/attributes"))
-    attributes = attributes if attributes.is_absolute() else Path(repo) / attributes
+    top, attributes = top_and_attributes(repo)
+    top = top.resolve()
     if attributes.is_file() and any(line.strip() and not line.lstrip().startswith("#")
                                     for line in attributes.read_text(errors="replace").splitlines()):
         raise RecordError(f"{attributes} sets attributes outside the repository")
-    with attribute_directory(repo) as directory:
-        snapshot = AttributeSnapshot(repo, directory)
+    with attribute_directory(top) as directory:
+        snapshot = AttributeSnapshot(repo, top, directory)
         snapshot.git("read-tree", "--no-sparse-checkout", ref)
         symlinks = []
         for entry in git(repo, "ls-tree", "-r", "-z", "--full-tree", ref).split("\0"):
