@@ -410,6 +410,8 @@ make demo     # a verified output from a throwaway app, gated (DEMO_LANG=en)
 ```
 
 The tests run in several processes (`scripts/ci/run_tests.py`; `TEST_JOBS=1` for one after another).
+The tests write many small repositories; on Linux, `TMPDIR=/dev/shm make check` keeps them in memory
+and takes about a tenth less time.
 While editing, name the modules or classes concerned; `make check` stays the gate before a commit:
 
 ```sh
