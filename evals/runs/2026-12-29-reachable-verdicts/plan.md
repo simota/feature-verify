@@ -108,3 +108,14 @@ e31fc9cdc12b3a543ffe3e15819bb73fbe108385d23a4b00534d6d357d5ac06c.
 
 The scorer reads every closing message of a session, not only the last one, and takes minutes from the wall clock: a session that waits
 for its own background work closes more than once. Both were fixed on development runs.
+
+## Amendment 2, after a usage limit and before any held-out output was read or scored
+
+The account's usage limit stopped the evaluation. Of 60 trials 4 had finished (A-h1-1, A-h4-2, C-h1-2, S-h3-3), 4 were cut off while
+working (A-h2-1, A-h3-3, L-h2-3, S-h2-1), and 52 were refused before the model's first turn because the scheduler kept starting
+sessions after the limit.
+
+- The 4 finished trials stay. The 4 cut off use up their one repetition for a provider failure
+- The 52 refused sessions produced nothing and are not trials; they run for the first time now
+- Order, seed, tasks, conditions, repetitions, thresholds and the frozen files are unchanged. The scheduler now stops at a usage limit
+  and can be resumed; that is its only change
