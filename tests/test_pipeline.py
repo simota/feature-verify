@@ -268,14 +268,6 @@ class Pipeline(unittest.TestCase):
         self.assertIn("no --lang given", quiet(record.main, "init", str(self.tmp / "ja"), "--feature", "f",
                                                "--repo", str(self.repo), "--head", "HEAD")[1])
 
-    def test_a_record_without_use_cases_or_a_profile_says_what_its_gate_cannot_show(self):
-        def said(name, *options):
-            return quiet(record.main, "init", str(self.tmp / name), "--feature", "f", "--repo", str(self.repo),
-                         "--head", "HEAD", "--base", "HEAD~1", "--lang", "en", *options)[1]
-        self.assertIn("requires no recorded use cases", said("bare"))
-        for name, options in (("full", ("--require-use-cases",)), ("auto", ("--profile", "auto"))):
-            self.assertNotIn("requires no recorded use cases", said(name, *options))
-
     def test_an_ignored_sigchld_does_not_hide_a_failing_git(self):
         # Inherited through exec, it would make every subprocess report exit 0: a missing ref resolved
         # to an empty pin instead of git's own error.

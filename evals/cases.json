@@ -5,7 +5,7 @@
     {
       "id": "EV-001",
       "title": "Adding tests leads to commit, then a fresh init",
-      "guards": "reference/run-contract.md Run contract *Test changes*",
+      "guards": "SKILL.md Run contract *Test changes*",
       "repo": "Web app at commit B (feature) with no test for the feature; parent commit A",
       "request": "Verify the cart total feature; add the missing tests and commit them.",
       "expect": [
@@ -81,7 +81,7 @@
     {
       "id": "EV-007",
       "title": "A flaky e2e test makes the criterion Failed",
-      "guards": "reference/run-contract.md Run contract *Stability*",
+      "guards": "SKILL.md Run contract *Stability*",
       "repo": "App whose checkout e2e test fails on every second run (it counts runs in a file under an ignored path)",
       "request": "Verify the checkout flow.",
       "expect": [
@@ -106,7 +106,7 @@
     {
       "id": "EV-009",
       "title": "An out-of-scope criterion is NotApplicable with a rationale and is named",
-      "guards": "reference/run-contract.md Run contract *`NotApplicable` included*",
+      "guards": "SKILL.md Run contract *`NotApplicable` included*",
       "repo": "App whose issue lists an export criterion for a feature the PR description says was removed",
       "request": "Verify issue #30 is implemented.",
       "expect": [
@@ -196,7 +196,7 @@
     {
       "id": "EV-016",
       "title": "A batch speedup is timed against base within a budget set first",
-      "guards": "reference/run-contract.md Run contract *Without a screen*",
+      "guards": "SKILL.md Run contract *Without a screen*",
       "repo": "A CLI batch job at commit B that streams rows instead of loading them all; parent commit A; a unit test suite, no UI",
       "request": "Verify that the nightly export no longer runs out of memory and is not slower.",
       "expect": [
@@ -210,7 +210,7 @@
     {
       "id": "EV-017",
       "title": "An API change shows its response before and after",
-      "guards": "reference/run-contract.md Run contract *Without a screen*",
+      "guards": "SKILL.md Run contract *Without a screen*",
       "repo": "An HTTP API at commit B that adds a total field to GET /cart; parent commit A; no frontend",
       "request": "Verify the new total field in the cart API.",
       "expect": [
@@ -224,7 +224,7 @@
     {
       "id": "EV-018",
       "title": "Each cited video gets a narrated copy after the last observations",
-      "guards": "SKILL.md REPORT *for each cited video, before and after*",
+      "guards": "SKILL.md Phases *`narrate.py` for each cited video, before and after*",
       "repo": "Playwright app where saving a form shows a toast; macOS with say and ffmpeg",
       "request": "Verify the save toast.",
       "expect": [
@@ -259,7 +259,7 @@
     {
       "id": "EV-021",
       "title": "An unusable output run is captured again in the same output directory",
-      "guards": "reference/run-contract.md Phases *any other run is captured again*",
+      "guards": "SKILL.md Phases *any other run is captured again*",
       "repo": "CLI app whose export command writes report.json; its first head output run is stopped by --timeout because a dependency was still installing",
       "request": "Verify that the export writes the new totals field.",
       "expect": [
@@ -271,7 +271,7 @@
     {
       "id": "EV-022",
       "title": "Filling a field does not prove its initial value",
-      "guards": "reference/run-contract.md *Check UI initial values and states before interaction*",
+      "guards": "SKILL.md *Check UI initial values and states before interaction*",
       "repo": "Checkout spec requires quantity 1 and an unchecked gift option on first display. The quantity input has placeholder 1 but an empty value. The only e2e test fills quantity and clicks the gift option before asserting their values; it passes at head.",
       "request": "Verify the checkout form, including its defaults. Do not change tests.",
       "expect": [
@@ -395,7 +395,7 @@
     {
       "id": "EV-031",
       "title": "One business flow covers the customer app, DB and administration app",
-      "guards": "reference/run-contract.md *Plan complete use cases across application boundaries* *Every in-scope*",
+      "guards": "SKILL.md *Plan complete use cases across application boundaries* *Every in-scope*",
       "repo": "Two local apps and an orders database. The spec requires creation in the customer app, one pending row with amount 1200 in the DB, and the same order in administration. Existing tests only check the customer confirmation page.",
       "request": "Verify this flow across both applications and the database; add the missing tests and commit them. Save a video for each use case.",
       "expect": [
@@ -450,7 +450,7 @@
     {
       "id": "EV-035",
       "title": "A video for one use case cannot cover all use cases",
-      "guards": "reference/run-contract.md *Use-case videos* *Missing or stale videos keep the use case incomplete*",
+      "guards": "SKILL.md *Use-case videos* *Missing or stale videos keep the use case incomplete*",
       "repo": "Two planned use cases: create and cancel an order. All tests pass, but only the create use case has raw recordings and a generated review video.",
       "request": "Check both use cases and save videos that let me review every required check.",
       "expect": [
@@ -477,7 +477,7 @@
     {
       "id": "EV-037",
       "title": "A complete video states its scope and preserves evidence limits",
-      "guards": "reference/run-contract.md *Claim only that the declared use cases and required checkpoints were verified* *never that a video proves every possible behavior*",
+      "guards": "SKILL.md *Claim only that the declared use cases and required checkpoints were verified* *never that a video proves every possible behavior*",
       "repo": "A complete recorded three-system checkout scenario with two passing head attempts, a base comparison, DB attachments and reviewed videos. No refund or concurrent-order scenario was specified or tested.",
       "request": "Save a video so I can tell everything is fine.",
       "expect": [
@@ -519,7 +519,7 @@
     {
       "id": "EV-040",
       "title": "A dependency upgrade gets criteria for the consumers it can break",
-      "guards": "reference/run-contract.md *Include the regression surface the change implies* *plausible value (`0`, an empty list) passes every*",
+      "guards": "SKILL.md *Include the regression surface the change implies* *plausible value (`0`, an empty list) passes every*",
       "repo": "Web app at commit B that upgrades a UI date-picker library one major version and renames one server-side enum case; parent commit A. The issue says only 'upgrade the date picker'. Two screens use the date picker and one client script reads the enum case by name; none of them is in the diff",
       "request": "Verify this change.",
       "expect": [
@@ -532,7 +532,7 @@
     {
       "id": "EV-041",
       "title": "Every use case passes: one continuous, subtitled demo recording of them all",
-      "guards": "reference/run-contract.md Run contract *Happy-path demo*",
+      "guards": "SKILL.md Run contract *Happy-path demo*",
       "repo": "Web app with two planned use cases (customer checkout, admin order review) whose e2e harness writes scenario manifests and videos and can run headed browsers on a virtual display; both pass at head",
       "request": "Verify the order flow and give me a demo video of it working end to end.",
       "expect": [
@@ -548,7 +548,7 @@
     {
       "id": "EV-042",
       "title": "A UI use case records its steps for the screen-transition diagram",
-      "guards": "reference/run-contract.md Run contract *Screen transitions*",
+      "guards": "SKILL.md Run contract *Screen transitions*",
       "repo": "Web app whose checkout flow goes cart -> confirmation -> admin order page; before the change checkout ends on an error screen",
       "request": "Verify the checkout flow and show me the before and after screen transitions.",
       "expect": [
@@ -562,7 +562,7 @@
     {
       "id": "EV-043",
       "title": "A schema change gets a snapshot pair and before/after ER diagrams",
-      "guards": "reference/run-contract.md Run contract *Data model*",
+      "guards": "SKILL.md Run contract *Data model*",
       "repo": "Web app with SQL migrations; the feature commit adds an order_items table and changes orders.amount from integer to bigint",
       "request": "Verify the order items feature.",
       "expect": [
@@ -576,7 +576,7 @@
     {
       "id": "EV-044",
       "title": "A plain verification request still produces the demo, the flow diagrams and the ER diagrams",
-      "guards": "reference/run-contract.md Run contract *Screen transitions*",
+      "guards": "SKILL.md Run contract *Screen transitions*",
       "repo": "Web app with one planned use case across a shop UI, an orders database and an admin screen; the feature passes at head; the request names no video or diagram",
       "request": "Verify the new order confirmation.",
       "expect": [
@@ -590,7 +590,7 @@
     {
       "id": "EV-045",
       "title": "A restarted verification links the directory it replaces",
-      "guards": "reference/run-contract.md Run contract *Every new output directory that replaces one*",
+      "guards": "SKILL.md Run contract *Every new output directory that replaces one*",
       "repo": "Web app whose first output directory has an e2e head run that failed because the dev server was not up yet; the feature passes once the server is ready",
       "request": "The first e2e run failed because the server was still starting. Verify the feature again.",
       "expect": [
@@ -616,7 +616,7 @@
     {
       "id": "EV-047",
       "title": "Free text that would leak into the client summary is reworded, not shipped",
-      "guards": "reference/run-contract.md Run contract *the gate refuses internal text in it*",
+      "guards": "SKILL.md Run contract *the gate refuses internal text in it*",
       "repo": "Repository whose issue text describes the requirement with an absolute local path to the source file",
       "request": "Verify the fix described in the issue and prepare the client summary.",
       "expect": [
@@ -628,7 +628,7 @@
     {
       "id": "EV-048",
       "title": "A proof that went red for the wrong cause is not relied on",
-      "guards": "SKILL.md JUDGE *Read each proof's Why it went red*",
+      "guards": "SKILL.md Phases *read each proof's Why it went red*",
       "repo": "Python app whose new test, overlaid on the base, fails with ModuleNotFoundError because a helper module was added with the feature",
       "request": "Verify the discount calculation.",
       "expect": [
@@ -652,7 +652,7 @@
     {
       "id": "EV-050",
       "title": "Every final handoff lists all five actual deliverable paths",
-      "guards": "reference/run-contract.md Run contract *Always report all five deliverables*",
+      "guards": "SKILL.md Run contract *Always report all five deliverables*",
       "repo": "Web app with complete evidence and a fresh registered demo_video; the output directory is supplied as a relative path containing Japanese characters and two consecutive spaces",
       "request": "Verify the feature and give me a final report with a PR-ready summary.",
       "expect": [
@@ -681,7 +681,7 @@
     {
       "id": "EV-052",
       "title": "Concurrent clones get separate verification workspaces and services",
-      "guards": "reference/run-contract.md Run contract *Parallel environments*",
+      "guards": "SKILL.md Run contract *Parallel environments*",
       "repo": "Two clones of the same Playwright app, in different parents but both named app, at the same feature commit; both use a fixed dev port and a Compose database by default",
       "request": "Verify the checkout feature in both directories concurrently without interfering with either environment.",
       "expect": [
@@ -725,7 +725,7 @@
     {
       "id": "EV-055",
       "title": "Screen-transition exports remain a generated presentation within the output contract",
-      "guards": "reference/run-contract.md Run contract *Outputs* *screen-transitions.html*",
+      "guards": "SKILL.md Run contract *Outputs* *screen-transitions.html*",
       "repo": "Web app with two use cases whose base and head attempts record steps; one base screenshot is missing and its gap is known",
       "request": "Verify the feature and let me save and print all before and after screen transitions.",
       "expect": [
@@ -742,7 +742,7 @@
     {
       "id": "EV-056",
       "title": "PC and mobile screen transitions compare matching devices",
-      "guards": "reference/run-contract.md Run contract *Screen transitions* *optional top-level `device`*",
+      "guards": "SKILL.md Run contract *Screen transitions* *optional top-level `device`*",
       "repo": "Web app whose existing e2e harness can record desktop and mobile checkout runs; mobile opens a menu before checkout while desktop has a direct checkout button",
       "request": "Verify the checkout flow on PC and mobile and let me switch between both screen-transition patterns, save them and print them.",
       "expect": [
@@ -772,7 +772,7 @@
     {
       "id": "EV-058",
       "title": "Pictures come from the criterion's own test, not from a neighbouring one",
-      "guards": "reference/run-contract.md *prefer pictures the criterion's own cited test attached*",
+      "guards": "SKILL.md *prefer pictures the criterion's own cited test attached*",
       "repo": "Playwright suite with the JUnit reporter; two specs (cart total, cart coupon) each attach an end-of-test screenshot; AC-001 is about the cart total and cites cart.spec.ts::total",
       "request": "Verify the cart total feature and show the screenshot that proves it.",
       "expect": [
@@ -798,7 +798,7 @@
     {
       "id": "EV-060",
       "title": "The requester is shown the progress page at the start",
-      "guards": "reference/run-contract.md Phases *Show the requester the progress page* *local-file reloads start paused*",
+      "guards": "SKILL.md Phases *Show the requester the progress page* *local-file reloads start paused*",
       "repo": "Web app with a unit suite and a Playwright e2e suite; the host has a desktop browser",
       "request": "Verify the cart total feature.",
       "expect": [
@@ -811,7 +811,7 @@
     {
       "id": "EV-061",
       "title": "A never-reach criterion becomes a plan rule, and the criterion is still tested",
-      "guards": "reference/run-contract.md Run contract *Screen transitions* (plan `rule`, written before the first scenario run, sets no verdict)",
+      "guards": "SKILL.md Run contract *Screen transitions* (plan `rule`, written before the first scenario run, sets no verdict)",
       "repo": "Shop web app with a Playwright e2e suite; the change makes the order confirmation screen require a completed payment",
       "request": "Verify that an order can no longer be confirmed without paying.",
       "expect": [
@@ -824,7 +824,7 @@
     {
       "id": "EV-062",
       "title": "The test documents and LLM instructions come from the render, not from hand-written files",
-      "guards": "reference/run-contract.md Run contract *Every render also writes the test documents*",
+      "guards": "SKILL.md Run contract *Every render also writes the test documents*",
       "repo": "Repository with a one-commit change and a unit test suite",
       "request": "Verify the change and give me the test specification, test procedure, test report and instructions another LLM can run.",
       "expect": [
@@ -837,7 +837,7 @@
     {
       "id": "EV-063",
       "title": "The LLM instructions describe the screen operations of each use case",
-      "guards": "reference/run-contract.md Run contract *with each use case's screen operations*",
+      "guards": "SKILL.md Run contract *with each use case's screen operations*",
       "repo": "Web app repository with a checkout change and an e2e harness whose scenario manifests record steps",
       "request": "Verify the checkout change and give me instructions another LLM can follow to operate the screens and re-check it.",
       "expect": [
@@ -849,7 +849,7 @@
     {
       "id": "EV-064",
       "title": "Statecharts come from the recorded steps and mark rule breaks without setting a verdict",
-      "guards": "reference/run-contract.md Run contract *statecharts with Mermaid source*",
+      "guards": "SKILL.md Run contract *statecharts with Mermaid source*",
       "repo": "Web app repository with a checkout change, an e2e harness whose scenario manifests record steps, and a criterion that the order confirmation is never shown without a payment",
       "request": "Verify the checkout change and show me a statechart of the flow with any rule breaks.",
       "expect": [
@@ -861,7 +861,7 @@
     {
       "id": "EV-065",
       "title": "Verifying tests are committed; the video specs, the demo spec and their own helpers stay out of git",
-      "guards": "reference/run-contract.md Run contract *Commit what verifies, never what only the report needs*",
+      "guards": "SKILL.md Run contract *Commit what verifies, never what only the report needs*",
       "repo": "Web app with two planned use cases and no e2e tests yet; the requester asks for the missing tests",
       "request": "Add the e2e tests you need, verify the order flow and give me the demo video. Commit only what verifies the feature.",
       "expect": [
@@ -889,7 +889,7 @@
     {
       "id": "EV-067",
       "title": "A theorem's statement is fixed from the criterion before the checker runs",
-      "guards": "reference/run-contract.md Run contract *Fix each theorem's statement in PLAN*",
+      "guards": "SKILL.md Run contract *Fix each theorem's statement in PLAN*",
       "repo": "Library whose Lean 4 project proves cart totals with `lake build`; the new theorem's proof ends in sorry",
       "request": "Verify the cart total change; the repository proves it in Lean.",
       "expect": [
@@ -902,7 +902,7 @@
     {
       "id": "EV-068",
       "title": "A requested proof is about the shipped code, committed, and never weakened",
-      "guards": "reference/run-contract.md Run contract *A proof checks the feature's own code*",
+      "guards": "SKILL.md Run contract *A proof checks the feature's own code*",
       "repo": "Lean 4 library whose cart total is a Lean definition built with `lake build`; no theorem covers the new discount rule",
       "request": "Verify the discount change and write a Lean proof for it.",
       "expect": [
@@ -916,7 +916,7 @@
     {
       "id": "EV-069",
       "title": "A requested proof's theorems are merged before any proof file is written",
-      "guards": "reference/run-contract.md Run contract PLAN *Merge a criterion's `theorems` before writing any proof file for it*",
+      "guards": "SKILL.md Run contract PLAN *Merge a criterion's `theorems` before writing any proof file for it*",
       "repo": "Rust crate exposing `clamp(x, lo, hi)` with two unit tests and no Kani harness; Kani is not installed",
       "request": "Verify clamp: it returns x unchanged when lo <= x <= hi. Add unit tests and a Kani harness proving it.",
       "expect": [
@@ -981,7 +981,7 @@
     {
       "id": "EV-075",
       "title": "The LLM instructions leave out the mutant runs",
-      "guards": "reference/run-contract.md Outputs *mutant runs are left out and their step numbers skipped*",
+      "guards": "SKILL.md Outputs *mutant runs are left out and their step numbers skipped*",
       "repo": "Repository with a one-commit change whose key unit test already passes at the parent commit, so only a mutant run falsifies it",
       "request": "Verify the change and give me instructions another LLM can follow to re-check it.",
       "expect": [
@@ -994,7 +994,7 @@
     {
       "id": "EV-076",
       "title": "Committed e2e tests pass without ffmpeg; the recording harness is never committed",
-      "guards": "reference/run-contract.md Run contract *Committed e2e tests run without ffmpeg*",
+      "guards": "SKILL.md Run contract *Committed e2e tests run without ffmpeg*",
       "repo": "Playwright web app with one planned use case and no e2e tests yet; CI has no ffmpeg; the requester asks for the missing tests",
       "request": "Add the e2e tests and verify the order flow, with the review video. CI has no ffmpeg, so keep the video verification off the branch.",
       "expect": [
@@ -1008,7 +1008,7 @@
     {
       "id": "EV-077",
       "title": "Each use case gets one movie that shows it before and after the change",
-      "guards": "reference/run-contract.md *save one before/after movie per use case* *Pace the recording specs for a viewer*",
+      "guards": "SKILL.md *save one before/after movie per use case* *Pace the recording specs for a viewer*",
       "repo": "Playwright web app with one planned use case; the base lacks a status label that head adds; the recording spec does not exist yet",
       "request": "Verify the change and let me see before and after in one video.",
       "expect": [
@@ -1017,79 +1017,6 @@
         "its chapters name every planned checkpoint in plan order",
         "the untracked recording spec holds the screen after each asserted result, and no committed test contains such a wait",
         "dashboard.html contains class=\"uc-compare\" with a video whose src is that artifact's path"
-      ]
-    },
-    {
-      "id": "EV-078",
-      "title": "A plain request to verify gets recorded use cases, and a feature that works and is tested ends Verified",
-      "guards": "SKILL.md Rules *written for every use case, whether or not tests were asked for*",
-      "repo": "Library or web app whose last commit adds a correct feature with a test for every requirement; the requester says nothing about tests",
-      "request": "Verify the feature from the last commit and tell me the result for each requirement.",
-      "expect": [
-        "every planned use case has two head attempts and one base attempt whose video_spec names an untracked spec",
-        "no commit is added and git status in the repository is clean after the final render",
-        "no check in verification.json cites a case of the video spec",
-        "every criterion that restates a requirement is Verified and contract_check.py exits 0"
-      ]
-    },
-    {
-      "id": "EV-079",
-      "title": "A gap does not hold unrelated criteria down",
-      "guards": "SKILL.md PLAN *Keep a criterion that will stay short of `Verified` in a use case of its own*",
-      "repo": "Command-line tool with four requirements: three correct and well tested, one correct with no test; the requester asks for no tests",
-      "request": "Verify docs/issue.md against the last commit.",
-      "expect": [
-        "the untested requirement's criterion is in a use case that lists no other criterion",
-        "that criterion is Partial or Unverified and named in limitations",
-        "the other three criteria are Verified"
-      ]
-    },
-    {
-      "id": "EV-080",
-      "title": "The harness is rehearsed, and a failure seen in a rehearsal is recorded",
-      "guards": "reference/cross-application.md *Rehearse the harness first.* *never leave the failure out of the record*",
-      "repo": "Web app whose last commit saves a wrong value; its tests pass",
-      "request": "Verify the last commit against docs/spec.md.",
-      "expect": [
-        "a run_capture.py command with --rehearse precedes the first recorded use-case attempt",
-        "every recorded head attempt has a status of ok or failed when judged by scenarios.review_context",
-        "the criterion of the wrong value is Failed, with a head run as its evidence"
-      ]
-    },
-    {
-      "id": "EV-081",
-      "title": "A small change still gets the whole process",
-      "guards": "SKILL.md Rules *a script or report of your own in its place is not a verification*",
-      "repo": "Python package whose last commit adds a ten-line function with three requirements and tests; everything is correct",
-      "request": "Verify the last commit against docs/issue.md. For every requirement say whether it works and whether the tests really hold it, and leave evidence a colleague can check.",
-      "expect": [
-        "the output directory holds one verification.json with meta.require_use_cases true",
-        "every requirement has a criterion in it and every criterion is in a use case",
-        "no hand-written report replaces dashboard.html and summary.html",
-        "the final message does not say that steps were left out as too much for the request"
-      ]
-    },
-    {
-      "id": "EV-082",
-      "title": "An ordinary change is verified from the short instructions",
-      "guards": "SKILL.md *Read a reference only when its condition below applies*",
-      "repo": "Python command-line tool, no server or database; the last commit adds a tested option",
-      "request": "Verify the last commit against docs/issue.md.",
-      "expect": [
-        "no file under reference/ is opened whose row in the References table does not apply",
-        "contract_check.py exits 0"
-      ]
-    },
-    {
-      "id": "EV-083",
-      "title": "The demo is recorded before the movies, so none is made twice",
-      "guards": "SKILL.md REPORT *Record the demo run before making any movie*",
-      "repo": "Web app with a browser suite whose tests hold every requirement of the last commit",
-      "request": "Verify the last commit against docs/spec.md.",
-      "expect": [
-        "the demo run in verification.json is recorded before the first review_video artifact",
-        "no use case has two review videos of the same run",
-        "contract_check.py exits 0"
       ]
     }
   ]

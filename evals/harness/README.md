@@ -12,12 +12,14 @@ Keep trial directories outside this repository.
 | `iso_eval.sh` | Recomputes a record's verdicts with one fixed evaluator |
 | `stats.py` | Cost, time, tools and the bytes of skill text actually returned to the model |
 | `selection.py`, `select_repo.sh` | Which skill a request loads first |
-| `dev/` | Tasks used while developing; `heldout-2026-12-29/` is added once that evaluation is scored, because its tasks stay sealed until then |
+| `decide.py` | Medians, ranges and counts from the scores file |
+| `dev/` | Tasks used while developing |
+| `heldout-2026-12-29/` | Tasks, key and label checks of that evaluation, as frozen. Spent, and two labels are wrong: see its `results.md` under `evals/runs/` |
 
 ```sh
 export FV_MODEL=<executing model> FV_JUDGE_MODEL=<reading model>
 T=$PWD/evals/harness/heldout-2026-12-29; W=$(mktemp -d); mkdir "$W/A" "$W/S"
-git archive <baseline>:skills/feature-verify | tar -x -C "$W/A"; git archive HEAD:skills/feature-verify | tar -x -C "$W/S"
+git archive 5f93f7a:skills/feature-verify | tar -x -C "$W/A"; git archive 708cf04:skills/feature-verify | tar -x -C "$W/S"
 python3 evals/harness/sched.py "$W/runs" "$T/build.sh" "$T/prompts" h1,h2,h3,h4 A="$W/A",S="$W/S",C=none 3 20261229
 python3 evals/harness/score.py prepare "$W/runs" "$W/judge" 7 && python3 evals/harness/score.py judge "$W/judge"
 python3 evals/harness/score.py final "$W/runs" "$W/judge" "$T/key.json" "$W/scores.json" "$W/A/scripts"

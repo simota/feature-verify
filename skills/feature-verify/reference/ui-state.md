@@ -105,7 +105,7 @@ control/store before the application initializes it. A server fixture may
 supply the input data the contract calls for, but must not supply the missing
 client default that the test is meant to prove. An override-prop test alone
 does not cover omitted props. Trace each gap to its criterion; add or change
-tests only when requested, following `reference/run-contract.md`'s *Test changes* row.
+tests only when requested, following `SKILL.md`'s *Test changes* contract.
 
 ## Make asynchronous boundaries observable
 

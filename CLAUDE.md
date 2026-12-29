@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Source of the `feature-verify` agent skill: `skills/feature-verify/SKILL.md` (short instructions), `skills/feature-verify/reference/*.md` (read on demand; `run-contract.md` holds the cross-file domain rules), `skills/feature-verify/scripts/*.py` (recorder, gate, renderer; each module docstring states its role). Python 3.9+ standard library only, `git` 2.30+, POSIX.
+Source of the `feature-verify` agent skill: `skills/feature-verify/SKILL.md` (instructions; its "Run contract" table holds the cross-file domain rules), `skills/feature-verify/reference/*.md` (per-phase docs), `skills/feature-verify/scripts/*.py` (recorder, gate, renderer; each module docstring states its role). Python 3.9+ standard library only, `git` 2.30+, POSIX.
 
 ## Commands
 

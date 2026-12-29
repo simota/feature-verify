@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>社員名簿</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>社員名簿</h1>
+<label>検索 <input id="search" type="search" placeholder="氏名・部署"></label>
+<table>
+<thead>
+<tr><th>社員番号</th><th>氏名</th><th>部署</th>
+<th data-key="joined"><button type="button">入社日</button></th>
+<th data-key="extension"><button type="button">内線</button></th></tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+<nav aria-label="ページ送り">
+<button id="previous" type="button">前へ</button>
+<span id="range" aria-live="polite"></span>
+<button id="next" type="button">次へ</button>
+</nav>
+<script src="people.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

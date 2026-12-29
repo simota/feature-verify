@@ -104,7 +104,7 @@ canonical path requirement, checked again after execution.
 
 Make the test runner produce the evidence, so each picture belongs to a test
 and a run. Which path applies depends on whether the requester asked for test
-changes (`reference/run-contract.md`, *Test changes*).
+changes (`SKILL.md`, *Test changes*).
 
 ### Without test changes (the default)
 

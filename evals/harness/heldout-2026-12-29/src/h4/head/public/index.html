@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timesheet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>Timesheet</h1>
+<p>
+<button id="previous" type="button">Previous week</button>
+<strong id="week"></strong>
+<button id="next" type="button">Next week</button>
+</p>
+<table>
+<thead><tr><th>Day</th><th>Start</th><th>End</th><th>Break (min)</th><th>Hours</th><th>Note</th></tr></thead>
+<tbody id="days"></tbody>
+<tfoot><tr><th colspan="4">Week total</th><td id="total"></td><td></td></tr></tfoot>
+</table>
+<p>
+<button id="copy" type="button">Copy last week</button>
+<button id="submit" type="button">Submit week</button>
+<span id="status" role="status"></span>
+</p>
+<script src="app.js"></script>
+</body>
+</html>

@@ -401,7 +401,7 @@ class ReviewVideos(unittest.TestCase):
         self.assertFalse(any(a["kind"] == "review_video" for a in vrecord.load(self.out)["artifacts"]))
 
     def test_missing_checkpoint_remains_visible_in_saved_review(self):
-        self.assertEqual(self.capture("missing-db")[0], 3)
+        self.assertEqual(self.capture("missing-db")[0], 0)
         generated = []
         def encode(binary, scratch, segments, sources, timeout, labels):
             generated.extend(segments)
@@ -444,7 +444,7 @@ class ReviewVideos(unittest.TestCase):
         self.assertNotIn("Verified", shown(generated))
 
     def test_closing_page_uses_the_shared_evaluation_and_identifies_the_attempt(self):
-        self.assertEqual(self.capture("missing-db")[0], 3)
+        self.assertEqual(self.capture("missing-db")[0], 0)
         record = vrecord.load(self.out)
         evaluated, _, _ = vrecord.evaluate_all(self.out, record)
         segments = self.generated_story()

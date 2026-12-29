@@ -20,7 +20,7 @@ Write a new test only when the requester asked
 for tests; place it beside the existing ones in the repository's framework and
 style. A new test changes the tree: commit it with the requester's go-ahead and
 start over in a new output directory with `record.py init --head <that commit>`
-(`reference/run-contract.md`, *Test changes*); runs from an uncommitted tree never count.
+(`SKILL.md`, *Test changes*); runs from an uncommitted tree never count.
 
 ## Property-based tests
 

@@ -16,7 +16,6 @@ from vrecord import (COMPARISON_LABELS, demo_spec_only, HEAD_FAILING, MIN_E2E_RE
 SYSTEM_KINDS = ("ui", "admin", "api", "database", "worker")
 UI_KINDS = ("ui", "admin")
 PRESENTATION_KINDS = ("review_video", "before_after_video", "demo_video", "narration")
-VALUE_MISMATCH = "actual does not equal the planned expected JSON value"
 NOT_CAPTURED = "checkpoint was not captured"
 FLOW_DEVICES = ("desktop", "mobile", None)
 USE_CASE_KEYS = {"id", "title", "criteria", "systems", "checkpoints"}
@@ -465,7 +464,7 @@ def _attempt(out, record, plan, run, arts, broken, invalid, cases=None):
             result["integrity_ok"] = False
         mismatch = not exact_equal(observed["actual"], item["expected"])
         if mismatch:
-            notes.append(VALUE_MISMATCH)
+            notes.append("actual does not equal the planned expected JSON value")
         head_failure = not before and trusted and observed["correlation_id"] == manifest["correlation_id"] and (
             mismatch or (case and case["status"] in HEAD_FAILING))
         if head_failure:

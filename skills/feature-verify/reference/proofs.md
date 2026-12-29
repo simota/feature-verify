@@ -107,7 +107,7 @@ depend on it.
 Only when the requester asked for proofs. The theorems, their harnesses and
 the checker's project config (a `lakefile`, a Kani or Verus setup in the test
 crate, a Dafny project file) are test files and test config: they decide
-verdicts, so they follow `reference/run-contract.md` *Test changes* and count only once committed.
+verdicts, so they follow SKILL.md *Test changes* and count only once committed.
 
 1. Merge the criterion's `theorems` first, written from the criterion
    (§Fixing the statements), then write the proof. *Never weaken a fixed
