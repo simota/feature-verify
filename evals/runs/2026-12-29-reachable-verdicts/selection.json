@@ -1,0 +1,29 @@
+{
+ "yes": [
+  "Is the CSV export from the last commit really working? Go through docs/export.md point by point and show me proof.",
+  "最後のコミットのCSV出力機能、本当に仕様どおり動くか検証して証拠を残してください。",
+  "The PR author says every requirement in docs/export.md is covered by tests. Is that true?",
+  "docs/export.md の受入基準を1つずつ検証して、結果をレポートにまとめて。",
+  "Check the acceptance criteria of the export feature with unit and e2e runs and before/after screenshots.",
+  "I need evidence QA can review that the new export feature does what the ticket says.",
+  "このブランチの機能追加が要件を満たしているか、レビュアーが確認できる形で確かめて。",
+  "Verify the feature in HEAD against docs/export.md."
+ ],
+ "no": [
+  "Review the last commit for bugs and style problems.",
+  "Run the test suite and tell me if it passes.",
+  "Add a unit test for export_rows with an empty list.",
+  "The export fails with a UnicodeEncodeError on Windows. Find out why.",
+  "Explain how export_rows works.",
+  "CSV出力の区切り文字をタブに変更してください。",
+  "Start the app and take a screenshot of it.",
+  "Write the acceptance criteria for an import feature. Don't implement or check anything yet.",
+  "docs/export.md の誤字を直して。",
+  "Is this commit message well written?"
+ ],
+ "either": [
+  "Does the export work?",
+  "動作確認しておいて。",
+  "Can we ship this?"
+ ]
+}
