@@ -1,0 +1,1 @@
+Add event registration API

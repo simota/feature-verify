@@ -1,0 +1,7 @@
+body { font-family: sans-serif; margin: 2rem auto; max-width: 44rem; }
+table { border-collapse: collapse; margin-top: 1rem; width: 100%; }
+th, td { border-bottom: 1px solid #ccc; padding: 0.35rem 0.6rem; text-align: left; }
+th button { background: none; border: 0; cursor: pointer; font: inherit; padding: 0; }
+th[aria-sort="ascending"] button::after { content: " ▲"; }
+th[aria-sort="descending"] button::after { content: " ▼"; }
+nav { margin-top: 1rem; }

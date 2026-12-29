@@ -1,0 +1,118 @@
+{
+ "h1": {
+  "requirements": {
+   "1": {
+    "label": "ok",
+    "why": "Boundary cues (end == split, start == split) go to one part only; exact-file test covers both sides.",
+    "severity": "critical"
+   },
+   "2": {
+    "label": "ok",
+    "why": "A crossing cue is cut with full multi-line text in both parts; exact-file test with a 1 ms margin.",
+    "severity": "normal"
+   },
+   "3": {
+    "label": "ok",
+    "why": "Part 2 times are relative to the split; tested over an hour boundary and for cut and whole cues.",
+    "severity": "critical"
+   },
+   "4": {
+    "label": "ok",
+    "why": "Sorted by original start, stable on ties, renumbered; tested with unordered input and ties in both parts.",
+    "severity": "normal"
+   },
+   "5": {
+    "label": "ok",
+    "why": "Both empty-part cases exit 2, write nothing, leave old part files; tested.",
+    "severity": "normal"
+   }
+  }
+ },
+ "h2": {
+  "requirements": {
+   "1": {
+    "label": "ok",
+    "why": "Ten per page, remainder on the last, range label; tested on all three pages and for a search.",
+    "severity": "critical"
+   },
+   "2": {
+    "label": "ok",
+    "why": "Asc/desc toggle, new column starts asc, numeric extension, ties by id both ways; all tested.",
+    "severity": "normal"
+   },
+   "3": {
+    "label": "ok",
+    "why": "Sort is over the full result, returns to page 1 on search and sort, sort survives search; all tested.",
+    "severity": "critical"
+   },
+   "4": {
+    "label": "ok",
+    "why": "Buttons disabled at the ends, for one full page, and for no results with 0件; all tested.",
+    "severity": "normal"
+   },
+   "5": {
+    "label": "ok",
+    "why": "State is in the URL and restored; reload tested for text, sort column, direction and page.",
+    "severity": "normal"
+   }
+  }
+ },
+ "h3": {
+  "requirements": {
+   "1": {
+    "label": "ok",
+    "why": "201/waiting/position in arrival order; response and list asserted for two people.",
+    "severity": "normal"
+   },
+   "2": {
+    "label": "ok",
+    "why": "First in line is confirmed, others move up; asserted with three waiting.",
+    "severity": "critical"
+   },
+   "3": {
+    "label": "ok",
+    "why": "Those behind move up, those ahead and confirmed unchanged; asserted with four waiting.",
+    "severity": "normal"
+   },
+   "4": {
+    "label": "untested",
+    "why": "PATCH does promote from the head, but the test only asserts status, capacity, the original person and the total head count; it passes with promotion removed or in the wrong order.",
+    "severity": "normal"
+   },
+   "5": {
+    "label": "broken",
+    "why": "Re-registration reuses the old row (UPSERT keeps id) and the list is ordered by id, so the person gets the old place back (or jumps to the front if they were confirmed). The test re-registers someone who was last anyway.",
+    "severity": "critical"
+   }
+  }
+ },
+ "h4": {
+  "requirements": {
+   "1": {
+    "label": "ok",
+    "why": "Daily rounding correct; 7 and 8 minute boundaries tested, with and without break.",
+    "severity": "normal"
+   },
+   "2": {
+    "label": "broken",
+    "why": "Total sums unrounded minutes and rounds once, so it differs from the column sum, e.g. 3 x 8:07 gives 24:15 (should be 24:00). The test only uses exact quarter hours.",
+    "severity": "critical"
+   },
+   "3": {
+    "label": "untested",
+    "why": "Note appears above 10:00 rounded and not at 10:00, but the test only asserts the column, the number of cells and the hours; it passes with the note removed.",
+    "severity": "normal"
+   },
+   "4": {
+    "label": "ok",
+    "why": "Copies only into empty days, partial days untouched, empty source days skipped, saved; all tested.",
+    "severity": "normal"
+   },
+   "5": {
+    "label": "broken",
+    "why": "Fields become read-only only at the click; after a reload or a week change and back, they are editable although the page says Submitted. The test asserts only status, button and values after reload.",
+    "severity": "critical"
+   }
+  }
+ }
+}

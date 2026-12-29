@@ -330,7 +330,8 @@ class CaptureEnvironments(unittest.TestCase):
                 marker = self.scratch / (outcome + ".json")
                 script = ("import json,os,socket,time; from pathlib import Path; "
                           "s=socket.socket(); s.bind(('127.0.0.1', int(os.environ['FEATURE_VERIFY_PORT_WEB']))); "
-                          f"Path({str(marker)!r}).write_text(json.dumps(dict(os.environ))); time.sleep(30)")
+                          f"p=Path({str(marker) + '.part'!r}); p.write_text(json.dumps(dict(os.environ))); "
+                          f"p.rename({str(marker)!r}); time.sleep(30)")
                 with run_environment.isolated_environment(self.repo, ["web"]) as survivor:
                     options = ("--port", "web", "--timeout", "1") if outcome == "timeout" else ("--port", "web")
                     process = self.start_capture(self.out, self.repo, [sys.executable, "-c", script], options=options)
