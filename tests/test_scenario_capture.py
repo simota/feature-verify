@@ -41,6 +41,10 @@ SCENARIO_SUITE = textwrap.dedent('''\
     ]
     if mode == "missing-db":
         checkpoints.pop(1)
+    if mode == "extra-key":
+        (result / "db.json").write_text(json.dumps({"correlation_id": correlation, "actual": actual, "observed": 1}))
+    if mode == "wrong-value":
+        checkpoints[0]["actual"] = {"state": "paid", "same_order": True}
     if mode == "foreign-correlation":
         checkpoints[1]["correlation_id"] = "another-order"
     if mode == "outside-path":
@@ -56,6 +60,8 @@ SCENARIO_SUITE = textwrap.dedent('''\
                 "systems": {"shop": "v0" if before else "v1", "db": "v0" if before else "v1",
                             "admin": "v0" if before else "v1"},
                 "checkpoints": checkpoints}
+    if mode == "wrong-revision":
+        manifest["systems"]["db"] = "v7"
     if mode != "stale-manifest":
         (result / "scenario.json").write_text(json.dumps(manifest))
     sys.exit(1 if before else 0)
@@ -110,6 +116,17 @@ class ScenarioCapture(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SCENARIO_MODE": mode}):
             return fixtures.quiet(fixtures.run_capture.main, *args, *options, "--",
                                   sys.executable, "scenario_suite.py")
+
+    def test_a_ui_checkpoint_no_video_expectation_can_review_is_named_at_merge(self):
+        def merge(expected):
+            fragment = self.tmp / "expected.json"
+            fragment.write_text(json.dumps({"criteria": [{"id": "AC-001", "levels": ["e2e", "video"], "expected": expected}]}))
+            code, message = fixtures.quiet(fixtures.record.main, "merge", str(self.out), str(fragment))
+            self.assertEqual(code, 0, message)
+            return message
+        self.assertIn("AC-001 has the UI checkpoint UC-001 CP-001 but no expected before:video:",
+                      merge({"video": "The order is listed"}))
+        self.assertNotIn("UI checkpoint", merge({"before:video": "No order is listed"}))
 
     def test_captures_raw_manifest_and_database_values_with_owned_video_bindings(self):
         code, message = self.capture()
@@ -174,9 +191,60 @@ class ScenarioCapture(unittest.TestCase):
 
     def test_missing_checkpoint_is_preserved_for_the_evaluator(self):
         code, message = self.capture("missing-db")
-        self.assertEqual(code, 0, message)
+        self.assertEqual(code, 3, message)
+        self.assertIn("CP-002 (AC-001): checkpoint was not captured", message)
+        self.assertIn("UNUSABLE scenario", message)
         run = load(self.out)["runs"][-1]
         self.assertEqual([cp["id"] for cp in run["scenario"]["manifest"]["checkpoints"]], ["CP-001", "CP-003"])
+
+    def test_an_attempt_the_gate_would_reject_says_so_when_it_is_recorded(self):
+        for mode, said in (("extra-key", "evidence JSON disagrees"), ("wrong-revision", "system revisions do not match"),
+                           ("foreign-correlation", "another correlation_id")):
+            with self.subTest(mode=mode):
+                code, message = self.capture(mode)
+                self.assertEqual(code, 3, message)
+                self.assertIn(said, message)
+                self.assertIn("this head use-case attempt does not count", message)
+
+    def test_a_usable_attempt_and_a_real_mismatch_are_told_apart_from_a_harness_gap(self):
+        code, message = self.capture()
+        self.assertEqual((code, "scenario UC-001: usable after attempt" in message), (0, True), message)
+        self.assertIn("no screen-transition steps in the manifest", message)
+        manifest = load(self.out)["runs"][0]["scenario"]["manifest"]
+        self.assertNotIn("steps", manifest)
+        code, message = self.capture("wrong-value")
+        self.assertEqual(code, 0, message)
+        self.assertIn('actual {"same_order": true, "state": "paid"}, planned {"same_order": true, "state": "pending"}', message)
+        self.assertIn("FAILED scenario (AC-001)", message)
+        self.assertNotIn("UNUSABLE", message)
+
+    def test_a_rehearsal_gives_the_same_diagnosis_and_leaves_the_record_alone(self):
+        before = {path: path.read_bytes() for path in self.out.rglob("*") if path.is_file()}
+        for mode, expected, said in (("normal", 0, "the harness is ready"), ("wrong-revision", 3, "fix the cause"),
+                                     ("wrong-value", 0, "FAILED scenario (AC-001)")):
+            with self.subTest(mode=mode):
+                code, message = self.capture(mode, options=("--rehearse",))
+                self.assertEqual(code, expected, message)
+                self.assertIn(said, message)
+                self.assertIn("REHEARSAL: nothing above was recorded", message)
+        self.assertEqual(before, {path: path.read_bytes() for path in self.out.rglob("*") if path.is_file()})
+        # A rehearsal after a recorded attempt is still judged alone.
+        self.assertEqual(self.capture()[0], 0)
+        self.assertEqual(self.capture(options=("--rehearse",))[0], 0)
+        self.assertEqual(len(load(self.out)["runs"]), 1)
+
+    def test_a_rehearsal_at_base_accepts_checkpoints_the_old_code_cannot_reach(self):
+        base = self.tmp / "base"
+        fixtures.git(self.repo, "worktree", "add", "-q", "--detach", str(base), "HEAD~1")
+        code, message = self.capture("missing-db", label="base", cwd=base, options=("--rehearse",))
+        self.assertEqual(code, 0, message)
+        self.assertIn("usable before attempt", message)
+
+    def test_only_a_use_case_or_demo_run_can_be_rehearsed(self):
+        code, message = fixtures.quiet(fixtures.run_capture.main, str(self.out), "--level", "unit", "--label", "head",
+                                       "--junit", "out/junit.xml", "--rehearse", "--", sys.executable, "scenario_suite.py")
+        self.assertEqual(code, 1, message)
+        self.assertIn("--rehearse belongs to", message)
 
     def test_base_failure_keeps_its_before_recordings(self):
         base = self.tmp / "base"

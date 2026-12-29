@@ -148,6 +148,10 @@ def init(args):
     print(one_line(f"progress {(out / PROGRESS_PAGE).resolve()} (open it to follow the run; update controls are on the page)"))
     if getattr(args, "open", False):
         webbrowser.open((out / PROGRESS_PAGE).resolve().as_uri())
+    if not meta.get("require_use_cases") and "profile" not in meta:
+        print("note: this record requires no recorded use cases, so its gate cannot show that the feature was exercised "
+              "end to end; for a feature-verify run start again in a new directory with --require-use-cases "
+              "(or --profile auto when the requester asked for a lighter check)", file=sys.stderr)
     if not args.lang:
         print("note: no --lang given; the report will be in Japanese (pass --lang en for English)", file=sys.stderr)
 
@@ -288,6 +292,25 @@ def merge(args):
         for obs in c.get("observations", []):
             if obs["artifact"] not in arts:
                 print(f"warning: {c['id']} cites {obs['artifact']}, which is not a recorded artifact", file=sys.stderr)
+    for cid, (checkpoint, missing) in unreviewable(record).items():
+        print(f"warning: {cid} has the UI checkpoint {checkpoint} but no expected {' or '.join(missing)}: its recording is "
+              f"reviewed by video observations, so merge that text (and the video level) before the first capture",
+              file=sys.stderr)
+
+
+def unreviewable(record):
+    """Criteria whose UI checkpoints no video observation could review yet: {id: (checkpoint, missing keys)}."""
+    from scenarios import UI_KINDS
+    expected = {c["id"]: c.get("expected", {}) for c in record["criteria"]}
+    found = {}
+    for plan in record.get("use_cases", []):
+        kinds = {system["id"]: system["kind"] for system in plan["systems"]}
+        for checkpoint in plan["checkpoints"]:
+            cid = checkpoint["criterion"]
+            missing = [key for key in ("video", "before:video") if key not in expected.get(cid, {})]
+            if missing and kinds[checkpoint["system"]] in UI_KINDS:
+                found.setdefault(cid, (f"{plan['id']} {checkpoint['id']}", missing))
+    return found
 
 
 def merge_locked(out, fragments, write=True):

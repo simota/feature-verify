@@ -12,6 +12,7 @@
         --use-case UC-NNN --scenario-results PATH -- COMMAND [ARG ...]
     python3 run_capture.py OUT --level e2e --label head --junit PATH --collect DIR \
         --demo-results PATH [--demo-spec PATH] -- COMMAND [ARG ...]
+    python3 run_capture.py OUT --rehearse ... (a use-case or demo command as above: judged, not recorded)
 
 The command runs in DIR (default: the record's `meta.repo`). The script, not
 the agent, writes the run record: commit and dirty state of DIR, the exact
@@ -60,6 +61,14 @@ untracked spec the command runs, each further one an untracked helper beside or
 below it. They are checked like an overlay, hashed in `video_spec_sha256` and
 copied into the evidence as `video_spec_artifacts`; they do not make the run dirty.
 Every run of one use case, at head, base or mutant, must use the same files.
+A recorded head or base attempt is judged at once by the evaluator the gate uses
+(scenarios.review_context): each problem and each checkpoint whose actual value
+differs from the plan is printed, so a harness mistake shows before the next run.
+
+--rehearse runs a use-case or demo command through the same checks against a temporary
+copy of the plan and prints the same diagnosis, then discards the run: OUT is unchanged and
+nothing from it can be cited. It is for getting the untracked harness right, because
+every recorded head attempt counts for good.
 
 --demo-results names the JSON a demo run writes: one continuous screen recording
 of every planned use case's happy path, in plan order, with where each use case
@@ -119,6 +128,8 @@ recorded and usable, 1 refused before running (reason on stderr), 2 unreadable
 record or input, 3 recorded but it cannot count (why is printed: a dirty or
 unreadable head run, a base or mutant run in which no case failed, a head or
 base use-case attempt with a scenario gap, or a demo run with a demo gap, printed after the run's own reason).
+A rehearsal returns the code its run would have had. A head attempt that shows the feature
+missing a planned value is usable evidence of a failure: exit 0, with the mismatch printed.
 A mutant run is never a use-case attempt: a scenario gap there is only a note.
 """
 import argparse
@@ -156,6 +167,7 @@ from progress import live  # noqa: E402
 from git_attributes import pinned_attributes  # noqa: E402
 from run_environment import child_environment, isolated_environment, normalize_port_names  # noqa: E402
 from validation import METRIC_NAME  # noqa: E402
+from scenarios import VALUE_MISMATCH  # noqa: E402
 
 OVERLAY_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.config\.(c|m)?(js|ts)|.+\.config\.(json|ya?ml|toml)")
 OVERLAY_TEST_NAME = re.compile(r"(^|[._-])(test|tests|spec|conftest)([._-]|$)")
@@ -1055,6 +1067,8 @@ def check_capture_storage(out, args):
 
 
 def capture(args):
+    if args.rehearse:
+        return rehearse(args)
     ports = normalize_port_names(getattr(args, "port", ()))
     # A thread wait (the perf timer) cannot take more than TIMEOUT_MAX; refuse it before anything runs.
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= threading.TIMEOUT_MAX:
@@ -1533,6 +1547,59 @@ def capture_in_checkout(args, out, meta, cwd, checkout_top, lock_fd=None, enviro
         # After the run's own diagnosis, which still holds for its checks (a base that proves nothing).
         print(f"UNUSABLE scenario ({one_line(scenario_gap)}): this use-case attempt is incomplete")
         return 3
+    if args.use_case and args.label != "mutant" and attempt_outcome(out, record, run, args.use_case):
+        return 3
+    return code
+
+
+def attempt_outcome(out, record, run, use_case):
+    """Judge the attempt just recorded as the gate will, printing why; true when it cannot count."""
+    from scenarios import review_context
+    # Only this run's evidence: hashing every earlier artifact again belongs to the gate.
+    alone = {**record, "runs": [run], "artifacts": [art for art in record["artifacts"] if art.get("run") == run["id"]]}
+    attempt = review_context(out, alone, use_case, run["id"], evaluation={})
+    base = attempt["state"] == "before"
+    for item in attempt["checkpoints"]:
+        for note in item["problems"]:
+            values = (f": actual {json.dumps(item['actual'], ensure_ascii=False, sort_keys=True)}, "
+                      f"planned {json.dumps(item['expected'], ensure_ascii=False, sort_keys=True)}" if note == VALUE_MISMATCH else "")
+            print(f"  {item['id']} ({item['criterion']}): {one_line(note + values)}")
+    if base:
+        unusable = not attempt["integrity_ok"] or not any(item.get("evidence_ok") for item in attempt["checkpoints"])
+    else:
+        unusable = attempt["status"] not in ("ok", "failed")
+    if not (attempt["manifest"] or {}).get("steps"):
+        print("  no screen-transition steps in the manifest: the gate requires them at head and at base "
+              "(reference/cross-application.md, Record the screen transitions)")
+    whole = [note for note in attempt["problems"] if not re.match(r"CP-\d+: ", note)]
+    if unusable:
+        print(f"UNUSABLE scenario ({one_line('; '.join(whole) or 'see the checkpoints above')}): this {run['label']} "
+              f"use-case attempt does not count"
+              + ("; capture it again" if base else ", and no later one replaces it in this output directory"))
+    elif attempt["status"] == "failed":
+        print(f"FAILED scenario ({', '.join(sorted(set(attempt['failed_criteria'])))}): the feature did not give the planned "
+              "values, and this attempt is evidence of it")
+    else:
+        print(f"scenario {use_case}: usable {attempt['state']} attempt")
+    return unusable
+
+
+def rehearse(args):
+    """Run the capture against a throwaway copy of the plan: same checks and diagnosis, nothing kept."""
+    if not (args.use_case or args.demo_results) or args.label == "mutant":
+        raise RecordError("--rehearse belongs to a head or base run with --use-case or --demo-results")
+    record = load(Path(args.out))
+    plan = {**{key: [] for key in ("runs", "artifacts", "limitations", "decisions", "next_steps")},
+            **{key: record[key] for key in ("schema_version", "meta", "use_cases") if key in record},
+            "criteria": [{key: value for key, value in criterion.items() if key not in ("checks", "observations")}
+                         for criterion in record["criteria"]]}
+    with tempfile.TemporaryDirectory(prefix="feature-verify-rehearsal-") as scratch:
+        (Path(scratch) / "evidence").mkdir()
+        save(Path(scratch), plan)
+        args.out, args.rehearse = scratch, False
+        code = capture(args)
+    print("REHEARSAL: nothing above was recorded, and none of it can be cited; "
+          + ("the harness is ready, run the same command without --rehearse" if not code else "fix the cause and rehearse again"))
     return code
 
 
@@ -1602,6 +1669,8 @@ def main(argv=None):
     parser.add_argument("--metrics")
     parser.add_argument("--use-case", help="planned UC-NNN recorded by this e2e invocation")
     parser.add_argument("--scenario-results", help="fresh JSON results written by the use-case test")
+    parser.add_argument("--rehearse", action="store_true",
+                        help="try a use-case or demo command: the same checks and messages, nothing recorded")
     parser.add_argument("--demo-results", help="fresh JSON a demo run writes: one continuous recording of every "
                         "use case and where each checkpoint happens on it")
     args = parser.parse_args(options)

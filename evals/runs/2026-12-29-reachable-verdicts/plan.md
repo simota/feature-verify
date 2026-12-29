@@ -74,3 +74,37 @@ spent and new tasks are needed.
 `selection.json`: requests with the skill expected, near misses, and boundary cases with either answer accepted, three times each, in a
 small repository beside the tool's own `code-review`, `verify`-like and `run` skills. Counted: the first skill loaded. The
 description is unchanged in B, so A and B offer the same text; if B's description changes, both are measured.
+
+## Amendment 1, before any held-out run and with the held-out tasks still sealed
+
+Development runs showed that a 6 KB instruction file with the changed scripts did the whole process, while longer texts were read
+in full every time. The body conditions are therefore fixed as follows; score, thresholds, tasks and repetitions are unchanged.
+
+- L: the changed skill with the long SKILL.md (31 KB, the baseline's structure with the contract fixed), all references
+- S: the changed skill as committed: a short SKILL.md that is enough for an ordinary change, and the same references, each to be
+  read only when its condition applies
+- N: S's scripts with only the name, the description and a list of the scripts; no other text
+- A and C as before
+
+"B" in the decision rules is the smallest of L and S that the body rule keeps; it alone must meet rules 1-7. S is the smaller
+one. N is not a candidate for adoption on this evidence unless it also wins by the body rule against S; it has no text for the cases the
+held-out tasks do not cover (proofs, budgets, schema snapshots, lighter checks), so dropping the text would lose existing abilities.
+
+The verdict evaluator is A's `contract_check.py --json --no-render`, run on a copy of the run's directory at its original path.
+
+### Frozen contents
+
+`find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum` inside each skill copy, taken before the first held-out run:
+
+| Condition | Manifest | SKILL.md |
+|---|---|---|
+| A | `10e46087188542d0cfc20a8df469f2db249cd93103f2e779b2e4165647746016` | 35,139 bytes |
+| L | `8d666f5620c166ca68404d3d7a9bf356586918dcada0c102d6c8cb14d5fb4491` | 31,205 bytes |
+| S | `3517e4c5fc7b455dadfce7d2b07bea1873437cde6cfef4851fc018476f10e24d` | 12,009 bytes |
+| N | `afb7144aa3facc1a83a6a8285ee655bd4939b397ebdd07bd4c439444125515e2` | 1,144 bytes |
+
+Held-out inputs (sha256): `key.json` f00684a879e8b5aa78506279793fb428ecd6a890bdfa070d8b63624b0fa60920, `build.sh`
+e31fc9cdc12b3a543ffe3e15819bb73fbe108385d23a4b00534d6d357d5ac06c.
+
+The scorer reads every closing message of a session, not only the last one, and takes minutes from the wall clock: a session that waits
+for its own background work closes more than once. Both were fixed on development runs.

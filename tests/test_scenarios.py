@@ -253,7 +253,7 @@ class Scenarios(unittest.TestCase):
                                                          evaluation, broken))
 
     def test_missing_database_checkpoint_is_a_gap_even_if_the_test_passes(self):
-        self.assertEqual(self.capture("missing-db")[0], 0)
+        self.assertEqual(self.capture("missing-db")[0], 3)
         result = self.evaluated(False)
         self.assertNotEqual(result["status"], "Verified")
         self.assertIn("CP-002: checkpoint was not captured", " ".join(result["problems"]))
@@ -268,7 +268,7 @@ class Scenarios(unittest.TestCase):
         self.assertIn("0 complete passing head attempts", " ".join(result["problems"]))
 
     def test_foreign_entity_cannot_prove_a_database_checkpoint(self):
-        self.assertEqual(self.capture("foreign-correlation")[0], 0)
+        self.assertEqual(self.capture("foreign-correlation")[0], 3)
         result = self.evaluated(False)
         self.assertIn("another correlation_id", " ".join(result["problems"]))
         self.assertEqual(result["attempts"][0]["status"], "weak")

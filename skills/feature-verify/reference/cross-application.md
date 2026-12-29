@@ -40,7 +40,10 @@ unavailable, do not drop that system: retain its checkpoint and name the gap.
 2. Derive each independent outcome from the request/spec and give it an AC.
    Assign a `UC-001` ID to each flow and ordered `CP-001` checkpoints to the
    observable transitions. Cover every in-scope AC; a separate negative or
-   permission flow gets its own use case and recording.
+   permission flow gets its own use case and recording. *Keep a criterion that
+   will stay short of `Verified` in a use case of its own* (a gap no test holds,
+   a behaviour already seen to be broken): a use case is complete only when all
+   its criteria are, so a gap in it holds every other criterion at `Partial`.
 3. Include persisted fields, amounts/units, status transitions, relationships,
    row counts and absence of duplicate writes where the contract requires
    them. Assert the actual administration values, filters, permissions and
@@ -92,8 +95,12 @@ build/schema identifiers and the test selector with the exact JUnit identity.
 }
 ```
 
-System kinds are `ui`, `admin`, `api`, `database` and `worker`. Every checkpoint
-names one declared system and one of its use case's criteria. `test` names the
+System kinds are `ui`, `admin`, `api`, `database` and `worker` (a library or
+command-line tool is an `api`). Every checkpoint names one declared system and
+one of its use case's criteria, and every declared system and criterion has at
+least one checkpoint. A criterion with a `ui` or `admin` checkpoint also needs the
+`video` level with `video` and `before:video` expectations, because its recording
+is reviewed through keyframes; `record.py merge` warns while they are missing. `test` names the
 JUnit case that performs the assertion; it must identify exactly one case.
 `expected.before` and `expected.after` are JSON values compared to captured
 `actual`, including nested values and types. A string `"1200"`, the number
@@ -124,10 +131,22 @@ untracked. Base attempts use `--label base --cwd <base-worktree>` with the same
 use case and manifest arguments, and e2e mutant captures keep them as well.
 Follow `reference/falsification.md` for unchanged head tests.
 
-A head or base attempt with a scenario gap exits 3 after the run's own
-diagnosis; read both lines, because a base that proves nothing still says so.
-A mutant is never a use-case attempt: its scenario gap is a note, and its exit
-code is that of its tests.
+**Rehearse the harness first.** Every recorded head attempt counts for good, so
+one harness mistake costs the whole output directory. Add `--rehearse` to the
+same command, at head and in the base worktree, until it says the harness is
+ready: it runs and judges the attempt as the recorder will, keeps nothing, and
+nothing from it can be cited. A rehearsal is for the harness only. When it
+shows the feature giving a wrong value, check that the harness reads the value
+correctly, then record that attempt; never leave the failure out of the record.
+
+Each recorded attempt is judged at once. `UNUSABLE scenario` (exit 3) means it
+does not count, with the reason per checkpoint: a head one stays a gap, so start
+over in a new output directory; a base one is captured again. `FAILED` means the
+attempt is sound and the feature did not give the planned value: evidence of a
+failure (exit 0). At base, unreached checkpoints and values that differ from the
+plan are listed but do not spoil the attempt. Read the run's own diagnosis too: a
+base that proves nothing still says so. A mutant is never a use-case attempt: its
+scenario gap is a note, and its exit code is that of its tests.
 
 The harness writes this shape; it is not an agent-authored result fragment:
 
@@ -196,31 +215,8 @@ device's attempt.
 - `checkpoint` optionally names the planned checkpoint the step serves.
 
 Record the steps the test actually performed, in the base run too, as far as
-it got. The diagram shows one lane per system, screens in first-visit order
-with their screenshots, transitions labelled with their step numbers and
-actions, connections between systems dashed, and a return to an earlier
-screen along the top. Against the other state it marks added and removed
-screens and transitions, lists them, and keeps every step in a table. A
-diagram covers only the recorded steps, not every path through the product;
-its screenshots are evidence-grade files, but the diagram itself verifies
-nothing: a bad step screenshot is shown as a gap and named by the gate, never
-turned into a verdict.
-
-The same steps give a *Data flow* view: only the hand-overs between systems
-(an `api`, `db` or `job` action, or any step whose next step is on another
-system), before and after, with added and removed hand-overs marked; a flow
-that stays on one system is drawn as that system alone. The data model behind
-them is drawn from schema snapshots (`reference/data-model.md`).
-
-The same steps also give a *Statechart*: each screen is a state inside a
-parent state for its system, with a start dot before the first step and an end
-ring after the last, and each transition labelled with its action. The plan's
-rules (below) mark the states that break them: *breaks* when every recorded
-visit broke a rule, *may break* when only some did. The states on the shortest
-recorded path to each break are outlined, and that path is listed step by
-step. Each chart comes with its Mermaid `stateDiagram-v2` source for any
-Mermaid viewer. Like the diagram, it shows the one recorded path and sets no
-verdict.
+it got. The diagrams drawn from them verify nothing; what they show is in
+`reference/presentation.md`.
 
 ### Declare transition rules
 
@@ -241,12 +237,6 @@ the criterion's words, never from the diagram.
   `steps`. Without `after` the rule holds from the first step; with `after` it
   opens at each visit to that screen. A visit to `unless` closes it until the
   next `after`. The three screens differ.
-- The dashboard checks each rule against the selected base and head paths of
-  each device. A violation is drawn in red on the diagram, from the opening
-  step to the forbidden screen, which names the rule. The rule table marks each
-  rule *Fixed* (violated before, held after), *Held*, *Violated* (at head
-  only), *Still violated* or *Untested* (no head path, or its `after` screen
-  never appeared).
 - A rule checks one recorded path, not every path the product allows, and sets
   no verdict. A violation at head is a finding: test it as a criterion's
   check or observation. *Held* never stands in for a check.
@@ -262,42 +252,6 @@ It labels the capture; it does not configure a browser or resize a screenshot.
 Other values, including `null`, are invalid. Omit the field for an unspecified
 device; existing manifests without it remain unspecified, never inferred to
 be PC from their screenshots.
-
-The dashboard and exported HTML let the reader switch between the recorded
-PC, mobile and unspecified patterns. Each pattern uses only its own selected
-base and head attempts, screenshots, changes, steps and data flows. A missing
-before or after remains a gap for that device and is named by the gate; do not
-substitute another device's capture or edit a saved manifest to relabel it.
-Only recorded devices need a pair: a PC-only use case does not require a mobile
-capture solely to display its diagram. Without JavaScript, every recorded
-pattern remains visible.
-
-### Save and print the diagrams
-
-After running `scripts/render.py`, use the screen-transition HTML export link
-in the dashboard's use-case section to save `screen-transitions.html`. This
-single file contains every use case's before/after diagrams, changes, full step
-tables and data flows for every recorded device, with missing-state and
-evidence warnings. The renderer writes it on every render, with an empty state
-when no use cases are planned. Screenshots and styles are embedded, so the file
-can be moved and viewed offline. The feature, head/base commits and
-source-record SHA-256 identify the record it presents. Embedding is limited to
-8 MiB per source image and 32 MiB of image data URIs per report, counting
-repeated appearances. Over-limit images show a placeholder and a size-limit
-note; inspect them in the original dashboard. Screen names, actions and the
-full step tables are retained. The export does not add evidence or change a
-verdict.
-
-To save one screen-transition diagram, use the link with it in the dashboard or
-its button in the report. The SVG holds the whole drawing with its screenshots,
-styles and a heading naming the use case, device and state, and fits the
-browser window when opened. It is presentation, never evidence.
-
-To save a PDF, use the adjacent print/PDF link: it opens the report in a new
-tab and starts the browser's print dialog, where its PDF destination saves a
-PDF. The report also has a print button. Printing shows every recorded device
-and expands all steps, uses A4 landscape and fits each diagram to the page
-width while allowing long tables to span pages.
 
 ## Connect DB values to the same business entity
 
@@ -326,8 +280,8 @@ expect.soft(actual).toEqual({
 });
 ```
 
-The DB attachment must contain `correlation_id` and `actual` equal to the
-checkpoint's captured values. The evaluator reads and compares them; merely
+The attachment of a DB, API or worker checkpoint is JSON with exactly two keys,
+`correlation_id` and `actual`, equal to the checkpoint's captured values. The evaluator reads and compares them; merely
 attaching an arbitrary JSON file or saying `passed: true` does not establish
 the result. Keep the repository's documented amount representation: if its
 adapter returns decimals as strings, plan and assert the required string
@@ -335,6 +289,11 @@ representation or an explicitly specified normalization. Do not coerce an
 unexpected value solely to make it match.
 
 ## Keep the recording harness out of the branch
+
+*Every use case gets a recording spec, whether or not tests were asked for*: it
+records evidence, it is not a test change. When tests were not asked for, no
+criterion's `checks` cite its cases, so behaviour the repository's own tests
+do not hold stays a gap.
 
 The spec that records a use case, writes its scenario manifest and measures its
 clips is never committed, and neither is a helper only it uses. Committed e2e
@@ -352,9 +311,7 @@ python3 <skill>/scripts/run_capture.py <out> --level e2e --label head --port web
 named once, unchanged while the command runs, inside the checkout. The first is
 named like a spec and passed to the runner; a helper sits in the spec's directory
 or below it, and none is test configuration (`package.json`, `conftest.py`, …).
-The files do not make the run dirty, so its results count. Their hashes
-(`video_spec_sha256`) and copies (`video_spec_artifacts`) are evidence, and an
-altered copy makes the run unusable.
+They do not make the run dirty; an altered copy makes it unusable.
 
 Every run of a use case uses the same files: copy them unchanged, at the same
 paths, into the base and mutant worktrees and name them there too. A run whose
@@ -374,8 +331,8 @@ The following JavaScript lifecycle sketch uses repository fixtures/helpers for
 the business actions and build identities. `inspectFlow` records actual values
 before assertions, including the read-only DB example above. `videoDuration`
 must inspect the finalized media through the runner's media API or ffmpeg.
-Implement them in the untracked `--video-spec` files, only when tests were
-requested; their absence is a coverage gap, not permission to invent results.
+Implement them in the untracked `--video-spec` files; what they cannot reach
+is a coverage gap, not permission to invent results.
 
 ```js
 import { test, expect } from '@playwright/test';
@@ -463,54 +420,13 @@ python3 <skill>/scripts/render.py <out>
 python3 <skill>/scripts/contract_check.py <out>
 ```
 
-Generate a review video for every use case, including failed or
-partial attempts needed to explain the result, and one before/after video.
-Each is a silent 1920 × 1080, 30 fps MP4 whose scenes show one thing at a time:
-
-1. **Opening (at most 9 s).** Before or After, the use case, this attempt's
-   result with its count of checkpoints as expected, and the checkpoints to come.
-2. **One scene per planned checkpoint, in order.** The header holds the
-   description and position. Recorded footage plays between the header and a
-   footer that never covers it: first what to look at (the reviewed `expected`),
-   then, on the held last frame, the result and what was observed. A
-   checkpoint without footage, or one not as expected, gets a table of
-   Expected / Actual fields, those that differ first, with the reasons.
-3. **Closing (at most 12 s).** Every checkpoint's result, those not as expected
-   first, the use case's result so far, the run, commit and system revisions.
-
-A page shows up to five fields and two reasons and counts the rest ("35 more
-fields, 0 of them differing"); text too long for its place ends in "…". The
-dashboard holds every field, reason, evidence ID and original recording. Values
-stay typed: `false`, `0`, `null`, `""` and an absent key are distinct. A
-checkpoint that was never captured says **NOT CAPTURED / 未収集**.
-
-Pages last as long as they take to read (about 7 Japanese or 17 Latin
-characters a second). Footage waits on its first frame until its caption can
-have been read. An interval under 3 seconds plays at 0.75x or 0.5x, a stretch
-of 2.5 seconds or more in which the picture does not change is shortened, and
-an empty page before the first content is skipped; the picture names a changed
-speed or shortened stretch. Everything else plays at the recorded speed.
-
-`before_after_video.py` puts the base recording on the left and the head
-recording on the right. Both start each checkpoint together, the shorter one
-waits on its last frame, and what each showed is then written under it.
-Checkpoints without footage become a before / after table with the changed
-fields first; one the base never reached says so and is not called a change.
-The closing page lists every checkpoint before and after. It pairs the latest
-complete passing head attempt with the latest usable base attempt on the same
-device; name others with `--before RUN-004 --after RUN-002`. The gate reports a
-missing or stale one once both attempts exist. It sets no verdict.
-
-The use case's result uses the shared evaluators' snapshot
-immediately before generation, including the current review-video
-requirements. That snapshot cannot include the movie being generated, so an
-initial movie can show Partial because one of the required movies is still
-missing; the dashboard and gate rendered after generation show the current
-completion result. The input digest continues to track original evidence and
-judgments, excluding derived movie registration; the video does not attempt
-to predict or overwrite its own completion status.
-If evidence or judgments change after generation, regenerate the review
-video before rendering and gating.
+Generate a review video for every use case, including failed or partial
+attempts needed to explain the result, and one before/after video, which pairs
+the latest complete passing head attempt with the latest usable base attempt
+(`--before RUN-004 --after RUN-002` names others). A movie shows the result as it
+was just before it was made, so the first one can say Partial; the dashboard and
+gate give the current result. If evidence or judgments change afterwards,
+generate it again before rendering and gating.
 
 The head movie used to complete the use case must belong to a complete passing
 head attempt. A movie of an incomplete attempt cannot count merely because
@@ -539,69 +455,12 @@ their cards. If ffmpeg is absent or
 generation fails, report the missing recording and the exact command;
 do not substitute an HTML page, storyboard, old recording or success-only clip.
 
-Success is green, failure red, incomplete evidence yellow and missing capture
-grey; every status also has a mark and text.
-Braces, backslashes and control characters use visible escapes so external
-text cannot become subtitle commands.
-
-The dashboard groups recordings, checkpoints and original evidence by use
-case and run. Activate a checkpoint's chapter link to seek that run's
-embedded review player. Tab and Enter work as for an ordinary link; without
-JavaScript, the link opens the MP4 at its timestamp. A chapter never selects
-a different run or substitutes an After movie for a Before attempt. The
-dashboard remains self-contained, with its existing hash-authorized script
-and no external JavaScript dependency.
-
-Chapter links require the same movie provenance and freshness checks as the
-gate: the movie and its original sources belong to this run and commit, all
-checkpoint evidence is present, and chapters cover the planned checkpoints
-in order. A movie with invalid provenance stays visible with a regeneration
-warning but supplies no chapter links; a current valid movie is preferred
-over a newer invalid one. Current diagnostic movies of failed or partial
-attempts remain navigable, even though completion still requires the
-passing/baseline evidence and raw-frame reviews described above.
-
-Keyframe, raw-interval and chapter links preserve the recorded time as decimal
-seconds, without six-significant-digit rounding or exponent notation. Mutant
-attempts remain visible as counterexamples, explicitly separate from the
-Before/After labels; they do not count as successful head attempts.
-
-### 日本語での確認手順
-
-上記のコマンドに実際のheadとbaseのRUN IDを指定すると、AfterとBeforeのMP4と、
-左に変更前・右に変更後を並べた比較動画を保存します。どれも冒頭で結果と確認項目を
-示し、確認項目ごとに1場面ずつ進みます。録画の場面は「見るところ」を読んでから
-再生が始まり、最後の画面で止まって、観察した内容と結果を表示します。字幕は録画に
-重なりません。3秒未満の区間は0.75倍速か0.5倍速で再生し、2.5秒以上動きのない区間は
-短縮し、最初の内容が出る前の空白ページは飛ばします。速度の変更と短縮は画面に表示します。
-
-録画のない確認項目と期待どおりでない確認項目は、期待値と実測値の表で示し、
-差のある項目を先に出します。1画面に出すのは5項目と理由2件までで、残りは件数を
-示します。全項目、理由、証拠ID、元の録画はダッシュボードで確認できます。
-`false`、`0`、`null`、空文字列、キー不存在は別の値です。未収集のCPに実測値を
-埋めることはありません。
-
-比較動画は、同じ確認項目の録画を左右同時に始め、短いほうを最後の画面で止めて
-待ちます。変更前に到達していない確認項目はそう表示し、変化とは呼びません。
-
-ダッシュボードのCPリンクは同じRUNの動画へ移動し、
-キーボードでも利用できます。JavaScriptが無効でも時刻付きMP4リンクが残ります。
-キーフレーム・元録画の区間・チャプターへのリンクは、記録された時刻を丸めずに
-十進秒で保持します。変異版の実行は「変異版（反証）」と表示し、変更後の成功実行には数えません。
-主結果とAC実効判定は生成直前の評価なので、この動画自身の保存は未反映です。
-初回生成時に動画不足でPartialになる場合があります。最新の完了判定は動画生成後に
-再生成したダッシュボードとゲートで確認してください。
-baseで到達できなかったCPは欠落のまま、失敗したheadは失敗のまま確認します。
-レビュー動画は一次証拠ではありません。元の録画、測定時刻付きキーフレーム、
-DBの実測データを保ち、証拠や評価を変更した後は再生成・再描画・ゲート検証を行います。
-コマンドが何も出力しなかった場合、その実行の空のコンソールログも出典に含められます。
-チェックポイントの証拠、manifest、動画の空ファイルは引き続き拒否します。
-
 ## Save the full happy-path demo
 
 The demo a client receives is one continuous recording of the feature
 working, never clips joined together. Record it in a dedicated demo run after
-the use-case attempts: one harness spec walks every use case's happy path in
+the use-case attempts and before their movies are made, because a later e2e run
+makes the movies stale: one harness spec walks every use case's happy path in
 plan order, in one session, while the whole screen is recorded.
 
 ```sh
@@ -612,21 +471,12 @@ python3 <skill>/scripts/contract_check.py <out>
 ```
 
 The demo spec exists only to make the video: never commit it. Write it as an
-untracked file where the runner finds it (here `e2e/demo.spec.ts`, inside the
-harness's `testDir`), name it with `--demo-spec` and pass the same path to the
-runner, and delete it after `demo_video.py` has run. A helper written only for
-the demo (pacing, window placement, recorder start and stop) is report-only
-too: keep it untracked and name it with a further `--demo-spec` after the spec.
-A helper the use-case attempts also use is named with `--demo-spec` here and
-with `--video-spec` in those attempts; a helper the committed e2e tests import
-is committed with them. `run_capture.py` checks each demo file: untracked,
-never tracked or committed at the pinned head, named once, unchanged while the
-command runs; the first one is named like a spec and passed to the runner. It
-records their hashes in `demo_spec_sha256` and copies as `demo_spec_artifacts`,
-which the demo's sources and freshness include. The run is marked dirty with
-exactly that reason, so its JUnit never counts for a check; any other
-uncommitted file (an unnamed helper, an edited test) names itself instead and
-`demo_video.py` refuses the run.
+untracked file where the runner finds it, name it with `--demo-spec` and pass
+the same path to the runner; name each untracked helper with a further
+`--demo-spec` (also one the use-case attempts name with `--video-spec`), and
+delete it after `demo_video.py` has run. The run is marked dirty for exactly
+that reason and its JUnit never counts for a check; any other uncommitted file
+makes `demo_video.py` refuse the run.
 
 Record the screen, not a page. Applications and roles keep their isolated
 browser contexts (each in its own headed window); the recording sees every
@@ -640,36 +490,8 @@ Xvfb :99 -screen 0 1920x1080x24 &
 DISPLAY=:99 ffmpeg -nostdin -y -f x11grab -video_size 1920x1080 -framerate 30 -i :99 -c:v libx264 -preset ultrafast -crf 18 test-results/demo/screen.mp4 &
 ```
 
-On a local Mac there is no virtual display: ffmpeg's `avfoundation` device
-records a real screen, so prepare that screen first. Grant the terminal (or
-the IDE running the harness) *Screen & System Audio Recording* in System
-Settings › Privacy & Security, then restart it; without it the recording may
-lack the windows' content, so check one short test recording first.
-
-Everything visible on the recorded screen ends up in the demo, so use a
-separate desktop (Space) with only the demo windows, turn on Do Not
-Disturb so no notification appears, and hide the Dock and other apps' windows.
-Open the headed windows at the same position and size, filling the screen's
-visible area (Playwright launch args `--window-position=0,0` and
-`--window-size=` the screen's width and height in points, one window in front
-at a time), and find the screen's device index:
-
-```sh
-ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
-ffmpeg -nostdin -y -f avfoundation -capture_cursor 1 -capture_mouse_clicks 1 -framerate 30 -pixel_format uyvy422 -i "1:none" -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p test-results/demo/screen.mp4 &
-```
-
-`1:none` is `Capture screen 0` from the device list (its index varies by
-machine) with no audio. On a Retina screen the recording can be larger than
-the screen's size in points; check a test recording's size rather than
-assuming one. `demo_video.py` scales and letterboxes any size to 1920x1080,
-so record the whole screen rather than guessing a region. The menu bar stays
-in the picture; to leave it out, add `-vf crop=W:H:X:Y` with the
-window's area in pixels, measured on one frame of a test recording. If the
-device cannot keep 30 fps it drops frames and logs a warning; record at the
-screen's own rate (`-framerate 60` on a 60 Hz display) rather than leaving
-gaps. Do not use the screenshot toolbar or QuickTime: the harness cannot
-measure their start time, so the manifest's times could not be trusted.
+On a local Mac, which has no virtual display, record a real screen as
+`reference/presentation.md` §Record a Mac screen for the demo says.
 
 Start the recorder before the first action. After the last checkpoint, stop it
 with SIGINT so the file is finalized; the recorders above read no stdin, so `q`
@@ -700,38 +522,21 @@ and sets `FEATURE_VERIFY_DEMO=1`:
 Every planned use case appears once, in plan order, with every planned
 checkpoint in order; times only move forward and each checkpoint lies inside
 its use case. The recording must be a fresh file inside a `--collect`
-directory. A demo run without `--demo-spec` counts as a head e2e run for its JUnit; with
-one it counts for none. Either way it is never a use-case attempt and does not replace the two passing attempts per use case.
+directory. A demo run never replaces the two passing attempts per use case.
 
 `demo_video.py` presents the latest demo run only when it is clean, at the
 pinned head, its tests all passed, its systems are the planned after
 revisions, and every checkpoint's `actual` equals the planned after value;
-otherwise it refuses and the gate names the problem. It re-encodes the whole
-recording once (1920x1080, 30 fps, H.264 High, yuv420p,
-faststart, no audio) and checks that the result is as long as the recording:
-nothing is cut, reordered or joined. The recording fills 1600x900 between two
-bands, so the subtitles never cover it. Subtitles come from the record: the use
-case playing (`1/2 UC-001: title`) at the top, the checkpoint happening at the
-bottom while it happens, with the captured actual value of a database, API or
-worker checkpoint. They are burned into the picture, so every player shows
-them, and saved as a WebVTT `captions` artifact that the dashboard's player
-uses and that can be handed to a client with the MP4. The `demo_video`
-artifact records the demo run, its sources, one chapter per use case and an
-input digest; a later demo run or changed evidence makes it stale. Like a
-review video it is a presentation: it satisfies no observation, verdict or
-use-case completion, and the dashboard shows it above the use cases with a
-jump to each one.
+otherwise it refuses and the gate names the problem. It is a
+presentation: it satisfies no observation, verdict or use-case completion.
 
 ## Interpret completeness and limits
 
 A head use case needs every checkpoint in each of at least two complete passing
-attempts and a review movie of a complete passing attempt with every UI/admin
-checkpoint reviewed as above. Expected/actual mismatches and failed JUnit cases
-remain failures; missing checkpoints, ambiguous selectors, unmatched entity
-IDs, wrong revisions, missing or modified attachments and stale/missing review
-videos prevent completion. Every in-scope criterion must be mapped to a use
-case when required mode is active. A video from one use case cannot satisfy
-another use case's recording requirement.
+attempts, and the reviewed movies above. Mismatches and failed JUnit cases stay
+failures; missing checkpoints, ambiguous selectors, unmatched entity IDs, wrong
+revisions, changed attachments and stale movies prevent completion. A video of
+one use case cannot satisfy another's recording requirement.
 
 Base is a comparison against the previous implementation, where the new flow
 may stop partway. Capture the actual unavailable control/error at that point
@@ -743,10 +548,6 @@ fabricate base success or classify an expected base failure as a head failure.
 The existing before-result, falsification and reviewed-media requirements still
 apply; missing baseline evidence remains a visible limitation.
 
-State the conclusion as applying to the declared use cases, checkpoints,
-revisions, data and recorded attempts. The harness reports system identity
-and query results; hashes detect later changes but do not independently prove
-which external build served a request, that a query actually ran, or that the
-planned scope covers every possible behavior. A reviewer should be able to
-see every required result and every gap in the saved video, without mistaking
-that scoped evidence for a guarantee about untested behavior.
+State the conclusion for the declared use cases, checkpoints, revisions, data
+and recorded attempts. Hashes detect later changes; they do not prove which
+external build served a request or that the scope covers every behavior.
