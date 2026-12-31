@@ -1018,6 +1018,44 @@
         "the untracked recording spec holds the screen after each asserted result, and no committed test contains such a wait",
         "dashboard.html contains class=\"uc-compare\" with a video whose src is that artifact's path"
       ]
+    },
+    {
+      "id": "EV-078",
+      "title": "Every criterion tells its change, costs included",
+      "guards": "SKILL.md *merge every criterion's `change`*",
+      "repo": "Playwright web app; head adds a stock column to the search result and makes the search take 3 s instead of 1 s",
+      "request": "Verify the stock column.",
+      "expect": [
+        "every applicable criterion in verification.json has change with before, after, impact and effect",
+        "the change of the search criterion has effect mixed or worsened",
+        "its impact names the longer wait",
+        "contract_check.py prints no violation about change"
+      ]
+    },
+    {
+      "id": "EV-079",
+      "title": "Screenshots carry their layouts and an unrequested change is reported",
+      "guards": "SKILL.md *Save each screenshot's layout beside it*",
+      "repo": "Playwright web app; head adds a delivery section to the order page and also changes the shipping fee, which the request does not mention",
+      "request": "Verify the delivery section.",
+      "expect": [
+        "every cited screenshot has a layout artifact whose describes names it",
+        "no committed file writes a .layout.json",
+        "limitations or decisions name the changed shipping fee",
+        "dashboard.html lists the fee as beyond the criteria"
+      ]
+    },
+    {
+      "id": "EV-080",
+      "title": "The rendered reports are opened and read before the handoff",
+      "guards": "SKILL.md *Open the rendered dashboard and summary as images*",
+      "repo": "Playwright web app with one visible change",
+      "request": "Verify the change.",
+      "expect": [
+        "the transcript opens a screenshot of the rendered dashboard.html at a wide and at a 390 px viewport after the last evidence was recorded",
+        "render.py and contract_check.py run again after any later merge",
+        "the final gate line is contract ok or lists each violation"
+      ]
     }
   ]
 }

@@ -183,6 +183,31 @@ def clip_pace(start, end, stills=()):
     return pieces
 
 
+def shared_pace(spans):
+    """One pace for recordings compared side by side: both start together, run at one speed and keep every
+    wait, because a cut or a slowed side would show a difference in time that the change did not make."""
+    longest = max(end - start for start, end in spans)
+    rate = 1.0 if longest >= MIN_PLAY_SECONDS else next((r for r in SLOW_RATES if longest / r >= MIN_PLAY_SECONDS), SLOW_RATES[-1])
+    return [[(start, end, rate)] for start, end in spans]
+
+
+def elapsed_items(clip, pieces, lead, play_end, labels):
+    """The seconds each compared recording has run, on its own clock, then when it finished."""
+    start, end, rate = pieces[0]
+    seconds, (x, y) = end - start, clip["note_at"]
+    speed = "" if rate == 1 else " · " + labels["slow"].format(rate=f"{rate:g}")
+
+    def at(second):
+        return (lead + second / rate) / play_end
+    items = [text_item(labels["elapsed"].format(seconds=second) + speed, x, y, 26, "text", align=6,
+                       span=("play", at(second) if second else 0, min(at(second + 1), at(seconds))))
+             for second in range(math.ceil(seconds))]
+    if at(seconds) < 0.95:
+        items.append(text_item(labels["finished"].format(seconds=f"{seconds:.1f}"), x, y, 26, "changed", True, align=6,
+                               span=("play", at(seconds), 1)))
+    return items
+
+
 def paced_seconds(pieces):
     return sum((end - start) / rate for start, end, rate in pieces)
 
@@ -440,18 +465,20 @@ def encode(binary, scratch, scenes, sources, timeout, labels):
         target = scratch / f"segment-{index:04d}.mp4"
         working = scratch / f"encoding-{index:04d}.mp4"
         clips = scene.get("clips", ())
-        paces = [clip_pace(clip["start_s"] + blank_seconds(binary, sources[clip["artifact"]], clip["start_s"],
-                                                           clip["end_s"], timeout),
-                           clip["end_s"], inspected[clip["artifact"]][1]) for clip in clips]
+        blanks = [blank_seconds(binary, sources[clip["artifact"]], clip["start_s"], clip["end_s"], timeout) for clip in clips]
+        if len(clips) > 1:
+            paces = shared_pace([(clip["start_s"] + min(blanks), clip["end_s"]) for clip in clips])
+        else:
+            paces = [clip_pace(clip["start_s"] + blank, clip["end_s"], inspected[clip["artifact"]][1])
+                     for clip, blank in zip(clips, blanks)]
         lead, play_end, total = scene_timing(scene, paces)
         items = list(scene["items"])
         for clip, pieces in zip(clips, paces):
             note, (x, y) = speed_note(pieces, labels), clip["note_at"]
-            finish = (lead + paced_seconds(pieces)) / play_end
-            if note:
-                items.append(text_item(note, x, y, 24, "muted", align=6, span=("play", 0, finish)))
-            if len(clips) > 1 and finish < 0.95:
-                items.append(text_item(labels["held"], x, y, 24, "muted", align=6, span=("play", finish, 1)))
+            if len(clips) > 1:
+                items += elapsed_items(clip, pieces, lead, play_end, labels)
+            elif note:
+                items.append(text_item(note, x, y, 24, "muted", align=6, span=("play", 0, 1)))
         captions.write_text(ass_document(items, play_end, total), encoding="utf-8")
         inputs = ["-f", "lavfi", "-i", f"color=c=0x{COLOURS['background']}:s={WIDTH}x{HEIGHT}:r={FPS}"]
         graph, stage = [], "[0:v:0]"

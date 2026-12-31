@@ -99,6 +99,9 @@ decide whether a completed record save or captured run succeeded.
 | `statechart.py` | Statecharts of the same recorded steps for `render.py`: a state per screen inside a parent state per system, start and end pseudo-states, transitions labelled with their actions, `breaks`/`mayBreak` marks from the plan's rules, the states on the shortest path to each break and that path step by step, drawn as inline SVG and written as Mermaid `stateDiagram-v2` source (presentation only) |
 | `erd.py` | ER diagrams for `render.py`: schema snapshots (`feature-verify-schema/1` JSON an output probe dumps at base and head) validated, compared table by table and drawn as inline SVG on one shared layout; the gate requires each snapshot's pair and a snapshot of every `database` system a use-case plan names |
 | `render.py` | `dashboard.html` from the record: the conclusion and its scope, prioritized attention items with next steps, criteria and evidence filters, before/after image comparisons (2-up, swipe, onion skin and pixel differences), captioned videos and filmstrips, use-case evidence, runs and the evidence index. A folded "check it yourself" panel supplies the gate command and SHA-256 values; under each picture and in the evidence index, the test that attached it and its status, with a flag on an observation whose picture a test the criterion does not cite attached; the report identifies self-reviews and declared other reviewers, reviewer disagreements, why counterexamples failed, and changes since a `--previous` directory. Also writes the self-contained client `summary.html` with results, fixed-word next steps, embedded before/after pictures and performance values. Generates `screen-transitions.html` with embedded screen-transition diagrams and full steps for HTML export and printing/PDF. Also writes the test specification, test procedure and test report (`test-specification.html`, `test-procedure.html`, `test-report.html`) in a conventional, print-ready format, and `test-llm-instructions.md` for an LLM agent to re-run the same steps without the mutant runs, operate each use case's screens in the recorded order and report each item and screen step as JSON, through `testdocs.py`. The chat summary uses the selected language and lists the dashboard, summary and DEMO video's full absolute paths, with an explicit status when the DEMO is unavailable; `--markdown` writes a complete PR summary with every requirement, verdict, pending action, gate status and record digest |
+| `change.py` | The comparison both reports open with: the gravest change large, before and after, and the others below it, each drawn as its evidence calls for (a cut-out, whole screens, steps, seconds, values), with what stayed the same, what no criterion mentions and how far to trust it |
+| `pairing.py` | Internal helper: which elements of a before and an after picture correspond, from their layouts or, without them, from aligned rows of pixels |
+| `layout_probe.js` | Evaluated in the page by a capture spec: visible texts, their boxes and the capture conditions, saved beside a screenshot |
 | `review_packet.py` | An independent review: `pack` gives another reviewer a criterion's cited screenshots and keyframes with their expected text only (no observations, verdict or assessor); `pack-criteria` gives one the source texts and the criteria's statements only, to find requirements the criteria miss or weaken, each quoted verbatim from a source; `fold` checks the copies against the record and writes their answers as a fragment for `record.py merge` (observations, or decisions for a criteria review) |
 | `contract_check.py` | The gate: integrity, a diff profile no lighter than its files, freshness, falsification, stability, verdict ceilings, a perf budget against base, reviewed output before and after, at least one reviewed screenshot and one reviewed video in every output (unless the diff profile waives them), each before and after the change, and a before (base) result for every criterion's tests. Required use cases additionally need complete same-run checkpoints and current per-case review videos at head and base, and a current happy-path demo once every use case passes. The text `summary.html` shows a client (feature, statements, picture observations) must not carry a local path, cited test name, run or artifact ID or the assessor the record knows. `--json` prints the result as one `feature-verify-gate/1` object (pass/fail, the judged record's SHA-256, every criterion's declared, computed and effective verdict with its level statuses, and the violations) for CI or a reviewer's tooling |
 
@@ -244,7 +247,8 @@ Expected / Actual table with the differing fields first.
 
 `before_after_video.py` produces one MP4 per use case with the base recording on
 the left and the head recording on the right, checkpoint by checkpoint in step,
-and a closing list of what each checkpoint showed before and after.
+and a closing list of what each checkpoint showed before and after. Both sides
+run at one speed under their elapsed seconds, and no wait is shortened.
 
 Pages last their reading time. Intervals under 3 seconds play at 0.75x or 0.5x,
 stretches without any change are shortened and an empty opening page is skipped;
@@ -290,7 +294,7 @@ fails without registering a successful artifact.
 どちらも画面に明記します。
 
 `before_after_video.py` の動画は、左に変更前、右に変更後の録画を並べ、同じ確認項目を
-同時に再生します。最後に確認項目ごとの変更前と変更後を一覧で示します。
+同じ速さで同時に再生し、経過秒数を示します。待ち時間は短縮しません。最後に確認項目ごとの変更前と変更後を一覧で示します。
 
 ユースケース全体の判定は動画生成直前の評価で、この動画自身の保存は未反映です。
 初回生成時に必要なレビュー動画が未保存ならPartialになることがあります。

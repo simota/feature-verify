@@ -86,6 +86,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, TEST_DOCS, record_violations  # noqa: E402
+import change as change_view  # noqa: E402
 import diff_profile  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
 from vrecord import (  # noqa: E402
@@ -824,7 +825,7 @@ padding:12px 16px}.side nav{flex-direction:row;flex-wrap:wrap}.side-label{flex-b
 .mobile-jump select{flex:1;max-width:100%}.side nav a{white-space:normal}}
 @media screen and (max-width:720px){:root{--top:0px}.top{position:static;height:auto}
 .top-in{height:auto;padding:12px 16px;flex-wrap:wrap;gap:12px}.brand{flex:1 1 100%}.brand-t b{white-space:normal}
-.tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}.tools .btn{min-height:44px;white-space:normal}
+.tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}.tools .btn{min-height:44px;white-space:normal;padding-inline:4px;font-size:.8rem}
 main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height:44px}
 .compare{grid-template-columns:1fr}.cmp-col.after{border-left:0;border-top:1px solid var(--line)}
 .hero-main{gap:10px}.hero-icon{width:32px;height:32px;font-size:18px}
@@ -2828,7 +2829,7 @@ def meter(part, whole):
     return f'<span class="meter" aria-hidden="true"><span style="width:{share:.2f}%"></span></span>'
 
 
-def hero(record, evaluation, tally, broken, invalid, gate, t):
+def hero(record, evaluation, tally, broken, invalid, gate, t, change=""):
     tone, lines = conclusion(tally, broken, gate)
     total = sum(tally.values())
     applicable = total - tally["NotApplicable"]
@@ -2850,11 +2851,11 @@ def hero(record, evaluation, tally, broken, invalid, gate, t):
             # Declared names, not evidence: no tone, so it never reads as a pass or a failure.
             (t["kpi_reviewers"], f'{others}<small> / {len(observations)}</small>', ""),
             (t["gate"], esc(counted(t, "gate_n", len(gate)) if gate else t["gate_ok"]), "cool" if gate else "")]
-    parts = [f'<section class="hero {tone}" id="overview" aria-labelledby="verdict"><div class="hero-main masthead">'
+    parts = [f'<section class="hero {tone}{" compact" if change else ""}" id="overview" aria-labelledby="verdict"><div class="hero-main masthead">'
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="feature-name">{esc(meta.get("feature", ""))}</p>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
-             f'<p class="lead">{esc(lead)}</p></div></div>',
+             f'<p class="lead">{esc(lead)}</p></div></div>', change,
              '<p class="report-links">'
              + (f'<a class="btn primary" href="#attention">{esc(t["review_attention"])}</a>'
                 if gate or any(e["effective"] not in ("Verified", "NotApplicable") for e in evaluation.values())
@@ -3107,7 +3108,8 @@ def render_locked(out, lang, markdown=False):
     digest = hashlib.sha256((out / RECORD).read_bytes()).hexdigest()
     cited_arts, cited_tests = citations(record)
     tally = verdict_tally(evaluation)
-    tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t)
+    change, changes = change_view.panel(out, record, evaluation, broken, lang, use_case_results)
+    tone, top = hero(record, evaluation, tally, broken, uncounted, gate, t, change)
     texts = read_texts(out, record, broken)
     produced = produced_by(record, invalid, broken)
     overview = comparison(record, evaluation, arts, broken, t, texts, out, produced)
@@ -3149,7 +3151,7 @@ def render_locked(out, lang, markdown=False):
              f'img-src \'self\' data:; media-src \'self\' data:; style-src \'unsafe-inline\'; script-src \'sha256-{SCRIPT_HASH}\'; '
              'base-uri \'none\'; form-action \'none\'">',
              f'<meta name="feature-verify-source" content="sha256:{digest}">',
-             f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}</style></head><body>",
+             f"<title>{esc(t[tone])} · {esc(meta.get('feature', '') or t['title'])}</title><style>{CSS}{change_view.CSS}</style></head><body>",
              f'<a class="skip-link" href="#report-main">{esc(t["skip"])}</a>',
              f'<header class="top {tone}"><div class="top-in"><a class="brand" href="#overview">'
              f'<span class="logo" aria-hidden="true">{ICON[tone]}</span><span class="brand-t"><b>{esc(t["title"])}</b>'
@@ -3160,7 +3162,7 @@ def render_locked(out, lang, markdown=False):
              f'data-label-light="{esc(t["theme_light"])}" data-label-dark="{esc(t["theme_dark"])}">{esc(t["theme_auto"])}</button>'
              f'<button type="button" class="btn" data-act="print">{esc(t["print"])}</button></div></div></header>'
              f'<div class="shell">{side}<main id="report-main" tabindex="-1">',
-             top, f'<section class="doc-shelf"><h2 id="test-documents">{esc(t["test_documents"])}</h2><ul>'
+             top, changes, f'<section class="doc-shelf"><h2 id="test-documents">{esc(t["test_documents"])}</h2><ul>'
              + "".join(f'<li><a class="{Path(name).stem}" href="{name}">{esc(DOC_TEXT[lang]["doc_titles"][name])}</a></li>'
                        for name in PAGES) + '</ul></section>',
              lineage(record, evaluation, t), profile_section(record, t), recheck(record, arts, broken, cited_arts, digest, t), action_lists(record, t),
@@ -3190,7 +3192,7 @@ def render_locked(out, lang, markdown=False):
     with redirect_stdout(sys.stderr if markdown else sys.stdout):
         print(one_line(f"rendered {out / 'dashboard.html'}"))
         print(one_line(f"rendered {out / FLOW_PAGE}"))
-        render_summary(out, record, evaluation, broken, gate, digest, lang)
+        render_summary(out, record, evaluation, broken, gate, digest, lang, use_case_results)
         render_test_documents(out, record, evaluation, broken, invalid, gate, use_case_results, digest, lang)
     refresh(out, record)
     if markdown:

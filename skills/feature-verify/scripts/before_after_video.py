@@ -4,8 +4,8 @@
     python3 before_after_video.py OUT UC-001 [--before RUN-004] [--after RUN-002] [--timeout SECONDS]
 
 The silent MP4 (1920x1080, 30 fps) gives every planned checkpoint one scene: the base recording on the
-left and the head recording on the right start together, each held on its last frame until the other has
-finished, then what each showed is written under it. A checkpoint without footage becomes a table of its
+left and the head recording on the right start together and run at one speed with every wait kept, each
+under its elapsed seconds; the one that ends first is marked finished and holds its last frame, then what each showed is written under it. A checkpoint without footage becomes a table of its
 actual values before and after, the changed ones first. A checkpoint one side never reached says so. The
 last page lists every checkpoint's change and whether the head result is as expected.
 
@@ -144,12 +144,19 @@ def results_page(plan, pairs, runs, labels):
     return {"section": "summary", "items": items, "duration_s": review.page_seconds([*texts, labels["scope"]], review.CLOSING_SECONDS)}
 
 
-def story(before, after, lang="ja"):
-    """The comparison as scenes, from two evaluated attempts of the same plan."""
+def story(before, after, lang="ja", changes=None):
+    """The comparison as scenes, from two evaluated attempts of the same plan. CHANGES holds each criterion's
+    recorded `change`: with one checkpoint for the criterion, its words caption the two recordings."""
     labels = {**review.TEXT.get(lang, review.TEXT["en"]), **TEXT.get(lang, TEXT["en"])}
     plan = after["plan"]
     total = len(plan["checkpoints"])
     pairs = [{"before": side(before, cp, labels), "after": side(after, cp, labels)} for cp in plan["checkpoints"]]
+    for cp, sides in zip(plan["checkpoints"], pairs):
+        told = (changes or {}).get(cp["criterion"])
+        if told and sum(other["criterion"] == cp["criterion"] for other in plan["checkpoints"]) == 1:
+            for state in STATES:
+                if sides[state]["actual"] is not MISSING:
+                    sides[state]["caption"] = told[state]
     passed = sum(sides["after"]["status"] == "ok" for sides in pairs)
     scenes = [review.title_page(state_chips(labels), f'{labels["title"]} {plan["id"]}', plan["title"],
                                 [(labels["result"], f'{labels[after["status"]]} {passed} / {total}', after["status"])],
@@ -196,7 +203,8 @@ def create(out, use_case_id, before_id, after_id, timeout):
             runs = selected_runs(results[use_case_id], use_case_id, before_id, after_id)
             materials = [review.prepare(out, record, use_case_id, run_id, scratch, evaluation, broken, invalid) for run_id in runs]
             lang = record["meta"].get("lang", "ja")
-        scenes = story(*(material["context"] for material in materials), lang)
+        scenes = story(*(material["context"] for material in materials), lang,
+                       {c["id"]: c["change"] for c in record["criteria"] if c.get("change")})
         recordings = {aid: path for material in materials for aid, path in material["frozen"].items()}
         movie, chapters, duration = encode(binary, scratch, scenes, recordings, timeout, review.TEXT.get(lang, review.TEXT["en"]))
         named = scratch / f"{use_case_id}-before-after.mp4"

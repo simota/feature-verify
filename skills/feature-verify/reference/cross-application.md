@@ -492,8 +492,11 @@ an empty page before the first content is skipped; the picture names a changed
 speed or shortened stretch. Everything else plays at the recorded speed.
 
 `before_after_video.py` puts the base recording on the left and the head
-recording on the right. Both start each checkpoint together, the shorter one
-waits on its last frame, and what each showed is then written under it.
+recording on the right. Both start each checkpoint together and run at one
+speed under their elapsed seconds; no wait is shortened, because that would
+change the difference in time. The one that ends first says so and holds its
+last frame. Then the criterion's `change` (or what each showed) is written
+under both.
 Checkpoints without footage become a before / after table with the changed
 fields first; one the base never reached says so and is not called a change.
 The closing page lists every checkpoint before and after. It pairs the latest

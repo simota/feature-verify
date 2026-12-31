@@ -144,8 +144,9 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pairing import checked_layout, layout_beside  # noqa: E402
 from vrecord import (  # noqa: E402
-    GIT_ISOLATION, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit, git_env,
+    GIT_ISOLATION, IMAGE_KINDS, MEDIA_SUFFIXES, PERF_LEVEL, PROBE_LEVELS, RUN_LABELS, RUN_LEVELS, RecordError, run_problem, dirty_reason, git, git_bytes, git_commit, git_env,
     capture_junit_paths, finite_number, git_tree_digest, load, locked,
     OPAQUE_SUBMODULE_CHANGE, SETUP_NAME, diff_paths, is_test_path, mutates_test, next_id, runner_paths, register_artifact, registering, save, sha256_file,
     tracked_diff, utc_now, workstation_file, one_line, wait_for_own_children, safe_artifact_path,
@@ -187,6 +188,14 @@ def file_state(path):
     if not stat.S_ISREG(info.st_mode):
         return None
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def layout_state(picture):
+    """The state of the layout beside PICTURE; None without one, as when its name would be too long."""
+    try:
+        return file_state(layout_beside(picture))
+    except OSError:
+        return None
 
 
 def collection_directory(directory):
@@ -1026,7 +1035,7 @@ def check_capture_storage(out, args):
     if args.output:
         kinds.add("output")
     if args.collect:
-        kinds.update(MEDIA_SUFFIXES.values())
+        kinds.update((*MEDIA_SUFFIXES.values(), "layout"))
     created = []
     try:
         evidence = out / "evidence"
@@ -1253,6 +1262,7 @@ def capture_in_checkout(args, out, meta, cwd, checkout_top, lock_fd=None, enviro
         if directory not in directories:
             directories.append(directory)
     before_media = {path: file_state(path) for directory in directories for path in media_files(directory)}
+    before_media.update({layout_beside(path): layout_state(path) for path in tuple(before_media)})
     scenario_directories = [directory.resolve() for directory in directories]
     scenario_source = scenario_path(cwd, args.scenario_results) if args.scenario_plan else None
     demo_source = scenario_path(cwd, args.demo_results) if args.demo_results else None
@@ -1403,6 +1413,16 @@ def capture_in_checkout(args, out, meta, cwd, checkout_top, lock_fd=None, enviro
             media = merge_attachments(media, attachments, scenario_kinds)
             if demo_problem:
                 capture_problems.append(demo_problem)
+        layouts = {}
+        for path, _ in media:
+            beside = layout_beside(path)
+            state = layout_state(path) if MEDIA_SUFFIXES.get(path.suffix.lower()) in IMAGE_KINDS else None
+            if state is None or state == before_media.get(beside) or not wall - 1 <= state[3] / 1e9 <= ended + 1:
+                continue
+            try:
+                layouts[path] = checked_layout(snapshot(beside, scratch / "layout" / str(len(layouts)) / beside.name))
+            except (RecordError, OSError) as exc:
+                capture_problems.append(str(exc))
         with locked(out):
             record = load(out)
             with registering(out, record) as allocator:
@@ -1477,6 +1497,10 @@ def capture_in_checkout(args, out, meta, cwd, checkout_top, lock_fd=None, enviro
                     try:
                         collected.append(register_artifact(out, record, frozen, kind, allocator=allocator,
                                                            run=run_id, commit=commit, origin=str(path)))
+                        if path in layouts:
+                            collected.append(register_artifact(out, record, layouts[path], "layout", allocator=allocator, run=run_id,
+                                                               commit=commit, origin=str(layout_beside(path)),
+                                                               describes=collected[-1]["id"]))
                     except RecordError as exc:
                         # One unregistrable file must not erase a command that has already run.
                         capture_problems.append(str(exc))

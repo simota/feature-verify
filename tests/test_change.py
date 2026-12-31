@@ -1,0 +1,317 @@
+"""The comparison both reports open with: what corresponds to what, how each kind of change is shown, the
+capture of layouts and the gate rules that keep the comparison from misleading."""
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+
+import test_pipeline as fixtures
+from test_pipeline import quiet
+
+import change
+import contract_check
+import imagediff
+import pairing
+import run_capture
+import validation
+import video_scenes
+import vrecord
+
+CONDITIONS = {"viewport": "400x300", "pixel_ratio": 1, "language": "ja", "time_zone": "Asia/Tokyo", "theme": "light",
+              "motion": "no-preference", "fonts": "loaded", "browser": "test"}
+SIZE = (400, 300)
+
+
+def layout(*elements, **conditions):
+    """Elements as (tag, text, x, y) plus optional fields."""
+    items = []
+    for tag, text, x, y, *rest in elements:
+        items.append({"tag": tag, "text": text, "box": [x, y, 80, 16], "heading": "Orders", "style": "s", **(rest[0] if rest else {})})
+    return {"format": pairing.FORMAT, "conditions": {**CONDITIONS, **conditions}, "elements": items, "scroll": [0, 0], "page": list(SIZE)}
+
+
+def png(rows=(), size=SIZE):
+    """White, with each (top, bottom, value) of ROWS filled."""
+    lines = [bytes([255]) * size[0] * 3 for _ in range(size[1])]
+    for top, bottom, value in rows:
+        for y in range(top, bottom):
+            lines[y] = bytes([value]) * 90 + bytes([y % 251, 9, 77]) + lines[y][93:]
+    return imagediff._png(*size, lines)
+
+
+HEAD = [("h2", "Orders", 10, 10), ("p", "First row", 10, 40), ("p", "Last row", 10, 80)]
+
+
+class Matching(unittest.TestCase):
+    def found(self, before, after):
+        return pairing.element_changes(before, after, SIZE, SIZE)
+
+    def test_content_pushed_down_by_an_insertion_is_moved_not_changed(self):
+        found = self.found(layout(*HEAD), layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120)))
+        self.assertEqual([(c["kind"], c["texts"]) for c in found["changes"]], [("added", ["Delivery today"])])
+        self.assertEqual((found["kept"], found["shift"], found["texts"]), (3, (0, 40), 4))
+        self.assertEqual(found["changes"][0]["anchor"], (10, 40, 80, 16))
+
+    def test_changed_removed_and_restyled_elements_are_told_apart(self):
+        before = layout(*HEAD, ("p", "Shipping fee ¥500", 10, 110, {"id": "fee"}), ("p", "Old notice", 10, 140))
+        after = layout(*HEAD[:2], ("p", "Last row", 10, 80, {"style": "bold"}), ("p", "Shipping fee ¥800", 10, 110, {"id": "fee"}))
+        kinds = {c["kind"]: c for c in self.found(before, after)["changes"]}
+        self.assertEqual(set(kinds), {"style", "text", "removed"})
+        self.assertEqual((kinds["text"]["from"], kinds["text"]["to"]), ("Shipping fee ¥500", "Shipping fee ¥800"))
+
+    def test_the_same_capture_twice_has_no_change(self):
+        self.assertEqual(self.found(layout(*HEAD), layout(*HEAD))["changes"], [])
+
+    def test_one_value_lost_in_several_rows_is_one_change_with_its_rows_and_places(self):
+        def row(n, name, *stock):
+            return [("td", name, 10, n), *(("span", s, 200, n, {"row": name, "column": "Stock"}) for s in stock)]
+        before = layout(*row(40, "Cable", "Sold out"), *row(80, "Mouse", "7"), *row(120, "Camera", "Sold out"))
+        after = layout(*row(40, "Cable"), *row(80, "Mouse", "7"), *row(120, "Camera"))
+        gone, = self.found(before, after)["changes"]
+        self.assertEqual((gone["kind"], gone["count"], gone["rows"]), ("removed", 2, ["Cable", "Camera"]))
+        self.assertEqual(gone["ghosts"], [(200, 40, 80, 16), (200, 120, 80, 16)])
+
+    def test_without_layouts_rows_of_pixels_are_aligned(self):
+        with tempfile.TemporaryDirectory() as name:
+            old, new = Path(name, "a.png"), Path(name, "b.png")
+            old.write_bytes(png([(20, 40, 10), (60, 80, 90)]))
+            new.write_bytes(png([(20, 40, 10), (110, 130, 200)]))
+            self.assertTrue(pairing.picture_changes(old, new)["changes"])
+            self.assertEqual(pairing.picture_changes(old, old)["changes"], [])
+            new.write_bytes(png(size=(200, 300)))
+            self.assertIsNone(pairing.picture_changes(old, new))
+
+    def test_conditions_that_differ_are_named(self):
+        self.assertEqual(pairing.condition_gaps(layout(), layout()), [])
+        self.assertEqual(pairing.condition_gaps(layout(), layout(theme="dark")), [("theme", "light", "dark")])
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.record = {"meta": {"feature": "Orders", "repo": "/srv/app"}, "criteria": [], "artifacts": [], "runs": [], "limitations": []}
+        self.evaluation = {}
+
+    def artifact(self, kind, data, name, **extra):
+        aid = f"ART-{len(self.record['artifacts']) + 1:03d}"
+        path = f"evidence/{kind}/{aid}-{name}"
+        (self.out / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.out / path).write_bytes(data)
+        self.record["artifacts"].append({"id": aid, "kind": kind, "path": path, "sha256": vrecord.sha256_file(self.out / path),
+                                         **({"width": SIZE[0], "height": SIZE[1]} if kind == "screenshot" else {}), **extra})
+        return aid
+
+    def pictures(self, before, after, layouts=None):
+        found = []
+        for n, data in enumerate((before, after)):
+            aid = self.artifact("screenshot", data, "shot.png")
+            if layouts:
+                self.artifact("layout", json.dumps(layouts[n]).encode(), "shot.png.layout.json", describes=aid)
+            found.append(aid)
+        return found
+
+    def criterion(self, before, after, level="visual", verdict="Verified", **extra):
+        cid = f"AC-{len(self.record['criteria']) + 1:03d}"
+        self.record["criteria"].append({
+            "id": cid, "statement": "Delivery is shown", "levels": [level], "verdict": verdict,
+            "observations": [{"artifact": aid, "level": level, "state": state, "expected": "x", "observed": "x", "matches": True}
+                             for state, aid in (("before", before), ("after", after)) if aid], **extra})
+        self.evaluation[cid] = {"effective": verdict, "computed": verdict, "checks": [], "levels": {}, "counter": []}
+        return cid
+
+    def told(self, effect="improved", **extra):
+        return {"before": "No delivery", "after": "Delivery is shown", "impact": "Buyers see when it arrives", "effect": effect, **extra}
+
+    def panel(self, client=False, lang="en"):
+        return change.panel(self.out, self.record, self.evaluation, {}, lang, client=client)
+
+
+OLD = png([(40, 56, 30), (80, 96, 60)])
+NEW = png([(40, 56, 30), (66, 90, 120), (120, 136, 60)])
+OLD_LAYOUT = layout(*HEAD)
+NEW_LAYOUT = layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120))
+
+
+class Views(Fixture):
+    def test_an_insertion_is_cut_from_both_sides_and_its_place_is_marked_before(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, NEW_LAYOUT)), change=self.told())
+        top, rest = self.panel()
+        self.assertEqual(rest, "")             # one change needs no list
+        self.assertIn('data-view="spot"', top)
+        self.assertIn("Added here", top)
+        self.assertIn("“Delivery today” was added", top)
+        self.assertIn("What follows the change only moved down by 40 px", top)
+        self.assertIn("Captured under the same conditions", top)
+        self.assertEqual(top.count("data:image/png;base64,"), 3)   # two cuts and the locator
+        self.assertNotRegex(top, r'<img(?![^>]*alt=)')
+
+    def test_a_change_no_criterion_mentions_is_named(self):
+        after = layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120), ("p", "Shipping fee ¥800", 10, 160, {"id": "fee"}))
+        before = layout(*HEAD, ("p", "Shipping fee ¥500", 10, 110, {"id": "fee"}))
+        self.criterion(*self.pictures(OLD, NEW, (before, after)), change=self.told(before="No delivery", after="Delivery today is shown"))
+        top = self.panel()[0]
+        self.assertIn("No criterion mentions: Orders: “Shipping fee ¥500” → “Shipping fee ¥800”", top)
+        self.record["criteria"][0]["statement"] = "Shipping fee ¥800 and delivery are shown"
+        self.assertNotIn("No criterion mentions", self.panel()[0])
+
+    def test_pictures_without_a_difference_say_so_and_show_what_the_test_saw(self):
+        cid = self.criterion(*self.pictures(OLD, OLD), change=self.told(), checks=[{"test": "form::sent once", "run": "RUN-001", "level": "e2e"}])
+        self.evaluation[cid].update(checks=[("ok", "")], counter=[[{"label": "base", "run": "RUN-002", "status": "failed", "message": "sent 2 times"}]])
+        top = self.panel()[0]
+        self.assertIn('data-view="same"', top)
+        self.assertIn("The screens look the same", top)
+        self.assertIn("sent 2 times", top)
+
+    def test_what_did_not_exist_is_not_a_missing_capture(self):
+        before, after = self.pictures(OLD, NEW)
+        self.criterion(None, after, change=self.told(absent="before"))
+        self.assertIn("Did not exist before the change", self.panel()[0])
+        self.record["criteria"][0]["change"].pop("absent")
+        top = self.panel()[0]
+        self.assertIn("Not captured", top)
+        self.assertNotIn("Did not exist", top)
+
+    def test_output_is_compared_by_key_and_list_items_by_identity(self):
+        def document(orders, **extra):
+            return self.artifact("output", json.dumps({"orders": orders, **extra}).encode(), "orders.json")
+        a, b, c = ({"id": x, "amount": n} for x, n in (("A", 10), ("B", 20), ("C", 30)))
+        self.criterion(document([a, b, c]), document([{**c, "amount": "30"}, {**a, "amount": "10"}], currency="JPY"), level="output", change=self.told("mixed"))
+        found, same = change.Panel(self.out, self.record, self.evaluation, {}, "en").items(
+            dict(zip(vrecord.STATES, self.record["artifacts"])))
+        self.assertIn(("orders[].amount", "10", '"10"', 2), [(r["path"], r["old"], r["new"], r["count"]) for r in found])
+        self.assertIn(("orders[id=B]", None), [(r["path"], r["new"]) for r in found])
+        self.assertIn(("currency", None, '"JPY"'), [(r["path"], r["old"], r["new"]) for r in found])
+        self.assertIn('orders[id=A].id = "A"', same)
+
+    def test_the_gravest_change_leads_and_the_others_are_listed(self):
+        shots = self.pictures(OLD, NEW)
+        self.criterion(*shots, change=self.told("improved"))
+        self.criterion(*shots, change=self.told("mixed"))
+        self.criterion(*shots, change=self.told("worsened", after="Total is gone"), verdict="Failed")
+        top, rest = self.panel()
+        self.assertIn("Total is gone", top)
+        self.assertIn("Requirement not met", top)
+        self.assertLess(rest.index('id="change-AC-002"'), rest.index('id="change-AC-001"'))
+
+    def test_a_record_without_change_or_layouts_still_compares_from_pixels(self):
+        self.criterion(*self.pictures(OLD, NEW))
+        top = self.panel()[0]
+        self.assertIn('data-view="spot"', top)
+        self.assertIn("Capture conditions were not recorded", top)
+        self.assertNotIn("chg-eff", top)
+
+    def test_the_client_page_leaves_out_what_only_the_dashboard_may_show(self):
+        self.criterion(*self.pictures(OLD, NEW), change=self.told())
+        self.record["limitations"] = ["RUN-004 was slow", "The refund path was not checked"]
+        dashboard, client = self.panel()[0], self.panel(client=True)[0]
+        self.assertIn("RUN-004", dashboard)
+        self.assertNotIn("RUN-004", client)
+        self.assertNotIn("ART-", client)
+        self.assertIn("The refund path was not checked", client)
+        self.assertIn("1 more in the verification report", client)
+
+    def test_undecodable_pictures_are_shown_whole_and_unsized_ones_do_not_fail(self):
+        self.criterion(*self.pictures(b"\xff\xd8jpeg-a", b"\xff\xd8jpeg-b"), change=self.told())
+        self.assertIn("this format cannot be cut", self.panel()[0])
+
+    def test_both_languages_hold_the_same_texts(self):
+        ja, en = change.TEXT["ja"], change.TEXT["en"]
+        self.assertEqual(set(ja), set(en))
+        for key in ja:
+            if isinstance(ja[key], str):
+                self.assertEqual(set(re.findall(r"{(\w+)", ja[key])), set(re.findall(r"{(\w+)", en[key])), key)
+
+
+class Gate(Fixture):
+    def problems(self, named=()):
+        return list(contract_check.comparison_problems(self.record, self.evaluation, {}, self.out, lambda cid: cid in named))
+
+    def test_a_complete_comparison_passes(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, NEW_LAYOUT)), change=self.told())
+        self.assertEqual(self.problems(), [])
+
+    def test_old_records_are_not_affected(self):
+        self.criterion(*self.pictures(OLD, NEW))
+        self.criterion(None, self.record["artifacts"][1]["id"])
+        self.assertEqual(self.problems(), [])
+
+    def test_different_conditions_fail_unless_the_criterion_is_named(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, {**NEW_LAYOUT, "conditions": {**CONDITIONS, "language": "en"}})))
+        problem, = self.problems()
+        self.assertIn("language ja before, en after", problem)
+        self.assertEqual(self.problems(named=["AC-001"]), [])
+
+    def test_a_change_told_for_some_criteria_only_fails(self):
+        shots = self.pictures(OLD, NEW)
+        self.criterion(*shots, change=self.told())
+        self.criterion(*shots)
+        self.assertIn("AC-002 has no change while AC-001 has one", self.problems()[0])
+
+    def test_an_effect_its_evidence_contradicts_fails(self):
+        self.criterion(*self.pictures(OLD, NEW), change=self.told("improved"))
+        self.record["criteria"][0]["observations"][1]["matches"] = False
+        self.assertIn("effect is improved but its evidence", self.problems()[0])
+        self.record["criteria"][0]["change"]["effect"] = "worsened"
+        self.assertEqual(self.problems(), [])
+
+    def test_one_side_without_evidence_fails_unless_it_did_not_exist(self):
+        self.criterion(None, self.pictures(OLD, NEW)[1], change=self.told())
+        self.assertIn("one side only", self.problems()[0])
+        self.record["criteria"][0]["change"]["absent"] = "before"
+        self.assertEqual(self.problems(), [])
+
+    def test_change_text_is_searched_for_what_the_summary_leaves_out(self):
+        self.criterion(*self.pictures(OLD, NEW), change=self.told(impact="See RUN-001"))
+        self.assertTrue(any("AC-001 change impact" in line for line in contract_check.summary_leaks(self.record)))
+
+    def test_change_fields_are_validated(self):
+        validation.validate_change(self.told(absent="after"), "AC-001")
+        for wrong in ({"effect": "better"}, {"absent": "never"}, {"impact": ""}, {"note": "x"}):
+            with self.assertRaises(vrecord.RecordError):
+                validation.validate_change({**self.told(), **wrong}, "AC-001")
+
+
+class Capture(fixtures.Pipeline):
+    def capture(self, code):
+        (self.repo / "out").mkdir(exist_ok=True)
+        return quiet(run_capture.main, str(self.out), "--level", "e2e", "--label", "head", "--junit", "out/junit.xml",
+                     "--collect", "out/media", "--", sys.executable, "-c",
+                     "import runpy,sys,pathlib,json;" + code + f";sys.argv=['suite.py',{fixtures.PNG.hex()!r}];runpy.run_path('suite.py',run_name='__main__')")
+
+    def test_a_layout_beside_a_picture_is_registered_as_describing_it(self):
+        text = json.dumps(layout(*HEAD))
+        code, output = self.capture(f"p=pathlib.Path('out/media');p.mkdir(parents=True,exist_ok=True);(p/'cart.png.layout.json').write_text({text!r})")
+        self.assertEqual(code, 0, output)
+        artifacts = vrecord.load(self.out)["artifacts"]
+        described, = [a for a in artifacts if a["kind"] == "layout"]
+        self.assertEqual({a["id"]: a["kind"] for a in artifacts}[described["describes"]], "screenshot")
+
+    def test_a_file_that_is_no_layout_is_reported_and_never_registered(self):
+        code, output = self.capture("p=pathlib.Path('out/media');p.mkdir(parents=True,exist_ok=True);(p/'cart.png.layout.json').write_text('{}')")
+        self.assertIn("not a layout", output)
+        self.assertFalse([a for a in vrecord.load(self.out)["artifacts"] if a["kind"] == "layout"])
+
+
+for name in [n for n in dir(fixtures.Pipeline) if n.startswith("test_")]:
+    setattr(Capture, name, None)       # the inherited cases already run in test_pipeline
+
+
+class Pace(unittest.TestCase):
+    def test_compared_recordings_share_one_speed_and_keep_every_wait(self):
+        self.assertEqual(video_scenes.shared_pace([(0, 2), (5, 14)]), [[(0, 2, 1.0)], [(5, 14, 1.0)]])
+        (first,), (second,) = video_scenes.shared_pace([(0, 1), (0, 2)])
+        self.assertEqual(first[2], second[2])
+
+    def test_the_side_that_ends_first_says_when(self):
+        labels = {"elapsed": "{seconds} s", "finished": "Recording ends at {seconds} s", "slow": "{rate}x speed"}
+        items = video_scenes.elapsed_items({"note_at": (0, 0)}, [(0, 2, 1.0)], 1.0, 5.0, labels)
+        self.assertEqual([i["text"] for i in items], ["0 s", "1 s", "Recording ends at 2.0 s"])
+        self.assertEqual(items[-1]["span"], ("play", 0.6, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

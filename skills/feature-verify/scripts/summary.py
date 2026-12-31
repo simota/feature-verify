@@ -32,6 +32,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
                     percent, representative, verdict_tally)
+import change as change_view  # noqa: E402
 import diff_profile  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
 from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
@@ -485,7 +486,7 @@ def profile_scope(meta, t):
     return f'<p class="scope">{esc(t["profile_scope"].format(items=items))}</p>'
 
 
-def render_summary(out, record, evaluation, broken, gate, digest, lang):
+def render_summary(out, record, evaluation, broken, gate, digest, lang, use_cases=None):
     """Write OUT/summary.html from an evaluation already computed under the record's lock."""
     t = TEXT[lang]
     tally = verdict_tally(evaluation)
@@ -495,6 +496,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         lead = lead.rstrip("。.") + t["na_note"].format(n=tally["NotApplicable"]) + ("。" if lang == "ja" else ".")
     meta = record["meta"]
     feature = meta.get("feature", "")
+    change, changes = change_view.panel(out, record, evaluation, broken, lang, use_cases, client=True)
     pending_html = pending(record, evaluation, t)
     comparison_html = comparisons(out, record, evaluation, broken, t)
     performance_html = perf_section(record, evaluation, t)
@@ -518,7 +520,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; '
         'script-src \'none\'; base-uri \'none\'; form-action \'none\'">',
         f'<meta name="feature-verify-source" content="sha256:{digest}">',
-        f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}</style></head><body>',
+        f'<title>{esc(t["title"])}{" · " + esc(feature) if feature else ""}</title><style>{CSS}{change_view.CSS}</style></head><body>',
         f'<a class="skip" href="#summary-main">{esc(t["skip"])}</a><main id="summary-main" tabindex="-1">',
         '<header class="doc-head masthead"><div>'
         + (f'<p class="kind">{esc(t["title"])}</p>' if feature else "")
@@ -529,7 +531,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang):
         f'<section class="concl {tone}"><div class="icon" aria-hidden="true">{ICON[tone]}</div><div>'
         f'<h2 class="label" id="conclusion">{esc(t["conclusion"])}</h2><p class="tone">{esc(t[tone])}</p>'
         f'<p>{esc(lead)}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p>{profile_scope(meta, t)}</div></section>',
-        overview(record, tally, t),
+        change, changes, overview(record, tally, t),
         pending_html,
         criteria_table(record, evaluation, t),
         comparison_html,

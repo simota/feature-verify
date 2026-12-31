@@ -116,6 +116,73 @@ result metadata. Viewer IDs and captions stay specific to each criterion. This
 cache is discarded after the section; later renders recheck evidence hashes and
 recompute their differences.
 
+## What changed
+
+`dashboard.html` and `summary.html` open with one comparison, built by
+`change.py` from the record. Merge its words in JUDGE, for every criterion:
+
+```json
+{"criteria": [{"id": "AC-001", "change": {
+  "before": "The hint asked for 8 characters or more",
+  "after": "The hint asks for 12 characters or more",
+  "impact": "People signing up see the 12-character rule before they type",
+  "effect": "improved"}}]}
+```
+
+- `effect` is `improved`, `worsened`, `mixed` or `unchanged`, for the people
+  `impact` names. A gain with a cost is `mixed`: say the cost. Use `unchanged`
+  for a criterion that checks nothing else moved
+- `absent` is `before` for something new and `after` for something removed: it
+  did not exist on that side, which a missed capture never means
+- Write only what the evidence shows. The first criterion on the page is a
+  failed one, then `worsened`, `mixed`, `improved`, `unchanged`
+
+How a change is drawn follows from its evidence; there is nothing to choose:
+
+| Evidence | Shown as |
+|---|---|
+| `absent` | The side that has it, large, and what the same steps show on the other |
+| `perf` | Both medians and every sample on one axis per metric |
+| `output` | The JSON keys (list items matched by `id`, `key`, `name` or `code`) or lines that differ |
+| A use case whose steps differ | Both paths with their screens; a repeated round once, with its count |
+| A use case that settles 0.4 s or more apart | The seconds on one axis, and stills at the same seconds after the same action, from the recordings' `keyframes.py` stills (extract them with `--every 0.5` or finer from both) |
+| Pictures without a difference | That they are the same, and what the tests saw instead |
+| Most of a screen rebuilt | Both screens whole, numbered |
+| Anything else | The changed place cut from both screens at one scale, and where it is |
+
+### Layouts beside screenshots
+
+A picture alone cannot tell moved content from changed content. The untracked
+overlay or video spec writes each screenshot's layout beside it, as
+`<picture name>.layout.json`, right after the screenshot:
+
+```js
+const probe = fs.readFileSync('<skill>/scripts/layout_probe.js', 'utf8');
+await page.screenshot({ path, fullPage: true });
+fs.writeFileSync(path + '.layout.json', JSON.stringify(await page.evaluate(probe)));
+```
+
+`run_capture.py --collect` and `artifact_capture.py` register it as a `layout`
+artifact that `describes` the picture. It holds visible texts and their boxes
+(never a typed password) and the capture conditions: viewport, pixel ratio,
+language, time zone, theme, motion, fonts and browser. Then:
+
+- elements are paired by text and role, so a section pushed down by an insertion
+  is listed as moved, not changed; what stayed the same is counted and named
+- a change whose texts no criterion mentions is shown as beyond the criteria.
+  Read each one. Name it in `limitations` with whether it was intended, or make
+  it a criterion in a new output directory
+- the gate refuses a pair taken under different conditions, unless the criterion
+  is named in `limitations` or `decisions` with why
+
+Without layouts, rows of pixels are aligned instead: insertions are still found,
+but not named, and the page says the conditions were not recorded.
+
+Capture both sides alike: the same data, account, clock, viewport, theme and
+steps, waiting for a state (`waitForSelector`, fonts ready, animations off), not
+for a time. Two head runs of one capture show its noise; the page says whether
+they agree. Never hide a difference by loosening the comparison.
+
 ## Initial display and loading states
 
 For UI values and states (`reference/ui-state.md`), plan the exact observation

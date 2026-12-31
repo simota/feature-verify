@@ -60,7 +60,8 @@
     "before": "納品書のページは存在せず、URLを開くと404だった",
     "after": "注文ごとの納品書ページが開く",
     "impact": "注文した人が画面で明細と合計を確かめられる",
-    "effect": "improved"
+    "effect": "improved",
+    "absent": "before"
    }
   }
  ],

@@ -29,11 +29,20 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pairing import checked_layout, layout_beside  # noqa: E402
 from vrecord import (  # noqa: E402
-    MEDIA_KINDS, MEDIA_SUFFIXES, STATES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
+    IMAGE_KINDS, MEDIA_KINDS, MEDIA_SUFFIXES, STATES, RecordError, dirty_reason, git, git_commit, image_size, load, locked, register_artifact,
     registering, save, wait_for_own_children,
 )
 from git_attributes import pinned_attributes  # noqa: E402
+
+
+def fresh_layout(picture):
+    """Whether the layout beside PICTURE was written with it, not left from an earlier capture."""
+    try:
+        return layout_beside(picture).stat().st_mtime > picture.stat().st_mtime - 60
+    except OSError:
+        return False
 
 
 def looks_like(path, kind):
@@ -141,7 +150,8 @@ def main(argv=None):
             if pin not in record["meta"]:
                 raise RecordError("no base is pinned; a before capture needs record.py init --base "
                                   "<the commit before the feature> in a new output directory")
-            commit, reason = git_commit(repo), dirty_reason(repo, paths)
+            layouts = {path: layout_beside(path) for path in paths if args.kind in IMAGE_KINDS and fresh_layout(path)}
+            commit, reason = git_commit(repo), dirty_reason(repo, [*paths, *layouts.values()])
             if commit != record["meta"][pin] or reason:
                 raise RecordError(f"{repo} is at {commit[:12]}{f' ({reason})' if reason else ''}, "
                                   f"not a clean checkout of the pinned {pin}")
@@ -177,11 +187,16 @@ def main(argv=None):
                     raise RecordError(f"{path}: modified {age:.0f}s ago, more than --max-age {args.max_age:g}; "
                                       "capture it again")
             with registering(args.out, record) as allocator:
-                entries = [register_artifact(args.out, record, path, args.kind, allocator=allocator, commit=commit,
-                                             manual=True, note=args.note) for path in paths]
+                entries = []
+                for path in paths:
+                    entries.append(register_artifact(args.out, record, path, args.kind, allocator=allocator, commit=commit,
+                                                     manual=True, note=args.note))
+                    if path in layouts:
+                        entries.append(register_artifact(args.out, record, checked_layout(layouts[path]), "layout", allocator=allocator,
+                                                         commit=commit, manual=True, describes=entries[-1]["id"]))
                 save(args.out, record)
             for entry in entries:
-                print(f"{entry['id']} {args.kind} {entry['path']} sha256:{entry['sha256'][:12]}")
+                print(f"{entry['id']} {entry['kind']} {entry['path']} sha256:{entry['sha256'][:12]}")
             for path in paths:
                 advice = leftover_advice(repo, Path(top), path, [p for p in paths if p != path])
                 if advice:
