@@ -1,0 +1,115 @@
+{
+ "feature": "商品一覧の絞り込み",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "商品一覧の上に絞り込みボタンが3つ表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "表の上に「絞り込み」と3つのボタンが出る",
+    "before:visual": "絞り込みはなく、見出しの下がすぐ表",
+    "video": "表の上に「絞り込み」と3つのボタンが出る",
+    "before:video": "絞り込みはなく、見出しの下がすぐ表"
+   },
+   "observations": [
+    {
+     "file": "goods.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "絞り込みはなく、見出しの下がすぐ表",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "goods.png",
+     "level": "visual",
+     "observed": "表の上に「絞り込み」と3つのボタンが出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "goods.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "絞り込みはなく、見出しの下がすぐ表",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "goods.webm",
+     "level": "video",
+     "observed": "表の上に「絞り込み」と3つのボタンが出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::filters",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "商品を種類で絞り込めなかった",
+    "after": "一覧の上に3種類の絞り込みボタンが出る",
+    "impact": "商品を探す人が種類で絞り込む入口ができた",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "在庫切れの商品に「在庫切れ」が表示され続ける",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "在庫0の3商品に赤い「在庫切れ」が出る",
+    "before:visual": "在庫0の3商品に赤い「在庫切れ」が出る"
+   },
+   "observations": [
+    {
+     "file": "stock.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "在庫0の3商品に赤い「在庫切れ」が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "stock.png",
+     "level": "visual",
+     "observed": "在庫0の3商品の在庫欄が空白で、「在庫切れ」が出ない",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::sold out",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Failed",
+   "change+": {
+    "before": "在庫0の3商品に「在庫切れ」と出ていた",
+    "after": "在庫欄が空白になり、在庫切れだと分からない",
+    "impact": "商品を選ぶ人が、買えない商品を見分けられない",
+    "effect": "worsened"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002: 在庫0の商品から「在庫切れ」の表示がなくなった",
+  "絞り込みボタンを押した結果は確認していない"
+ ]
+}

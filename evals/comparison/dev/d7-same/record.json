@@ -1,0 +1,70 @@
+{
+ "feature": "問い合わせの二重送信を防ぐ",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "送信ボタンを2回続けて押しても、問い合わせは1回だけ送信される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "送信後もフォームの見た目は変わらない",
+    "before:visual": "送信後もフォームの見た目は変わらない",
+    "video": "送信後もフォームの見た目は変わらない",
+    "before:video": "送信後もフォームの見た目は変わらない"
+   },
+   "observations": [
+    {
+     "file": "contact.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "送信後もフォームの見た目は変わらない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "contact.png",
+     "level": "visual",
+     "observed": "送信後もフォームの見た目は変わらない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "contact.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "送信後もフォームの見た目は変わらない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "contact.webm",
+     "level": "video",
+     "observed": "送信後もフォームの見た目は変わらない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::double click sends once",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Partial",
+   "change+": {
+    "before": "送信ボタンを2回押すと、同じ問い合わせが2回送られた",
+    "after": "2回押しても送信は1回だけになった",
+    "impact": "問い合わせる人が同じ内容を二重に送らずに済む",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-001: 画面の見た目に変化はない。違いは送信回数だけで、e2eテストで確認した"
+ ]
+}

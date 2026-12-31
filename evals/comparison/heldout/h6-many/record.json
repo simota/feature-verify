@@ -1,0 +1,291 @@
+{
+ "feature": "タスク一覧の改善6件",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "追加ボタンの文言が「タスクを追加」になる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "ボタンが「タスクを追加」",
+    "before:visual": "ボタンが「新規」",
+    "video": "ボタンが「タスクを追加」",
+    "before:video": "ボタンが「新規」"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "ボタンが「新規」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "ボタンが「タスクを追加」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "ボタンが「新規」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "observed": "ボタンが「タスクを追加」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::add label",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "ボタンが「新規」",
+    "after": "ボタンが「タスクを追加」",
+    "impact": "何を追加するボタンか分かる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "見出しの横に件数が出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "見出しの横に「4件」",
+    "before:visual": "件数の表示はない"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "件数の表示はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "見出しの横に「4件」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::count badge",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "件数の表示はない",
+    "after": "見出しの横に「4件」",
+    "impact": "タスクの総数がすぐ分かる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-003",
+   "statement": "表の左端に優先度の列が出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "左端に優先度（高・中・低）の列がある",
+    "before:visual": "優先度の列はない"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "優先度の列はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "左端に優先度（高・中・低）の列がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::priority column",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "優先度の列はない",
+    "after": "左端に優先度（高・中・低）の列がある",
+    "impact": "担当者が急ぐタスクを一覧で見分けられる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-004",
+   "statement": "検索欄が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "ボタンの左に「タスクを検索」の欄がある",
+    "before:visual": "検索欄はない"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "検索欄はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "ボタンの左に「タスクを検索」の欄がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::search box",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "検索欄はない",
+    "after": "ボタンの左に「タスクを検索」の欄がある",
+    "impact": "タスクを探す入口ができた",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-005",
+   "statement": "画面の下に使い方の案内が出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "下に「使い方」の案内がある",
+    "before:visual": "案内はない"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "案内はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "下に「使い方」の案内がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::help text",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "案内はない",
+    "after": "下に「使い方」の案内がある",
+    "impact": "困った人が使い方を知れる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-006",
+   "statement": "期限に年が表示され続ける",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "期限が「2027/01/15」のように年つき",
+    "before:visual": "期限が「2027/01/15」のように年つき"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "期限が「2027/01/15」のように年つき",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "期限が「01/15」のように月日だけになり、年が消えた",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::due year",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Failed",
+   "change+": {
+    "before": "期限が「2027/01/15」のように年つき",
+    "after": "期限が「01/15」のように月日だけになり、年が消えた",
+    "impact": "年をまたぐタスクの期限を取り違えるおそれがある",
+    "effect": "worsened"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-006: 期限の年が表示されなくなった",
+  "検索欄に入力した結果は確認していない"
+ ]
+}

@@ -1,0 +1,70 @@
+{
+ "feature": "売上ダッシュボードの全面改修",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "主要4指標がカードで横に並び、日別の売上グラフが表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "4つのカード、日別の売上の棒グラフ、右に要対応",
+    "before:visual": "左にメニュー、指標は表、要対応は箇条書き。グラフはない",
+    "video": "4つのカード、日別の売上の棒グラフ、右に要対応",
+    "before:video": "左にメニュー、指標は表、要対応は箇条書き。グラフはない"
+   },
+   "observations": [
+    {
+     "file": "sales.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "左にメニュー、指標は表、要対応は箇条書き。グラフはない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "sales.png",
+     "level": "visual",
+     "observed": "4つのカード、日別の売上の棒グラフ、右に要対応",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "sales.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "左にメニュー、指標は表、要対応は箇条書き。グラフはない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "sales.webm",
+     "level": "video",
+     "observed": "4つのカード、日別の売上の棒グラフ、右に要対応",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::cards",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "4つの指標は表で、日ごとの推移は見られなかった",
+    "after": "4つの指標がカードで並び、日別の売上グラフが加わった",
+    "impact": "売上を見る人は日ごとの推移も同じ画面で追える。左のメニューはなくなった",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "左のメニュー（売上・注文・商品・顧客）がなくなっている。代わりの移動手段は確認していない"
+ ]
+}

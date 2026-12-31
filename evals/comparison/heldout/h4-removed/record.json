@@ -1,0 +1,114 @@
+{
+ "feature": "公開の共有リンクを廃止",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "ドキュメント画面から「共有リンクを作る」がなくなる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "右上には「メンバーを招待」だけがある",
+    "before:visual": "右上に「共有リンクを作る」と「メンバーを招待」がある",
+    "video": "右上には「メンバーを招待」だけがある",
+    "before:video": "右上に「共有リンクを作る」と「メンバーを招待」がある"
+   },
+   "observations": [
+    {
+     "file": "doc.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "右上に「共有リンクを作る」と「メンバーを招待」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "doc.png",
+     "level": "visual",
+     "observed": "右上には「メンバーを招待」だけがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "doc.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "右上に「共有リンクを作る」と「メンバーを招待」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "doc.webm",
+     "level": "video",
+     "observed": "右上には「メンバーを招待」だけがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::no public link",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "誰でも開ける共有リンクを作れた",
+    "after": "共有リンクは作れない。「メンバーを招待」は残る",
+    "impact": "社外に見せたい人は、これからは相手をメンバーに招待する必要がある",
+    "effect": "mixed"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "以前作った共有リンクを開いても内容が見えない",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "404 ページが見つかりません、と出る",
+    "before:visual": "「リンクを知っている全員が閲覧できます」と出る"
+   },
+   "observations": [
+    {
+     "file": "share.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「リンクを知っている全員が閲覧できます」と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "share.png",
+     "level": "visual",
+     "observed": "404 ページが見つかりません、と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::old link is closed",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "共有リンクを知っている全員が閲覧できた",
+    "after": "同じリンクを開くと404になる",
+    "impact": "配布済みのリンクから内容が漏れない。リンクで見ていた人は見られなくなる",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "共有リンクで見ていた人への案内方法は確認していない"
+ ]
+}

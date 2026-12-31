@@ -1,0 +1,114 @@
+{
+ "feature": "注文の一括発送",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "3件の注文を発送済みにする",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "admin",
+     "name": "管理画面",
+     "kind": "ui",
+     "revisions": {
+      "before": "admin-A",
+      "after": "admin-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "admin",
+     "criterion": "AC-001",
+     "description": "3件すべてが発送済みになる",
+     "test": "app::ship three orders",
+     "expected": {
+      "before": {
+       "発送済みの件数": 3,
+       "開いた画面の種類": 3
+      },
+      "after": {
+       "発送済みの件数": 3,
+       "開いた画面の種類": 1
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "注文一覧から3件をまとめて発送済みにできる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "一覧にチェック欄と「選んだ注文を発送済みにする」があり、3件とも発送済み",
+    "before:visual": "一覧にチェック欄も一括ボタンもなく、3件とも発送済み",
+    "video": "一覧にチェック欄と「選んだ注文を発送済みにする」があり、3件とも発送済み",
+    "before:video": "一覧にチェック欄も一括ボタンもなく、3件とも発送済み"
+   },
+   "observations": [
+    {
+     "file": "done.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "一覧にチェック欄も一括ボタンもなく、3件とも発送済み",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "done.png",
+     "level": "visual",
+     "observed": "一覧にチェック欄と「選んだ注文を発送済みにする」があり、3件とも発送済み",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "flow.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "一覧にチェック欄も一括ボタンもなく、3件とも発送済み",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "flow.webm",
+     "level": "video",
+     "observed": "一覧にチェック欄と「選んだ注文を発送済みにする」があり、3件とも発送済み",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::ship three orders",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "1件ごとに一覧・詳細・状態の変更の3画面を開き、3件で9回画面を移っていた",
+    "after": "一覧で3件を選び、1回押すと終わる",
+    "impact": "発送を記録する担当者は一覧を離れずにまとめて処理できる",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "一部の注文だけ失敗した場合の動きは確認していない"
+ ]
+}
