@@ -2855,7 +2855,7 @@ def hero(record, evaluation, tally, broken, invalid, gate, t, change=""):
              f'<div class="hero-icon" aria-hidden="true">{ICON[tone]}</div><div>'
              f'<p class="feature-name">{esc(meta.get("feature", ""))}</p>'
              f'<p class="eyebrow">{esc(t["conclusion"])}</p><h1 id="verdict">{esc(t[tone])}</h1>'
-             f'<p class="lead">{esc(lead)}</p></div></div>', change,
+             f'<p class="lead">{esc(lead + change_view.caveat(change, "ja" if t is TEXT["ja"] else "en"))}</p></div></div>', change,
              '<p class="report-links">'
              + (f'<a class="btn primary" href="#attention">{esc(t["review_attention"])}</a>'
                 if gate or any(e["effective"] not in ("Verified", "NotApplicable") for e in evaluation.values())

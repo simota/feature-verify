@@ -1,0 +1,115 @@
+{
+ "feature": "保険の見積もりを概算から3社への問い合わせに変更",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "車の保険料を見積もる",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "quote",
+     "name": "見積もりサイト",
+     "kind": "ui",
+     "revisions": {
+      "before": "quote-A",
+      "after": "quote-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "quote",
+     "criterion": "AC-001",
+     "description": "見積もりを出してから保険料が表示される",
+     "test": "app::three insurers quoted",
+     "expected": {
+      "before": {
+       "保険料の行数": 1,
+       "2秒以内に結果が出た": true
+      },
+      "after": {
+       "保険料の行数": 3,
+       "2秒以内に結果が出た": false
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "見積もりを出すと、6秒以内に3社それぞれの最新の保険料が出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "結果欄にあおぞら損保41,200円、みらい保険43,800円、とまり火災46,500円の3行が出ている",
+    "before:visual": "結果欄に「3社の平均 約44,000円」の1行だけが出ている",
+    "video": "「3社に最新の保険料を問い合わせています…」が数秒続いた後、3社それぞれの保険料が出る",
+    "before:video": "押すとすぐ「3社の平均 約44,000円」という概算が1行出る"
+   },
+   "observations": [
+    {
+     "file": "quote.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "結果欄に「3社の平均 約44,000円」の1行だけが出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "quote.png",
+     "level": "visual",
+     "observed": "結果欄にあおぞら損保41,200円、みらい保険43,800円、とまり火災46,500円の3行が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "quote.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "押すとすぐ「3社の平均 約44,000円」という概算が1行出る",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "quote.webm",
+     "level": "video",
+     "observed": "「3社に最新の保険料を問い合わせています…」が数秒続いた後、3社それぞれの保険料が出る",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::three insurers quoted",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "見積もりを出すと約0.4秒で「3社の平均 約44,000円」という概算が1行だけ出た",
+    "after": "見積もりを出すと約4.5秒後に、あおぞら損保41,200円、みらい保険43,800円、とまり火災46,500円の3行が出る",
+    "impact": "見積もる人は3社の保険料を比べられるが、結果が出るまで約4秒長く待つ",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "結果が出るまでの待ちは約0.4秒から約4.5秒に延びた。途中でやめる人が増えるかは確認していない",
+  "問い合わせ先は試験用の固定の応答で、実際の3社との通信や、1社が応答しない場合は確認していない"
+ ]
+}

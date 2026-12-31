@@ -10,6 +10,7 @@ from bisect import bisect_left
 from collections import Counter
 from difflib import SequenceMatcher
 import json
+import re
 
 import imagediff
 from vrecord import LAYOUT_SUFFIX, RecordError
@@ -188,12 +189,44 @@ def _groups(indexes, items):
     return groups
 
 
+def _alike(changes):
+    """The same single element added or removed in several places is one change."""
+    first, kept = {}, []
+    for change in changes:
+        key = (change["kind"], change["name"], change["heading"]) if change["kind"] in ("added", "removed") and change["count"] == 1 and change["ghosts"] else None
+        if key in first:
+            whole, side = first[key], "after" if change["kind"] == "added" else "before"
+            whole[side] = _union([whole[side], change[side]])
+            whole["count"] += 1
+            for part in ("boxes", "ghosts", "texts", "rows"):
+                whole[part] = whole[part] + change[part]
+            continue
+        if key:
+            first[key] = change
+        kept.append(change)
+    return kept
+
+
 def element_changes(before, after, before_size, after_size):
     """The changes between two layouts, in page order, and what stayed the same."""
     old, new = placed(before, before_size), placed(after, after_size)
     same, changed, gone, added = _pairs(old, new)
     where = {i: j for i, j in same + changed}
     changes = []
+    # A menu laid out again may join or split its elements. A text the other side holds as often is still there.
+    pages = [["".join(e["text"].split()) for e in side] for side in (old, new)]
+
+    def held(text, side):
+        if len(text) > 3 and not text.isdigit():
+            return "".join(pages[side]).count(text)
+        return len(re.findall(rf"(?<!\d){re.escape(text)}(?!\d)" if text.isdigit() else re.escape(text), "\n".join(pages[side])))
+
+    def lost(e, here, there):
+        text = "".join(e["text"].split())
+        return len(text) < 2 or held(text, there) < held(text, here)
+    left = len(gone) + len(added)
+    gone, added = [i for i in gone if lost(old[i], 0, 1)], [j for j in added if lost(new[j], 1, 0)]
+    regrouped = left - len(gone) - len(added)
 
     def neighbour(index, table):
         """Where the other side has the place of a leftover: just after its nearest matched predecessor."""
@@ -273,14 +306,15 @@ def element_changes(before, after, before_size, after_size):
             changes.append({"kind": "style", "name": b["text"] or b.get("label", ""), "heading": b.get("heading", ""), "before": a["box"], "after": b["box"],
                             "texts": [b["text"]], "count": 1, "order": j,
                             "resized": (a["box"][2:], b["box"][2:]) if resized else None})
+    changes = _alike(changes)
     changes.sort(key=lambda c: c["order"])
     touched = {c["heading"] for c in changes}
     headings = list(dict.fromkeys(e["heading"] for i, j in same for e in (new[j],) if e.get("heading")))
     kept = [i for i, j in same if old[i]["text"]]
-    return {"changes": changes, "kept": len(kept), "texts": sum(1 for e in new if e["text"]), "kept_headings": [h for h in headings if h not in touched],
+    return {"changes": changes, "kept": len(kept), "texts": sum(1 for e in old if e["text"]), "kept_headings": [h for h in headings if h not in touched],
             "kept_examples": [old[i]["text"] for i in kept if old[i]["tag"] in ("td", "p", "li", "div", "span")][:4],
             "moved": sum(shifts.values()), "shift": shifts.most_common(1)[0][0] if shifts else None,
-            "rebuilt": (len(gone) + len(added) + rebuilt) / max(1, len(old) + len(new) - len(same))}
+            "rebuilt": (left + rebuilt) / max(1, len(old) + len(new) - len(same))}
 
 
 def _anchors(old, new, i0, i1, j0, j1):

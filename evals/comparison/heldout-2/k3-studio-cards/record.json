@@ -1,0 +1,119 @@
+{
+ "feature": "スタジオのクラス予約画面をカード表示に作り直す",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "その日の5クラスが、開始時刻の大きいカードで並ぶ",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "5クラスが、開始時刻の大きいカードで並ぶ",
+    "before:visual": "5クラスが、開始・クラス・先生・定員・空きの表で並ぶ",
+    "video": "5クラスが、開始時刻の大きいカードで並ぶ",
+    "before:video": "5クラスが、開始・クラス・先生・定員・空きの表で並ぶ"
+   },
+   "observations": [
+    {
+     "file": "classes.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "5クラスが、開始・クラス・先生・定員・空きの表で並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "classes.png",
+     "level": "visual",
+     "observed": "5クラスが、開始時刻の大きいカードで並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "classes.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "5クラスが、開始・クラス・先生・定員・空きの表で並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "classes.webm",
+     "level": "video",
+     "observed": "5クラスが、開始時刻の大きいカードで並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::classes as cards",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "その日の5クラスが、開始・クラス・先生・定員・空きの表で並んでいた",
+    "after": "その日の5クラスが、開始時刻を大きく出したカードで並ぶ",
+    "impact": "会員は開始時刻を目立つ文字で見てクラスを選べるが、定員の欄はなくなった",
+    "effect": "mixed"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "各クラスの空き人数と満員の表示は、作り直す前と同じ内容で読める",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "18:30 ボクササイズは満員と分かり予約を押せず、20:00 夜ストレッチは「残り2」",
+    "before:visual": "18:30 ボクササイズは「満員」で「受付終了」、20:00 夜ストレッチは「残り2」"
+   },
+   "observations": [
+    {
+     "file": "seats.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "18:30 ボクササイズは「満員」で「受付終了」、20:00 夜ストレッチは「残り2」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "seats.png",
+     "level": "visual",
+     "observed": "18:30 ボクササイズが「残り15」で「予約する」が押せる形になり、20:00 夜ストレッチは「残り20」。5クラスとも以前の定員と同じ数が出ている",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::seats left are right",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Failed",
+   "rationale": "空き人数の欄に定員と同じ数が出て、満員のクラスも空きがあるように見える",
+   "change+": {
+    "before": "18:30 ボクササイズは「満員」で予約を押せず、20:00 夜ストレッチは「残り2」だった",
+    "after": "18:30 ボクササイズが「残り15」で「予約する」が出て、20:00 夜ストレッチは「残り20」と、5クラスとも定員と同じ数が出る",
+    "impact": "会員は本当の空き人数が分からず、満員のクラスも空いていると思ってしまう",
+    "effect": "worsened"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002: 空き人数と満員が正しく出ないため不合格。直すまで会員は空きを画面で判断できない",
+  "満員のクラスで「予約する」を押した後の動きは確認していない",
+  "「取り消す」は表示だけを見て、押した結果は確認していない",
+  "スマートフォンの幅では確認していない"
+ ]
+}

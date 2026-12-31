@@ -41,12 +41,12 @@ TEXT = {
     "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "others": "ほかの変化", "found": "画面で見つかった変化",
            "found_items": "出力で見つかった変化", "kept": "変わっていないこと", "trust": "この比較の信用度",
            "limits": "確認していないこと・注意", "effects": {"improved": "良くなった", "worsened": "悪くなった", "mixed": "良い面と悪い面", "unchanged": "変わらない"},
-           "failed": "基準を満たしていない", "extra": "要確認", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
+           "failed": "基準を満たしていない", "extra": "要確認", "caveat": "ただし、受け入れ基準にない変化が見つかっています。下の「要確認」を見てください。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
            "added": "「{name}」が加わった", "removed": "「{name}」がなくなった", "text": "「{old}」→「{new}」", "in": "{place}: ", "times": "（{n}か所）", "times_in": "（{n}か所: {rows}）",
            "style": "「{name}」の見た目が変わった", "resized": "「{name}」の大きさが {old} → {new} px に変わった", "pixels": "上から{at}%の位置で表示が変わった",
            "band_added": "上から{at}%の位置に高さ{h}pxの部分が加わった", "band_removed": "上から{at}%の位置にあった高さ{h}pxの部分がなくなった",
            "contains": "（{items}）", "more": "ほか{n}件", "unexplained": "受け入れ基準にない変化", "noted": "受け入れ基準にない変化", "here_added": "ここに加わる", "here_removed": "ここにあった",
-           "kept_headings": "{names}の内容は同じ", "kept_count": "画面の文言{all}項目のうち{n}項目が一致", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
+           "kept_headings": "{names}の内容は同じ", "kept_count": "変更前の文言{all}項目のうち{n}項目がそのまま残る", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
            "down": "下", "up": "上", "right": "右", "left": "左", "kept_rows": "画面の高さの{n}%は同じ表示", "kept_ac": "変わらないことを確かめた: {statement}",
            "kept_unknown": "この比較からは分かりません", "kept_items": "{n}項目の値は同じ（{names}）", "kept_result": "最後の結果は同じ: {names}", "kept_none": "変わっていない項目はありません",
            "kept_absent": "片方にしかないため、画面どうしの一致は比べられません",
@@ -54,7 +54,7 @@ TEXT = {
            "real_perf": "どちらも実測値。同じマシンで変更前{b}回・変更後{h}回、中央値を比較", "real_flow": "どちらも同じテストで実際に操作した記録", "real_mixed": "どちらも実測値だが、測ったマシンが違う",
            "same_conditions": "条件も同じ（{names}）", "gaps": "そろっていない条件: {names}", "no_conditions": "撮影条件は記録されていない（画像の幅は{w}px → {h}px）",
            "repeat_same": "撮り直しても同じ画面", "repeat_differs": "変更後を撮り直すと{n}か所が変わる。変更ではない揺れを含む可能性がある",
-           "proof": "テストは変更を見分けている（変更前のコードでは失敗: {message}）", "proof_broke": "テストは変更を見分けている（変更前のコードでは成功、変更後は失敗）", "elsewhere": "ほか{n}か所は、ほかの基準の変化", "others_n": "ほかの変化（{n}件）", "proof_plain": "テストは変更を見分けている（変更前のコードでは失敗、変更後は成功）", "no_proof": "変更前後の違いを見分けるテストの記録はない",
+           "proof": "テストは変更を見分けている（変更前のコードでは失敗: {message}）", "proof_broke": "テストは変更を見分けている（変更前のコードでは成功、変更後は失敗）", "elsewhere": "ほか{n}か所は、ほかの基準の変化", "others_n": "ほかの確認項目（{n}件）", "proof_plain": "テストは変更を見分けている（変更前のコードでは失敗、変更後は成功）", "no_proof": "変更前後の違いを見分けるテストの記録はない",
            "same": "画面の見た目に差はありません", "same_why": "変わったのは動きや値です。テストが見た違い:", "passed": "成功", "failed_test": "失敗", "wrong": "変更後のテストも失敗している",
            "apart": "同じ操作で開く画面が、共通する文言のない別の画面になっている", "absent_before": "変更前には存在しなかった", "absent_after": "変更後には存在しない", "absent_note": "撮り忘れではなく、存在しなかったと記録されています。画像は同じ操作をしたときの画面です。",
            "missing": "撮影されていません。存在しなかったのかは記録されていないので、比較は成り立ちません", "undecodable": "切り出せない形式のため全体を表示しています",
@@ -67,12 +67,12 @@ TEXT = {
     "en": {"title": "What changed", "before": "Before", "after": "After", "impact": "Effect", "others": "Other changes", "found": "Changes found on the screen",
            "found_items": "Changes found in the output", "kept": "What did not change", "trust": "How far to trust this comparison",
            "limits": "Not checked, or to note", "effects": {"improved": "Better", "worsened": "Worse", "mixed": "Better and worse", "unchanged": "No change"},
-           "failed": "Requirement not met", "extra": "Check", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
+           "failed": "Requirement not met", "extra": "Check", "caveat": " But a change that no criterion mentions was found: see “Check” below.", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
            "added": "“{name}” was added", "removed": "“{name}” is gone", "text": "“{old}” → “{new}”", "in": "{place}: ", "times": " ({n} places)", "times_in": " ({n} places: {rows})",
            "style": "“{name}” looks different", "resized": "“{name}” went from {old} to {new} px", "pixels": "The display changed {at}% down the screen",
            "band_added": "A part {h} px high was added {at}% down the screen", "band_removed": "A part {h} px high, {at}% down the screen, is gone",
            "contains": " ({items})", "more": "{n} more", "unexplained": "No criterion mentions this", "noted": "No criterion mentions this", "here_added": "Added here", "here_removed": "Was here",
-           "kept_headings": "{names} hold the same content", "kept_count": "{n} of the {all} texts on the screen are the same", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
+           "kept_headings": "{names} hold the same content", "kept_count": "{n} of the {all} texts on the old screen are still there", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
            "down": "down", "up": "up", "right": "right", "left": "left", "kept_rows": "{n}% of the screen's height looks the same", "kept_ac": "Checked to be unchanged: {statement}",
            "kept_unknown": "This comparison does not tell", "kept_items": "{n} values are the same ({names})", "kept_result": "The final result is the same: {names}", "kept_none": "Nothing stayed the same",
            "kept_absent": "It exists on one side only, so the screens cannot be matched",
@@ -80,7 +80,7 @@ TEXT = {
            "real_perf": "Both are measured on the same machine: {b} runs before and {h} after, medians compared", "real_flow": "Both were recorded while the same test operated the app", "real_mixed": "Both are measured, but on different machines",
            "same_conditions": "Captured under the same conditions ({names})", "gaps": "Conditions that differ: {names}", "no_conditions": "Capture conditions were not recorded (picture width {w} px → {h} px)",
            "repeat_same": "Capturing the after screen again gave the same picture", "repeat_differs": "Capturing the after screen again changes {n} places, so some differences may not come from the change",
-           "proof": "The test tells the two apart (it fails on the old code: {message})", "proof_broke": "The test tells the two apart (it passes on the old code and fails on the new)", "elsewhere": "{n} more belong to other criteria", "others_n": "Other changes ({n})", "proof_plain": "The test tells the two apart (it fails on the old code and passes on the new)", "no_proof": "No recorded test tells the old code from the new",
+           "proof": "The test tells the two apart (it fails on the old code: {message})", "proof_broke": "The test tells the two apart (it passes on the old code and fails on the new)", "elsewhere": "{n} more belong to other criteria", "others_n": "Other criteria ({n})", "proof_plain": "The test tells the two apart (it fails on the old code and passes on the new)", "no_proof": "No recorded test tells the old code from the new",
            "same": "The screens look the same", "same_why": "The change is in behaviour or values. What the test saw:", "passed": "passed", "failed_test": "failed", "wrong": "The test fails after the change too",
            "apart": "The same steps open another screen, with no text in common", "absent_before": "Did not exist before the change", "absent_after": "Does not exist after the change", "absent_note": "Not a missed capture: the record says it does not exist. The picture shows the screen after the same steps.",
            "missing": "Not captured. The record does not say it did not exist, so there is no comparison", "undecodable": "Shown whole: this format cannot be cut",
@@ -494,8 +494,8 @@ class Panel:
                     marks[side] += [self.mark(box, window, n, label=short(rows[k], 16) if rows else "") for k, box in enumerate(pieces)]
                 elif change.get("ghosts"):
                     absent = self.t["here_added" if change["kind"] == "added" else "here_removed"]
-                    # Added pieces would sit where others now are, so only the first is labelled, above it.
-                    over = len(change["ghosts"]) == 1 or change["kind"] == "added"
+                    # Beside others the label would cover them: then only the first is labelled, above it.
+                    over = len(change["ghosts"]) == 1 or change["kind"] == "added" or not any(change.get("rows", []))
                     marks[side] += [self.mark(box, window, n, (" gone over" if k == 0 else " gone bare") if over else " gone", absent) for k, box in enumerate(change["ghosts"])]
         if here:
             side, line = here
@@ -636,16 +636,27 @@ class Panel:
         rows, same = [], []
         MISSING = object()
 
-        def name(item):
-            return next((f'{k}={item[k]}' for k in ("id", "key", "name", "code") if isinstance(item, dict) and isinstance(item.get(k), (str, int))), None)
+        def names_of(old, new):
+            """What tells the elements of two lists apart: a field every element has and no two of a side share."""
+            both = old + new
+            if not both or not all(isinstance(x, dict) for x in both):
+                return None
+            fields = [k for k in both[0] if all(isinstance(x.get(k), (str, int)) and not isinstance(x.get(k), bool) for x in both)]
+            fields = [k for k in fields if all(len({x[k] for x in side}) == len(side) for side in (old, new))]
+            if not fields:
+                return None
+            usual = ("id", "key", "name", "code")
+            shared = {k: len({x[k] for x in old} & {x[k] for x in new}) for k in fields}
+            k = max(fields, key=lambda k: (k in usual, shared[k], -fields.index(k)))
+            return [[f"{k}={x[k]}" for x in side] for side in (old, new)] if shared[k] or k in usual else None
 
         def walk(old, new, path):
             if isinstance(old, dict) and isinstance(new, dict):
                 for k in [*old, *(k for k in new if k not in old)]:
                     walk(old.get(k, MISSING), new.get(k, MISSING), path + [str(k)])
             elif isinstance(old, list) and isinstance(new, list):
-                names = [[name(x) for x in side] for side in (old, new)]
-                if all(n and len(set(n)) == len(n) for n in names):     # matched by identity, not by position
+                names = names_of(old, new)
+                if names:                          # matched by identity, not by position
                     for i, k in enumerate(names[0]):
                         walk(old[i], new[names[1].index(k)] if k in names[1] else MISSING, path + [f"[{k}]"])
                     for i, k in enumerate(names[1]):
@@ -669,14 +680,25 @@ class Panel:
             kind = "item_added" if old is MISSING else "item_removed" if new is MISSING else "item_changed"
             types = (type(old).__name__, type(new).__name__) if kind == "item_changed" and type(old) is not type(new) else None
             key = (general, kind, types)
-            if key in merged and types:            # the same type change in every element is one change
+            in_all = types or kind == "item_added" and "[]" in general and not general.endswith("[]")
+            if key in merged and in_all:           # the same key or type changed in every element is one change
                 merged[key]["count"] += 1
+                if not types and json.dumps(new, ensure_ascii=False) not in merged[key]["new"].split(" / "):
+                    merged[key]["new"] += " / " + json.dumps(new, ensure_ascii=False)
                 merged[key]["path"] = general
                 continue
             show = [None if v is MISSING else json.dumps(v, ensure_ascii=False) for v in (old, new)]
             entry = {"path": exact, "old": show[0], "new": show[1], "count": 1, "kind": kind, "types": types, "texts": [show[1] or show[0]]}
-            merged[key if types else (exact, kind, None)] = entry
+            merged[key if in_all else (exact, kind, None)] = entry
         return list(merged.values()), same
+
+    def unasked(self, row):
+        """Whether no criterion names a changed key or line; an element of a list goes by its own values."""
+        where = row["path"].split("[")[-1] if row["path"].endswith("]") else row["path"].split(".")[-1]
+        words = [squash(x) for x in re.findall(r"[^\s\"{}\[\],:.=]+", where if row["kind"] else row["texts"][0])]
+        words = [x for x in words if not x.isdigit() or len(x) > 1]
+        named = [x for x in words if x in self.said]
+        return bool(words) and (len(named) < len(words) if row["path"].endswith("]") else not named)
 
     def item_table(self, rows):
         body = []
@@ -882,6 +904,10 @@ class Panel:
                     for k, v in old.items() if k in values[1][cid] and type(v) is type(values[1][cid][k]) and v == values[1][cid][k]]
             if same:
                 lines.append(t["kept_result"].format(names=t["sep"].join(same[:4])))
+            pictures = self.shown(c, "visual")
+            found = self.difference(pictures["before"], pictures["after"])["found"] if all(pictures.values()) else None
+            if found and found["kept"]:
+                lines.append(t["kept_count"].format(n=found["kept"], all=found["texts"]))
         for other in self.record["criteria"]:
             if other.get("change", {}).get("effect") == "unchanged" and other is not c and self.evaluation[other["id"]]["effective"] not in ("Failed",):
                 lines.append(t["kept_ac"].format(statement=other.get("statement", "")))
@@ -986,11 +1012,16 @@ class Panel:
                     rows.append((mark, state, said, cls))
             rows = rows or [("a", "after", c.get("statement", ""), "now")]
         kind, material = self.view(c)
-        if first and kind in ("spot", "layout"):
-            extra = [x for x in self.difference(material["before"], material["after"])["found"]["changes"] if x["tag"]]
+        pictures = material if kind in ("spot", "layout") else self.shown(c, "visual") if kind in ("flow", "time") else {}
+        if first and pictures and all(pictures.values()):
+            extra = [x for x in (self.difference(pictures["before"], pictures["after"])["found"] or {}).get("changes", []) if x["tag"]]
             if extra:
                 said = " / ".join(self.say(x) for x in extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")
                 rows.append(("x", "extra", self.t["extra_say"].format(items=said), "extra"))
+        if first and kind == "items" and self.items(material):
+            extra = [f'{row["path"]} {self.t[row["kind"]]}' if row["kind"] else short(row["texts"][0]) for row in self.items(material)[0] if self.unasked(row)]
+            if extra:
+                rows.append(("x", "extra", self.t["extra_say"].format(items=self.t["sep"].join(extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")), "extra"))
         return "<dl class=\"chg-say\">" + "".join(f'<dt class="{m}">{esc(self.t[k])}</dt><dd class="{cls}">{esc(v)}</dd>' for m, k, v, cls in rows) + "</dl>"
 
     def body(self, c, lead):
@@ -1026,8 +1057,7 @@ class Panel:
                 rows, _ = compared
                 visual = self.item_table(rows) if rows else f'<p><b>{esc(t["output_same"])}</b></p>'
                 for row in rows:
-                    texts = [squash(x) for x in re.findall(r"[^\s\"{}\[\],:.=]+", f'{row["path"]} {row["texts"][0]}') if len(x) > 2 and x not in ("orders", "items")]
-                    if texts and not any(x in self.said for x in texts):
+                    if self.unasked(row):
                         lines.append(f'<li><span class="n">!</span><code>{esc(row["path"])}</code><span class="chg-tag alert">{esc(t["unexplained"])}</span></li>')
             title, material = t["found_items"], compared
         elif kind == "flow":
@@ -1089,6 +1119,11 @@ class Panel:
         listed = (f'<section class="chg chg-list"><h2 id="changes">{esc(t["others"])} <span class="note">{esc(t["list_note"])}</span></h2>'
                   f'<ol class="chg-more">{more}</ol></section>') if more else ""
         return top, listed
+
+
+def caveat(lead, lang):
+    """What the conclusion must add when LEAD, the first screen's comparison, holds a change nobody asked for."""
+    return TEXT[lang]["caveat"] if '<dd class="extra">' in lead else ""
 
 
 def panel(out, record, evaluation, broken, lang, use_cases=None, client=False):

@@ -1,0 +1,137 @@
+{
+ "feature": "バス接近情報のJSONに低床車の区別を加え、遅れを秒の数値にする",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/feed.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 feed.py out/feed.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "出力されるどのバスにも、低床車かどうかを示す low_floor が付く",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "出力された4件すべてに low_floor があり、11・14・31系統が true、20系統が false",
+    "before:output": "5件のどのバスにも low_floor がない"
+   },
+   "observations": [
+    {
+     "file": "feed.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "5件のどのバスにも low_floor がない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "feed.json.txt",
+     "level": "output",
+     "observed": "出力された4件すべてに low_floor があり、11・14・31系統が true、20系統が false",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "unit::low floor on every bus",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "どのバスの情報にも low_floor がなかった",
+    "after": "出力された4件すべてに low_floor が付き、11・14・31系統が true、20系統が false になる",
+    "impact": "このJSONを使う側は、低床車かどうかをバスごとに見分けられる",
+    "effect": "improved",
+    "absent": "before"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "delay が「5分」のような文字列から、秒の整数に変わる",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "14系統の delay が 300、31系統が 720 という数値",
+    "before:output": "14系統の delay が \"5分\"、31系統が \"12分\" という文字列"
+   },
+   "observations": [
+    {
+     "file": "feed.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "14系統の delay が \"5分\"、31系統が \"12分\" という文字列",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "feed.json.txt",
+     "level": "output",
+     "observed": "14系統の delay が 300、31系統が 720 という数値",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "unit::delay is seconds",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "delay は14系統が \"5分\"、31系統が \"12分\" という文字列だった",
+    "after": "delay は14系統が 300、31系統が 720 という秒の整数になる",
+    "impact": "このJSONを使う側は遅れをそのまま計算に使えるが、「5分」の文字列をそのまま表示していた場合は直す必要がある",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "運休の27系統「流通団地」が出力から消え、5件が4件になっている。依頼にない変更で、意図したものか未確認",
+  "delay を「5分」という文字列のまま表示している利用側が、秒の数値に対応しているかは確認していない"
+ ]
+}

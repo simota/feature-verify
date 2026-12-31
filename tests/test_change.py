@@ -52,7 +52,7 @@ class Matching(unittest.TestCase):
     def test_content_pushed_down_by_an_insertion_is_moved_not_changed(self):
         found = self.found(layout(*HEAD), layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120)))
         self.assertEqual([(c["kind"], c["texts"]) for c in found["changes"]], [("added", ["Delivery today"])])
-        self.assertEqual((found["kept"], found["shift"], found["texts"]), (3, (0, 40), 4))
+        self.assertEqual((found["kept"], found["shift"], found["texts"]), (3, (0, 40), 3))
         self.assertEqual(found["changes"][0]["anchor"], (10, 40, 80, 16))
 
     def test_changed_removed_and_restyled_elements_are_told_apart(self):
@@ -73,6 +73,21 @@ class Matching(unittest.TestCase):
         gone, = self.found(before, after)["changes"]
         self.assertEqual((gone["kind"], gone["count"], gone["rows"]), ("removed", 2, ["Cable", "Camera"]))
         self.assertEqual(gone["ghosts"], [(200, 40, 80, 16), (200, 120, 80, 16)])
+
+    def test_a_menu_laid_out_again_is_not_a_removal_but_a_lost_text_is(self):
+        before = layout(("nav", "Classes Bookings Profile", 10, 10), ("p", "Seats 2", 10, 80), ("button", "Call", 10, 100), ("p", "Call us", 10, 130))
+        after = layout(("a", "Profile", 10, 40), ("a", "Classes", 100, 40), ("a", "Bookings", 200, 40), ("p", "Call us", 10, 130))
+        texts = [t for c in self.found(before, after)["changes"] if c["kind"] == "removed" for t in c["texts"]]
+        self.assertIn("Call", texts)
+        self.assertIn("Seats 2", texts)
+        added = [t for c in self.found(before, after)["changes"] if c["kind"] == "added" for t in c["texts"]]
+        self.assertEqual(added, [])
+
+    def test_the_same_button_taken_from_every_row_is_one_change(self):
+        def rows(*names):
+            return layout(*(x for y in (40, 90) for x in [("p", f"Visit {y}", 10, y), *(("button", n, 100 * k, y + 20) for k, n in enumerate(names, 1))]))
+        gone, = self.found(rows("Map", "Call", "More"), rows("Map", "More"))["changes"]
+        self.assertEqual((gone["name"], gone["count"], len(gone["ghosts"])), ("Call", 2, 2))
 
     def test_a_button_taken_from_a_row_leaves_its_place_beside_its_neighbour(self):
         gone, = self.found(layout(("button", "Copy link", 200, 40), ("button", "Invite", 300, 40)), layout(("button", "Invite", 300, 40)))["changes"]
@@ -202,7 +217,7 @@ class Views(Fixture):
         self.assertIn("Shipping fee ¥500", top)
         self.assertNotIn("Delivery today” was added", top)
         self.assertIn("1 more belong to other criteria", top)
-        self.assertIn("Other changes (1)", top)
+        self.assertIn("Other criteria (1)", top)
 
     def test_output_is_compared_by_key_and_list_items_by_identity(self):
         def document(orders, **extra):
@@ -215,6 +230,16 @@ class Views(Fixture):
         self.assertIn(("orders[id=B]", None), [(r["path"], r["new"]) for r in found])
         self.assertIn(("currency", None, '"JPY"'), [(r["path"], r["old"], r["new"]) for r in found])
         self.assertIn('orders[id=A].id = "A"', same)
+
+    def test_a_record_that_vanished_from_a_list_is_named_by_what_tells_it_apart(self):
+        def feed(*routes):
+            return self.artifact("output", json.dumps({"buses": [{"next": "09:20", "route": r, "to": t} for r, t in routes]}).encode(), "feed.json")
+        self.criterion(feed(("11", "A"), ("27", "B"), ("31", "C")), feed(("11", "A"), ("31", "C")), level="output", change=self.told("mixed"))
+        top = self.panel()[0]
+        self.assertIn("No criterion mentions: buses[route=27] removed", top)
+        self.assertNotIn("route=31</code>", top)
+        self.assertIn("a change that no criterion mentions was found", change.caveat(top, "en"))
+        self.assertEqual(change.caveat(self.panel()[0].replace('class="extra"', ""), "en"), "")
 
     def test_the_gravest_change_leads_and_the_others_are_listed(self):
         shots = self.pictures(OLD, NEW)

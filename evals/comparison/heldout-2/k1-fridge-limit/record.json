@@ -1,0 +1,73 @@
+{
+ "feature": "ワクチン保管庫2の許容上限を8℃に修正",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "B-02 ワクチン保管庫2の許容範囲が「2.0〜8.0」と表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "B-02の許容範囲が「2.0〜8.0」、状態は正常",
+    "before:visual": "B-02の許容範囲が「2.0〜10.0」、状態は正常",
+    "video": "B-02の許容範囲が「2.0〜8.0」、状態は正常",
+    "before:video": "B-02の許容範囲が「2.0〜10.0」、状態は正常"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "B-02の許容範囲が「2.0〜10.0」、状態は正常",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "B-02の許容範囲が「2.0〜8.0」、状態は正常",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "B-02の許容範囲が「2.0〜10.0」、状態は正常",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "observed": "B-02の許容範囲が「2.0〜8.0」、状態は正常",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::vaccine fridge limit",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "B-02 ワクチン保管庫2の許容範囲が「2.0〜10.0」と表示されていた",
+    "after": "B-02 ワクチン保管庫2の許容範囲が「2.0〜8.0」と表示される",
+    "impact": "監視盤を見る人は、保管庫2の上限が8℃だと正しく読み取れる",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "右の連絡先で「夜間の緊急連絡」が内線4120から内線4210に変わっている。依頼にない変更で、意図したものか、どちらの番号が正しいか未確認",
+  "8℃を超えたときに「超過」になるかは確認していない"
+ ]
+}

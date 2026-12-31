@@ -530,7 +530,7 @@ def render_summary(out, record, evaluation, broken, gate, digest, lang, use_case
         navigation,
         f'<section class="concl {tone}"><div class="icon" aria-hidden="true">{ICON[tone]}</div><div>'
         f'<h2 class="label" id="conclusion">{esc(t["conclusion"])}</h2><p class="tone">{esc(t[tone])}</p>'
-        f'<p>{esc(lead)}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p>{profile_scope(meta, t)}</div></section>',
+        f'<p>{esc(lead + change_view.caveat(change, lang))}</p>{follow_up}<p class="scope">{esc(t["scope"])}</p>{profile_scope(meta, t)}</div></section>',
         change, changes, overview(record, tally, t),
         pending_html,
         criteria_table(record, evaluation, t),
