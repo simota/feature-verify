@@ -33,7 +33,8 @@ def commit(repo, files, message):
     for path in repo.iterdir():
         if path.name != ".git":
             shutil.rmtree(path) if path.is_dir() else path.unlink()
-    shutil.copytree(files, repo, dirs_exist_ok=True)
+    # Fresh timestamps: git takes a file of the same size and time as unchanged and would leave it out of the commit.
+    shutil.copytree(files, repo, dirs_exist_ok=True, copy_function=shutil.copyfile)
     (repo / ".gitignore").write_text("out/\n")
     git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     sh(*git, "add", "-A")

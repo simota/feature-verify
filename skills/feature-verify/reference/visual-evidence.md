@@ -133,7 +133,9 @@ recompute their differences.
   `impact` names. A gain with a cost is `mixed`: say the cost. Use `unchanged`
   for a criterion that checks nothing else moved
 - `absent` is `before` for something new and `after` for something removed: it
-  did not exist on that side, which a missed capture never means
+  did not exist on that side, which a missed capture never means. For a part of
+  a screen that both sides have, the page draws the place it was added to or
+  removed from
 - Write only what the evidence shows. The first criterion on the page is a
   failed one, then `worsened`, `mixed`, `improved`, `unchanged`
 
@@ -141,7 +143,7 @@ How a change is drawn follows from its evidence; there is nothing to choose:
 
 | Evidence | Shown as |
 |---|---|
-| `absent` | The side that has it, large, and what the same steps show on the other |
+| `absent`, and nothing in common between the screens | The side that has it, large, and what the same steps show on the other |
 | `perf` | Both medians and every sample on one axis per metric |
 | `output` | The JSON keys (list items matched by `id`, `key`, `name` or `code`) or lines that differ |
 | A use case whose steps differ | Both paths with their screens; a repeated round once, with its count |
@@ -169,7 +171,7 @@ language, time zone, theme, motion, fonts and browser. Then:
 
 - elements are paired by text and role, so a section pushed down by an insertion
   is listed as moved, not changed; what stayed the same is counted and named
-- a change whose texts no criterion mentions is shown as beyond the criteria.
+- a change whose texts no criterion mentions is marked "No criterion mentions this".
   Read each one. Name it in `limitations` with whether it was intended, or make
   it a criterion in a new output directory
 - the gate refuses a pair taken under different conditions, unless the criterion

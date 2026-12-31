@@ -9,7 +9,8 @@ sits between a header and a footer band.
 Footage pacing (`clip_pace`): the first and last frames are held; an interval too short to follow plays
 at 0.75x or 0.5x; a stretch in which the picture does not change is shortened; an empty page before the
 first content is skipped. Everything else plays at its recorded speed, and the picture says when its
-speed is not the recorded one.
+speed is not the recorded one. Recordings compared in one scene share one rate with nothing shortened or
+skipped (`shared_pace`), so the seconds of both sides mean the same.
 
 ffmpeg with libx264, subtitles/libass and fonts for the text is required; every call is bounded.
 """

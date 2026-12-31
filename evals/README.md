@@ -13,4 +13,9 @@ finished run that can be decided mechanically or with one yes/no question.
   provider. Do it only on request, with the requester's own key and a named
   model, and keep every result, passed or not, under `evals/runs/` with the
   model, the date and the commit of the skill text
+- `evals/comparison/` checks something else: whether a reader understands a
+  finished report. `build.py` makes real reports from small apps, `view.cjs`
+  shows them to a reader and logs each operation, and `key.json` holds the five
+  questions, the answers and the targets. `heldout/` is for the final comparison
+  only; tune on `dev/`
 - A pass is evidence for that model, those cases and that date only

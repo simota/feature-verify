@@ -825,7 +825,7 @@ padding:12px 16px}.side nav{flex-direction:row;flex-wrap:wrap}.side-label{flex-b
 .mobile-jump select{flex:1;max-width:100%}.side nav a{white-space:normal}}
 @media screen and (max-width:720px){:root{--top:0px}.top{position:static;height:auto}
 .top-in{height:auto;padding:12px 16px;flex-wrap:wrap;gap:12px}.brand{flex:1 1 100%}.brand-t b{white-space:normal}
-.tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}.tools .btn{min-height:44px;white-space:normal;padding-inline:4px;font-size:.8rem}
+.tools{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}.tools .btn{min-height:44px;white-space:nowrap;padding-inline:2px;font-size:.72rem}
 main{padding-top:20px}.side{padding:8px}.side nav{gap:4px}.side nav a{min-height:44px}
 .compare{grid-template-columns:1fr}.cmp-col.after{border-left:0;border-top:1px solid var(--line)}
 .hero-main{gap:10px}.hero-icon{width:32px;height:32px;font-size:18px}

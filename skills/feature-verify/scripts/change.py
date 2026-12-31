@@ -26,7 +26,7 @@ import re
 
 import imagediff
 from pairing import condition_gaps, element_changes, picture_changes, placed, read_layout
-from vrecord import EFFECTS, IMAGE_KINDS, MEDIA_LEVELS, STATES, finite_number, safe_artifact_path
+from vrecord import EFFECTS, IMAGE_KINDS, MEDIA_LEVELS, STATES, case_matches, finite_number, safe_artifact_path
 
 LAYOUT_SHARE = 0.5       # this much of a screen rebuilt: cutting out one place would mislead
 LISTED = 6               # detected changes named; the rest are counted
@@ -39,57 +39,57 @@ NOISE, NOISE_SHARE = 40, 0.0005
 
 TEXT = {
     "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "others": "ほかの変化", "found": "画面で見つかった変化",
-           "found_items": "出力で見つかった変化", "found_numbers": "測った値", "found_flow": "手順の違い", "kept": "変わっていないこと", "trust": "この比較の信用度",
+           "found_items": "出力で見つかった変化", "kept": "変わっていないこと", "trust": "この比較の信用度",
            "limits": "確認していないこと・注意", "effects": {"improved": "良くなった", "worsened": "悪くなった", "mixed": "良い面と悪い面", "unchanged": "変わらない"},
-           "failed": "基準を満たしていない", "extra": "要確認", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", "where": "画面のどこか",
+           "failed": "基準を満たしていない", "extra": "要確認", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
            "added": "「{name}」が加わった", "removed": "「{name}」がなくなった", "text": "「{old}」→「{new}」", "in": "{place}: ", "times": "（{n}か所）", "times_in": "（{n}か所: {rows}）",
            "style": "「{name}」の見た目が変わった", "resized": "「{name}」の大きさが {old} → {new} px に変わった", "pixels": "上から{at}%の位置で表示が変わった",
            "band_added": "上から{at}%の位置に高さ{h}pxの部分が加わった", "band_removed": "上から{at}%の位置にあった高さ{h}pxの部分がなくなった",
            "contains": "（{items}）", "more": "ほか{n}件", "unexplained": "受け入れ基準にない変化", "noted": "受け入れ基準にない変化", "here_added": "ここに加わる", "here_removed": "ここにあった",
            "kept_headings": "{names}の内容は同じ", "kept_count": "画面の文言{all}項目のうち{n}項目が一致", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
            "down": "下", "up": "上", "right": "右", "left": "左", "kept_rows": "画面の高さの{n}%は同じ表示", "kept_ac": "変わらないことを確かめた: {statement}",
-           "kept_unknown": "この比較からは分かりません", "kept_all_items": "ほかの値は同じ", "kept_items": "{n}項目の値は同じ（{names}）", "kept_result": "最後の結果は同じ: {names}", "kept_none": "変わっていない項目はありません",
+           "kept_unknown": "この比較からは分かりません", "kept_items": "{n}項目の値は同じ（{names}）", "kept_result": "最後の結果は同じ: {names}", "kept_none": "変わっていない項目はありません",
            "kept_absent": "片方にしかないため、画面どうしの一致は比べられません",
            "real_test": "実際の画面を同じテスト・同じ操作で撮影", "real": "どちらも実際の画面。撮影したテストが同じとは記録されていない", "real_output": "どちらも実際に実行した出力",
            "real_perf": "どちらも実測値。同じマシンで変更前{b}回・変更後{h}回、中央値を比較", "real_flow": "どちらも同じテストで実際に操作した記録", "real_mixed": "どちらも実測値だが、測ったマシンが違う",
            "same_conditions": "条件も同じ（{names}）", "gaps": "そろっていない条件: {names}", "no_conditions": "撮影条件は記録されていない（画像の幅は{w}px → {h}px）",
            "repeat_same": "撮り直しても同じ画面", "repeat_differs": "変更後を撮り直すと{n}か所が変わる。変更ではない揺れを含む可能性がある",
-           "proof": "テストは変更を見分けている（変更前のコードでは失敗: {message}）", "proof_plain": "テストは変更を見分けている（変更前のコードでは失敗、変更後は成功）", "no_proof": "変更前後の違いを見分けるテストの記録はない",
+           "proof": "テストは変更を見分けている（変更前のコードでは失敗: {message}）", "proof_broke": "テストは変更を見分けている（変更前のコードでは成功、変更後は失敗）", "elsewhere": "ほか{n}か所は、ほかの基準の変化", "others_n": "ほかの変化（{n}件）", "proof_plain": "テストは変更を見分けている（変更前のコードでは失敗、変更後は成功）", "no_proof": "変更前後の違いを見分けるテストの記録はない",
            "same": "画面の見た目に差はありません", "same_why": "変わったのは動きや値です。テストが見た違い:", "passed": "成功", "failed_test": "失敗", "wrong": "変更後のテストも失敗している",
            "apart": "同じ操作で開く画面が、共通する文言のない別の画面になっている", "absent_before": "変更前には存在しなかった", "absent_after": "変更後には存在しない", "absent_note": "撮り忘れではなく、存在しなかったと記録されています。画像は同じ操作をしたときの画面です。",
-           "missing": "撮影されていません。存在しなかったのかは記録されていないので、比較は成り立ちません", "broken": "証拠が変更されたため表示しません", "undecodable": "切り出せない形式のため全体を表示しています",
+           "missing": "撮影されていません。存在しなかったのかは記録されていないので、比較は成り立ちません", "undecodable": "切り出せない形式のため全体を表示しています",
            "unlike": "画面幅が違うため、変化の場所は比べていません（{b}px → {h}px）", "flow_count": "画面の移動 {b}回 → {h}回、操作 {bs}回 → {hs}回", "round": "この{n}画面を{k}回くり返す", "steps": "手順", "end": "完了",
            "time_count": "操作してから画面が落ち着くまで 約{b}秒 → 約{h}秒", "time_note": "録画の静止画から求めた値で、誤差は約±{step}秒", "seconds": "約{s}秒", "at": "{s}秒後", "settled": "表示完了", "waiting": "まだ変わる",
-           "metric_down": "減った", "metric_up": "増えた", "metric_flat": "同じ", "better": "良化", "worse": "悪化", "within": "許容内", "median_of": "中央値、{n}回", "output_same": "出力は変更前と同じです",
+           "metric_down": "減った", "metric_up": "増えた", "metric_flat": "同じ", "better": "良化", "worse": "悪化", "within": "許される悪化は{allowed}まで（範囲内）", "median_of": "中央値、{n}回", "output_same": "出力は変更前と同じです",
            "item_added": "追加", "item_removed": "削除", "item_changed": "変更", "absent_value": "なし", "types": {"str": "文字列", "int": "数値", "float": "数値", "bool": "真偽値", "NoneType": "null", "list": "配列", "dict": "オブジェクト"},
            "limit_more": "ほか{n}件は検証レポートに記載", "conditions": {"viewport": "画面", "pixel_ratio": "画素密度", "language": "言語", "time_zone": "時刻帯", "theme": "テーマ", "motion": "動きの設定", "fonts": "フォントの読み込み", "browser": "ブラウザー"},
-           "sep": "、", "map": "。左の図は画面全体での位置", "scale": "同じ倍率で切り出し", "whole": "画面全体", "list_note": "影響の重い順", "detail": "証拠と詳細", "no_limits": "記録なし", "location": "場所: {place}", "to": " → "},
+           "sep": "、", "map": "。左の図は画面全体での位置", "scale": "同じ倍率で切り出し", "whole": "画面全体", "list_note": "影響の重い順", "location": "場所: {place}", "to": " → "},
     "en": {"title": "What changed", "before": "Before", "after": "After", "impact": "Effect", "others": "Other changes", "found": "Changes found on the screen",
-           "found_items": "Changes found in the output", "found_numbers": "Measured values", "found_flow": "Difference in steps", "kept": "What did not change", "trust": "How far to trust this comparison",
+           "found_items": "Changes found in the output", "kept": "What did not change", "trust": "How far to trust this comparison",
            "limits": "Not checked, or to note", "effects": {"improved": "Better", "worsened": "Worse", "mixed": "Better and worse", "unchanged": "No change"},
-           "failed": "Requirement not met", "extra": "Check", "extra_say": "No criterion mentions: {items}", "original": "Original picture", "where": "Where on the screen",
+           "failed": "Requirement not met", "extra": "Check", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
            "added": "“{name}” was added", "removed": "“{name}” is gone", "text": "“{old}” → “{new}”", "in": "{place}: ", "times": " ({n} places)", "times_in": " ({n} places: {rows})",
            "style": "“{name}” looks different", "resized": "“{name}” went from {old} to {new} px", "pixels": "The display changed {at}% down the screen",
            "band_added": "A part {h} px high was added {at}% down the screen", "band_removed": "A part {h} px high, {at}% down the screen, is gone",
            "contains": " ({items})", "more": "{n} more", "unexplained": "No criterion mentions this", "noted": "No criterion mentions this", "here_added": "Added here", "here_removed": "Was here",
            "kept_headings": "{names} hold the same content", "kept_count": "{n} of the {all} texts on the screen are the same", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
            "down": "down", "up": "up", "right": "right", "left": "left", "kept_rows": "{n}% of the screen's height looks the same", "kept_ac": "Checked to be unchanged: {statement}",
-           "kept_unknown": "This comparison does not tell", "kept_all_items": "Every other value is the same", "kept_items": "{n} values are the same ({names})", "kept_result": "The final result is the same: {names}", "kept_none": "Nothing stayed the same",
+           "kept_unknown": "This comparison does not tell", "kept_items": "{n} values are the same ({names})", "kept_result": "The final result is the same: {names}", "kept_none": "Nothing stayed the same",
            "kept_absent": "It exists on one side only, so the screens cannot be matched",
            "real_test": "Both are real screens, captured by the same steps of the same test", "real": "Both are real screens; the record does not say that one test captured both", "real_output": "Both are the output of real runs",
            "real_perf": "Both are measured on the same machine: {b} runs before and {h} after, medians compared", "real_flow": "Both were recorded while the same test operated the app", "real_mixed": "Both are measured, but on different machines",
            "same_conditions": "Captured under the same conditions ({names})", "gaps": "Conditions that differ: {names}", "no_conditions": "Capture conditions were not recorded (picture width {w} px → {h} px)",
            "repeat_same": "Capturing the after screen again gave the same picture", "repeat_differs": "Capturing the after screen again changes {n} places, so some differences may not come from the change",
-           "proof": "The test tells the two apart (it fails on the old code: {message})", "proof_plain": "The test tells the two apart (it fails on the old code and passes on the new)", "no_proof": "No test was shown to fail before the change",
+           "proof": "The test tells the two apart (it fails on the old code: {message})", "proof_broke": "The test tells the two apart (it passes on the old code and fails on the new)", "elsewhere": "{n} more belong to other criteria", "others_n": "Other changes ({n})", "proof_plain": "The test tells the two apart (it fails on the old code and passes on the new)", "no_proof": "No recorded test tells the old code from the new",
            "same": "The screens look the same", "same_why": "The change is in behaviour or values. What the test saw:", "passed": "passed", "failed_test": "failed", "wrong": "The test fails after the change too",
            "apart": "The same steps open another screen, with no text in common", "absent_before": "Did not exist before the change", "absent_after": "Does not exist after the change", "absent_note": "Not a missed capture: the record says it does not exist. The picture shows the screen after the same steps.",
-           "missing": "Not captured. The record does not say it did not exist, so there is no comparison", "broken": "Not shown: the evidence changed since it was captured", "undecodable": "Shown whole: this format cannot be cut",
+           "missing": "Not captured. The record does not say it did not exist, so there is no comparison", "undecodable": "Shown whole: this format cannot be cut",
            "unlike": "The screen widths differ, so places were not compared ({b} px → {h} px)", "flow_count": "Screen changes {b} → {h}, actions {bs} → {hs}", "round": "These {n} screens, {k} times", "steps": "Steps", "end": "Done",
            "time_count": "From the action until the screen settles: about {b} s → about {h} s", "time_note": "Read from stills of the recordings, within about ±{step} s", "seconds": "about {s} s", "at": "after {s} s", "settled": "Settled", "waiting": "Still changing",
-           "metric_down": "down", "metric_up": "up", "metric_flat": "same", "better": "better", "worse": "worse", "within": "within budget", "median_of": "median of {n}", "output_same": "The output is the same as before",
+           "metric_down": "down", "metric_up": "up", "metric_flat": "same", "better": "better", "worse": "worse", "within": "within the allowed {allowed}", "median_of": "median of {n}", "output_same": "The output is the same as before",
            "item_added": "added", "item_removed": "removed", "item_changed": "changed", "absent_value": "absent", "types": {"str": "text", "int": "number", "float": "number", "bool": "true/false", "NoneType": "null", "list": "list", "dict": "object"},
            "limit_more": "{n} more in the verification report", "conditions": {"viewport": "screen", "pixel_ratio": "pixel ratio", "language": "language", "time_zone": "time zone", "theme": "theme", "motion": "motion", "fonts": "font loading", "browser": "browser"},
-           "sep": ", ", "map": ". The picture on the left shows where on the whole screen", "scale": "cut out at one scale", "whole": "Whole screen", "list_note": "Gravest first", "detail": "Evidence and details", "no_limits": "None recorded", "location": "Where: {place}", "to": " → "},
+           "sep": ", ", "map": ". The picture on the left shows where on the whole screen", "scale": "cut out at one scale", "whole": "Whole screen", "list_note": "Gravest first", "location": "Where: {place}", "to": " → "},
 }
 
 CSS = """
@@ -110,7 +110,7 @@ CSS = """
 .chg-mark{position:absolute;outline:2.5px solid #d6006f;outline-offset:3px;border-radius:2px}
 .chg-mark.gone{outline-style:dashed}.chg :is(.chg-flow,.chg-pics,.chg-num) p{margin:0}.chg-diff{margin:0}
 .chg-mark.left i{left:auto;right:calc(100% + 5px)}.chg-mark i{position:absolute;left:calc(100% + 5px);top:-4px;min-width:19px;height:19px;border-radius:10px;background:#d6006f;color:#fff;font:700 12px/19px sans-serif;text-align:center}
-.chg-mark i b{font-weight:600;padding:0 8px 0 5px}.chg-mark i:has(b){padding-left:7px}.chg-mark i{white-space:nowrap}
+.chg-mark i b{font-weight:600;padding:0 8px 0 5px}.chg-mark i:has(b){padding-left:7px}.chg-mark i{white-space:nowrap}.chg-mark.bare i{display:none}.chg-mark.over i{left:-4px;right:auto;top:auto;bottom:calc(100% + 6px)}
 .chg-here{position:absolute;left:0;right:0;border-top:2.5px dashed #d6006f}.chg-here i{position:absolute;right:8px;top:3px;background:#d6006f;color:#fff;font:700 12px/1.6 var(--sans);padding:0 8px;border-radius:4px}
 .chg-gap{margin:0;padding:18px 14px;color:#374151;font-size:.92rem}.chg-where{display:flex;gap:12px;align-items:center;margin:0;font-size:.85rem;color:var(--cm)}
 .chg-map{position:relative;flex:none;width:130px;overflow:hidden;border:1px solid var(--cl);background:#fff}.chg-map img{display:block;width:100%;height:auto;opacity:.6;border:0;border-radius:0}
@@ -178,11 +178,12 @@ class Panel:
         self.runs = {r["id"]: r for r in record.get("runs", [])}
         self.layouts = {a["describes"]: a for a in record["artifacts"] if a.get("describes") and a["id"] not in broken}
         self.pairs = {}
-        said = [c.get("statement", "") for c in record["criteria"]]
-        for c in record["criteria"]:
-            said += [*c.get("expected", {}).values(), *(o.get("observed", "") for o in c.get("observations", [])),
-                     *(str(v) for v in c.get("change", {}).values())]
-        self.said = squash(" ".join(said))
+        # What is written about each criterion: a change on the screen belongs to the criterion that mentions it.
+        self.written = {c["id"]: squash(" ".join([c.get("statement", ""), *c.get("expected", {}).values(),
+                                                  *(o.get("observed", "") for o in c.get("observations", [])),
+                                                  *(str(v) for v in c.get("change", {}).values())])) for c in record["criteria"]}
+        self.said = squash(" ".join(x for c in record["criteria"] for x in [
+            c.get("statement", ""), *c.get("expected", {}).values(), *(o.get("observed", "") for o in c.get("observations", []))]))
         self.noted = squash(" ".join(record.get("limitations", []) + record.get("decisions", [])))
 
     # --- evidence -----------------------------------------------------------------------------------------
@@ -223,13 +224,28 @@ class Panel:
                 change["tag"] = self.coverage(change)
         return self.pairs[key]
 
+    @staticmethod
+    def mentions(said, texts):
+        """Whether SAID holds one of TEXTS, or quotes three characters or more that one of them contains."""
+        quoted = [a or b or c for a, b, c in re.findall("「([^」]{3,})」|“([^”]{3,})”|\"([^\"]{3,})\"", said)]
+        return any(x in said or any(q in x for q in quoted) for x in texts)
+
+    def owned(self, c, change):
+        texts = [change["from"], change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / ")]
+        return self.mentions(self.written[c["id"]], [x for x in map(squash, texts) if len(x) > 1])
+
+    def relevant(self, c, found, lead):
+        """The changes one of several criteria is about; the leading one also shows what no criterion mentions."""
+        own = [x for x in found["changes"] if self.owned(c, x)] if len(self.record["criteria"]) > 1 else []
+        return [x for x in found["changes"] if x in own or (lead and x["tag"])] if own else found["changes"]
+
     def coverage(self, change):
         """"unexplained" when nothing written about the change mentions it, "noted" when only a limitation does."""
         texts = [change["to"]] if change["kind"] == "text" else change["texts"]
         texts = [x for x in map(squash, texts) if len(x) > 1]
         if not texts or change["kind"] in ("style", "pixels"):
             return ""
-        if any(x in self.said for x in texts):
+        if self.mentions(self.said, texts):
             return ""
         return "noted" if any(x in self.noted for x in texts) else "unexplained"
 
@@ -240,7 +256,9 @@ class Panel:
         result, absent = self.evaluation[c["id"]], c.get("change", {}).get("absent")
         level = next((l for l in MEDIA_LEVELS if any(o["level"] == l for o in c.get("observations", []))), None)
         pictures = self.shown(c, level) if level else {}
-        if absent and level:
+        both = all(pictures.get(s) and pictures[s]["kind"] in IMAGE_KINDS for s in STATES)
+        shared = (self.difference(pictures["before"], pictures["after"])["found"] or {}).get("kept") if both else 0
+        if absent and level and not shared:        # a part missing from a screen both sides have is drawn in its place
             return ("new" if absent == "before" else "gone"), pictures
         details = [d for rows in result.get("perf", []) for d in rows or () if d.get("base") and d.get("head")]
         if details:
@@ -465,8 +483,9 @@ class Panel:
         lead = self.focus(c, changes)
         (old, new), here = self.windows(lead, before, after)
         marks = [[], []]
+        shown = self.relevant(c, self.difference(before, after)["found"], not compact)
         for n, change in enumerate(changes, 1):
-            if n > LISTED and change is not lead:
+            if change is not lead and (n > LISTED or change not in shown):
                 continue
             for side, (state, window) in enumerate((("before", old), ("after", new))):
                 pieces = change["boxes"] if change.get("ghosts") else [change[state]] if change.get(state) else []
@@ -475,7 +494,9 @@ class Panel:
                     marks[side] += [self.mark(box, window, n, label=short(rows[k], 16) if rows else "") for k, box in enumerate(pieces)]
                 elif change.get("ghosts"):
                     absent = self.t["here_added" if change["kind"] == "added" else "here_removed"]
-                    marks[side] += [self.mark(box, window, n, " gone", absent) for box in change["ghosts"]]
+                    # Added pieces would sit where others now are, so only the first is labelled, above it.
+                    over = len(change["ghosts"]) == 1 or change["kind"] == "added"
+                    marks[side] += [self.mark(box, window, n, (" gone over" if k == 0 else " gone bare") if over else " gone", absent) for k, box in enumerate(change["ghosts"])]
         if here:
             side, line = here
             window = (old, new)[side]
@@ -690,7 +711,7 @@ class Panel:
             allowed = f'{"−" if d["direction"] == "higher" else "+"}{percent(d["max_regression"])}'
             tag = f'<span class="chg-tag{" alert" if d["status"] == "failed" else ""}">{esc(verdict)}</span>' if verdict else ""
             parts.append(f'<div><h4><code>{esc(d["metric"])}</code><span>{esc(change_percent(d.get("change")))} {esc(way)}</span>{tag}'
-                         f'<span class="note">{esc(self.t["median_of"].format(n=min(len(d["base"]), len(d["head"]))))} · {esc(self.t["within"] if d["status"] == "ok" else d["status"])} {esc(allowed)}</span></h4>{"".join(bars)}</div>')
+                         f'<span class="note">{esc(self.t["median_of"].format(n=min(len(d["base"]), len(d["head"]))))} · {esc(self.t["within"].format(allowed=allowed) if d["status"] == "ok" else d["status"] + " " + allowed)}</span></h4>{"".join(bars)}</div>')
         return f'<div class="chg-num">{"".join(parts)}</div>'
 
     def moved_metric(self, d):
@@ -806,15 +827,18 @@ class Panel:
                 say += t["times"].format(n=change["count"]) if not rows else t["times_in"].format(n=change["count"], rows=t["sep"].join(rows[:3] + more))
         return say + (t["times"].format(n=change["count"]) if change["kind"] == "text" and change["count"] > 1 else "")
 
-    def found_lines(self, pictures):
+    def found_lines(self, pictures, c, lead=True):
         found = self.difference(pictures["before"], pictures["after"])["found"]
-        lines = []
+        lines, shown = [], self.relevant(c, found, lead)
         for n, change in enumerate(found["changes"], 1):
             change["at"] = round(100 * (change.get("after") or change.get("before"))[1] / max(1, pictures["after"]["height"]))
-            if n <= LISTED:
+            if n <= LISTED and change in shown:
                 tag = f'<span class="chg-tag{" alert" if change["tag"] == "unexplained" else ""}">{esc(self.t[change["tag"]])}</span>' if change["tag"] else ""
                 lines.append(f'<li><span class="n">{n}</span>{esc(self.say(change))}{tag}</li>')
-        hidden = found["changes"][LISTED:]
+        elsewhere = sum(1 for x in found["changes"] if x not in shown and not x["tag"])
+        if elsewhere:
+            lines.append(f'<li>{esc(self.t["elsewhere"].format(n=elsewhere))}</li>')
+        hidden = [x for x in found["changes"][LISTED:] if x in shown]
         if hidden:
             alarm = [c for c in hidden if c["tag"] == "unexplained"]
             lines += [f'<li><span class="n">!</span>{esc(self.say(c))}<span class="chg-tag alert">{esc(self.t["unexplained"])}</span></li>' for c in alarm]
@@ -902,12 +926,23 @@ class Panel:
         red = next((r for r, status in tests if r and status == "ok"), None)
         if red and kind != "same":
             lines.append(("y", t["proof"].format(message=short(red["message"], 90)) if red.get("message") and self.tellable(red["message"]) else t["proof_plain"]))
+        elif self.broke(c):
+            red = True
+            lines.append(("y", t["proof_broke"]))
         elif tests and not any(r for r, _ in tests):
             lines.append(("w", t["no_proof"]))
         good = [x for m, x in lines if m == "y"]
         if pictures and len(good) > 2:       # the three facts of one capture read as one line
             lines = [("y", t["sep"].join(good[:-1] if red and kind != "same" else good))] + ([("y", good[-1])] if red and kind != "same" else []) + [x for x in lines if x[0] != "y"]
         return lines
+
+    def broke(self, c):
+        """Whether a test of C passed at the base and failed at the head: it tells the two apart as well."""
+        def seen(label, status, name):
+            return any(case["status"] in status and case_matches(name, case) for r in self.record.get("runs", []) if r.get("label") == label
+                       for case in r.get("junit", {}).get("cases", []))
+        names = [x["test"] for x in c.get("checks", []) if "test" in x]
+        return any(seen("base", ("passed",), n) and seen("head", ("failed", "error"), n) for n in names)
 
     def repeat(self, art):
         """How many places another head run's capture of the same screen differs in; None without one."""
@@ -937,7 +972,7 @@ class Panel:
             parts += f'<span class="chg-eff {change["effect"]}">{esc(self.t["effects"][change["effect"]])}</span>'
         return parts
 
-    def words(self, c):
+    def words(self, c, first=True):
         """The recorded change in words; a record without one falls back to what the reviewers observed."""
         change = c.get("change")
         if change:
@@ -951,7 +986,7 @@ class Panel:
                     rows.append((mark, state, said, cls))
             rows = rows or [("a", "after", c.get("statement", ""), "now")]
         kind, material = self.view(c)
-        if kind in ("spot", "layout"):
+        if first and kind in ("spot", "layout"):
             extra = [x for x in self.difference(material["before"], material["after"])["found"]["changes"] if x["tag"]]
             if extra:
                 said = " / ".join(self.say(x) for x in extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")
@@ -965,9 +1000,9 @@ class Panel:
         visual, lines, title = "", [], t["found"]
         if kind == "spot":
             visual = self.spot(c, material, compact=not lead)[0]
-            lines = self.found_lines(material)
+            lines = self.found_lines(material, c, lead)
         elif kind == "layout":
-            visual, lines = self.whole(material), self.found_lines(material)
+            visual, lines = self.whole(material), self.found_lines(material, c, lead)
         elif kind == "whole":
             sizes = [material[s].get("width") for s in STATES]
             visual = self.whole(material, marks=False)
@@ -1002,7 +1037,7 @@ class Panel:
             pictures = self.shown(c, "visual")         # what is there once settled, next to how long it took
             pair = self.difference(pictures["before"], pictures["after"]) if all(pictures.values()) else {}
             if (pair.get("found") or {}).get("changes"):
-                lines = [x.replace('<span class="n">', '<span class="m" hidden>') for x in self.found_lines(pictures)]
+                lines = [x.replace('<span class="n">', '<span class="m" hidden>') for x in self.found_lines(pictures, c, lead)]
         elif kind == "tests":
             visual = self.same(c, {}) if any(r for r, _ in self.test_lines(c)) else ""
         wide = kind in ("layout", "whole", "apart", "flow", "time")
@@ -1043,14 +1078,14 @@ class Panel:
         lead, rest = shown[0], shown[1:]
         others = ""
         if rest:
-            others = (f'<section><h3>{esc(t["others"])}</h3><ul>' + "".join(
+            others = (f'<section><h3>{esc(t["others_n"].format(n=len(rest)))}</h3><ul>' + "".join(
                 f'<li><span class="m" aria-hidden="true">•</span><a href="#change-{esc(c["id"])}">{esc(short(c.get("change", {}).get("after") or c.get("statement", ""), 60))}</a> {self.effect(c)}</li>'
                 for c in rest[:6]) + (f'<li>{esc(t["more"].format(n=len(rest) - 6))}</li>' if len(rest) > 6 else "") + "</ul></section>")
         body = self.body(lead, True).replace('<div class="chg-info">', f'<div class="chg-info">{others}', 1)
         top = (f'<section class="chg" id="change" aria-labelledby="change-title"><h2 class="chg-t" id="change-title">{esc(t["title"])} {self.effect(lead)}</h2>'
                f'{self.words(lead)}{body}</section>')
         more = "".join(f'<li class="chg-card" id="change-{esc(c["id"])}"><h3 class="chg-t"><a href="{esc(self.link(c))}">{esc(c["id"])}</a> {self.effect(c)}</h3>'
-                       f'{self.words(c)}{self.body(c, False)}</li>' for c in rest)
+                       f'{self.words(c, False)}{self.body(c, False)}</li>' for c in rest)
         listed = (f'<section class="chg chg-list"><h2 id="changes">{esc(t["others"])} <span class="note">{esc(t["list_note"])}</span></h2>'
                   f'<ol class="chg-more">{more}</ol></section>') if more else ""
         return top, listed

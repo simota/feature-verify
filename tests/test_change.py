@@ -74,6 +74,10 @@ class Matching(unittest.TestCase):
         self.assertEqual((gone["kind"], gone["count"], gone["rows"]), ("removed", 2, ["Cable", "Camera"]))
         self.assertEqual(gone["ghosts"], [(200, 40, 80, 16), (200, 120, 80, 16)])
 
+    def test_a_button_taken_from_a_row_leaves_its_place_beside_its_neighbour(self):
+        gone, = self.found(layout(("button", "Copy link", 200, 40), ("button", "Invite", 300, 40)), layout(("button", "Invite", 300, 40)))["changes"]
+        self.assertEqual(gone["ghosts"], [(200, 40, 80, 16)])
+
     def test_without_layouts_rows_of_pixels_are_aligned(self):
         with tempfile.TemporaryDirectory() as name:
             old, new = Path(name, "a.png"), Path(name, "b.png")
@@ -117,7 +121,7 @@ class Fixture(unittest.TestCase):
     def criterion(self, before, after, level="visual", verdict="Verified", **extra):
         cid = f"AC-{len(self.record['criteria']) + 1:03d}"
         self.record["criteria"].append({
-            "id": cid, "statement": "Delivery is shown", "levels": [level], "verdict": verdict,
+            "id": cid, "statement": extra.pop("statement", "Delivery is shown"), "levels": [level], "verdict": verdict,
             "observations": [{"artifact": aid, "level": level, "state": state, "expected": "x", "observed": "x", "matches": True}
                              for state, aid in (("before", before), ("after", after)) if aid], **extra})
         self.evaluation[cid] = {"effective": verdict, "computed": verdict, "checks": [], "levels": {}, "counter": []}
@@ -152,10 +156,10 @@ class Views(Fixture):
     def test_a_change_no_criterion_mentions_is_named(self):
         after = layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120), ("p", "Shipping fee ¥800", 10, 160, {"id": "fee"}))
         before = layout(*HEAD, ("p", "Shipping fee ¥500", 10, 110, {"id": "fee"}))
-        self.criterion(*self.pictures(OLD, NEW, (before, after)), change=self.told(before="No delivery", after="Delivery today is shown"))
+        self.criterion(*self.pictures(OLD, NEW, (before, after)), change=self.told(before="No delivery", after="Delivery today is shown"), statement="Delivery today is shown")
         top = self.panel()[0]
         self.assertIn("No criterion mentions: Orders: “Shipping fee ¥500” → “Shipping fee ¥800”", top)
-        self.record["criteria"][0]["statement"] = "Shipping fee ¥800 and delivery are shown"
+        self.record["criteria"][0]["statement"] = "Shipping fee ¥800 and Delivery today are shown"
         self.assertNotIn("No criterion mentions", self.panel()[0])
 
     def test_pictures_without_a_difference_say_so_and_show_what_the_test_saw(self):
@@ -174,6 +178,31 @@ class Views(Fixture):
         top = self.panel()[0]
         self.assertIn("Not captured", top)
         self.assertNotIn("Did not exist", top)
+
+    def test_a_part_that_is_new_on_a_shared_screen_is_shown_in_its_place(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, NEW_LAYOUT)), change=self.told(absent="before"))
+        top = self.panel()[0]
+        self.assertIn('data-view="spot"', top)
+        self.assertNotIn("Did not exist before the change", top)
+
+    def test_a_test_that_passes_only_on_the_old_code_tells_the_versions_apart(self):
+        cid = self.criterion(*self.pictures(OLD, NEW), change=self.told("worsened"), verdict="Failed", checks=[{"test": "app::csv stays", "run": "RUN-001", "level": "e2e"}])
+        self.evaluation[cid]["checks"] = [("failed", "")]
+        self.assertIn("No recorded test tells", self.panel()[0])
+        for label, status in (("head", "failed"), ("base", "passed")):
+            self.record["runs"].append({"id": label, "label": label, "junit": {"cases": [{"classname": "app", "name": "csv stays", "status": status}]}})
+        self.assertIn("it passes on the old code and fails on the new", self.panel()[0])
+
+    def test_each_criterion_lists_its_own_changes_and_counts_the_rest(self):
+        after = layout(*HEAD[:2], ("p", "Delivery today", 10, 70), ("p", "Last row", 10, 120), ("p", "Shipping fee ¥800", 10, 160, {"id": "fee"}))
+        shots = self.pictures(OLD, NEW, (layout(*HEAD, ("p", "Shipping fee ¥500", 10, 110, {"id": "fee"})), after))
+        self.criterion(*shots, change=self.told("worsened"), statement="Shipping fee ¥800 is charged")
+        self.criterion(*shots, change=self.told(after="Delivery today is shown"), statement="Delivery today is shown")
+        top = self.panel()[0]
+        self.assertIn("Shipping fee ¥500", top)
+        self.assertNotIn("Delivery today” was added", top)
+        self.assertIn("1 more belong to other criteria", top)
+        self.assertIn("Other changes (1)", top)
 
     def test_output_is_compared_by_key_and_list_items_by_identity(self):
         def document(orders, **extra):

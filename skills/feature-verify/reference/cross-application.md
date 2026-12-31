@@ -448,6 +448,9 @@ tests:
   `end_s` after its result was held; leave login and setup outside
 - Use the same viewport, data and steps at base and head, so that the
   before/after movie differs only where the feature does
+- When the change is about waiting, start `start_s` at the same action on both
+  sides, such as the click: the before/after movie starts both there, at one
+  speed, with every wait kept and the seconds shown
 
 ## Save and review each use-case video
 

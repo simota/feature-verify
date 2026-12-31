@@ -209,10 +209,21 @@ def element_changes(before, after, before_size, after_size):
                 return others[table[i]]["box"]
         return None
 
-    def scattered(group, items, table, others):
-        """Where each separate piece of a group would stand on the other side; None for one solid block."""
-        if group[-1] - group[0] == len(group) - 1:
+    def beside(group, items, table, others):
+        """The place of one element taken from or put into a line of others, such as a button between buttons."""
+        x, y, w, h = items[group[0]]["box"]
+        if len(group) > 1:
             return None
+        for i in (group[0] + 1, group[0] - 1):
+            if i in table and items[i]["text"] and min(y + h, items[i]["box"][1] + items[i]["box"][3]) - max(y, items[i]["box"][1]) > h / 2:
+                here, there = items[i]["box"], others[table[i]]["box"]
+                return [(x + there[0] - here[0], y + there[1] - here[1], w, h)]
+        return None
+
+    def scattered(group, items, table, others):
+        """Where each separate piece of a group would stand on the other side; None for a block of its own."""
+        if group[-1] - group[0] == len(group) - 1:
+            return beside(group, items, table, others)
         spots = []
         for i in group:
             at = neighbour(i, table)
