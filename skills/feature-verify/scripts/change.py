@@ -39,7 +39,7 @@ SETTLED = 0.4            # seconds two recordings must settle apart to be a chan
 NOISE, NOISE_SHARE = 40, 0.0005
 
 TEXT = {
-    "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "others": "ほかの変化", "found": "画面で見つかった変化",
+    "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "stayed": "同じ点", "ratio": "{old} と {new} は、どの要素でも {n} 倍の関係で、大小は変わらない", "mapped": "{path} は書き方だけが変わり、値の対応は1対1（{pairs}）", "others": "ほかの変化", "found": "画面で見つかった変化",
            "found_items": "出力で見つかった変化", "kept": "変わっていないこと", "trust": "この比較の信用度",
            "limits": "確認していないこと・注意", "effects": {"improved": "良くなった", "worsened": "悪くなった", "mixed": "良い面と悪い面", "unchanged": "変わらない"},
            "failed": "基準を満たしていない", "extra": "要確認", "caveat": "受け入れ基準にない変化もあります（下の「要確認」）。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
@@ -65,7 +65,7 @@ TEXT = {
            "item_added": "追加", "item_removed": "削除", "item_changed": "変更", "absent_value": "なし", "types": {"str": "文字列", "int": "数値", "float": "数値", "bool": "真偽値", "NoneType": "null", "list": "配列", "dict": "オブジェクト"},
            "limit_more": "ほか{n}件は検証レポートに記載", "conditions": {"viewport": "画面", "pixel_ratio": "画素密度", "language": "言語", "time_zone": "時刻帯", "theme": "テーマ", "motion": "動きの設定", "fonts": "フォントの読み込み", "browser": "ブラウザー"},
            "sep": "、", "map": "。左の図は画面全体での位置", "scale": "同じ倍率で切り出し", "whole": "画面全体", "list_note": "影響の重い順", "location": "場所: {place}", "to": " → "},
-    "en": {"title": "What changed", "before": "Before", "after": "After", "impact": "Effect", "others": "Other changes", "found": "Changes found on the screen",
+    "en": {"title": "What changed", "before": "Before", "after": "After", "impact": "Effect", "stayed": "Same", "ratio": "{new} is {n} times {old} in every element, so their order is the same", "mapped": "{path} only changed its notation, one value for one ({pairs})", "others": "Other changes", "found": "Changes found on the screen",
            "found_items": "Changes found in the output", "kept": "What did not change", "trust": "How far to trust this comparison",
            "limits": "Not checked, or to note", "effects": {"improved": "Better", "worsened": "Worse", "mixed": "Better and worse", "unchanged": "No change"},
            "failed": "Requirement not met", "extra": "Check", "caveat": " Note: a change that no criterion mentions was found; see “Check” below.", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
@@ -193,7 +193,7 @@ class Panel:
         # What is written about each criterion: a change on the screen belongs to the criterion that mentions it.
         self.written = {c["id"]: squash(" ".join([c.get("statement", ""), *c.get("expected", {}).values(),
                                                   *(o.get("observed", "") for o in c.get("observations", [])),
-                                                  *(str(v) for v in c.get("change", {}).values())])) for c in record["criteria"]}
+                                                  *(str(v) for k, v in c.get("change", {}).items() if k != "kept")])) for c in record["criteria"]}
         self.said = squash(" ".join(x for c in record["criteria"] for x in [
             c.get("statement", ""), *c.get("expected", {}).values(), *(o.get("observed", "") for o in c.get("observations", []))]))
         self.noted = squash(" ".join(record.get("limitations", []) + record.get("decisions", [])))
@@ -700,6 +700,7 @@ class Panel:
                 merged[key]["count"] += 1
                 values = ["" if x is MISSING else json.dumps(x, ensure_ascii=False) for x in (old, new)]
                 side = "old" if kind == "item_removed" else "new"
+                merged[key]["values"][".".join(row["path"][:-1])] = (old, new)
                 if types and merged[key]["count"] <= KEPT:             # each old value with its new one, in the same place
                     merged[key]["old"], merged[key]["new"] = (f'{merged[key][state]} / {x}' for state, x in zip(("old", "new"), values))
                 elif types and merged[key]["count"] == KEPT + 1:
@@ -709,9 +710,31 @@ class Panel:
                 merged[key]["path"] = general
                 continue
             show = [None if v is MISSING else json.dumps(v, ensure_ascii=False) for v in (old, new)]
-            entry = {"path": exact, "old": show[0], "new": show[1], "count": 1, "kind": kind, "types": types, "texts": [show[1] or show[0]]}
+            entry = {"path": exact, "old": show[0], "new": show[1], "count": 1, "kind": kind, "types": types, "texts": [show[1] or show[0]],
+                     "values": {".".join(row["path"][:-1]): (old, new)}}
             merged[key if in_all else (exact, kind, None)] = entry
         return list(merged.values()), same
+
+    def steady(self, rows):
+        """What a rewritten field still says: another unit under a new key, or each old value under one new spelling."""
+        lines = []
+        number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+        gone, come = ([r for r in rows if r["kind"] == kind and r["count"] > 1] for kind in ("item_removed", "item_added"))
+        for a in gone:
+            for b in come:
+                pairs = [(a["values"][k][0], b["values"][k][1]) for k in a["values"] if k in b["values"]]
+                if a["values"].keys() != b["values"].keys() or not all(number(x) for p in pairs for x in p) or len({x for x, _ in pairs if x}) < 2:
+                    continue
+                n = next(y / x for x, y in pairs if x)
+                if n > 0 and all(abs(y - x * n) <= 1e-6 * max(abs(y), 1e-9) for x, y in pairs):
+                    lines.append(self.t["ratio"].format(old=a["path"], new=b["path"].split(".")[-1], n=f"{n:.6g}"))
+        for r in rows:
+            if r.get("types"):
+                pairs = list(dict.fromkeys(tuple(json.dumps(x, ensure_ascii=False) for x in p) for p in r["values"].values()))
+                # A value that recurs and always turns into the same one shows the mapping; all different values do not.
+                if len(pairs) < r["count"] and len(pairs) == len({x for x, _ in pairs}) == len({y for _, y in pairs}) <= KEPT and len(pairs) > 1:
+                    lines.append(self.t["mapped"].format(path=r["path"], pairs=self.t["sep"].join(f"{x} → {y}" for x, y in pairs)))
+        return lines
 
     def unasked(self, row):
         """Whether no criterion names a changed key or line; an element of a list goes by its own values."""
@@ -947,6 +970,7 @@ class Panel:
         elif kind == "items" and material:
             same = material[1]
             lines.append(t["kept_items"].format(n=len(same), names=t["sep"].join(self.kept_values(same))) if same else t["kept_none"])
+            lines += self.steady(material[0])
         elif kind in ("flow", "time"):
             pair = self.attempts(c)
             values = [{cp["id"]: cp.get("actual") for cp in a["manifest"]["checkpoints"]} for a in pair]
@@ -1052,7 +1076,8 @@ class Panel:
         """The recorded change in words; a record without one falls back to what the reviewers observed."""
         change = c.get("change")
         if change:
-            rows = [("b", "before", change["before"], "was"), ("a", "after", change["after"], "now"), ("", "impact", change["impact"], "")]
+            rows = [("b", "before", change["before"], "was"), ("a", "after", change["after"], "now"), ("", "impact", change["impact"], ""),
+                    *([("", "stayed", change["kept"], "")] if "kept" in change else [])]
         else:
             rows = []
             for mark, state, cls in (("b", "before", "was"), ("a", "after", "now")):

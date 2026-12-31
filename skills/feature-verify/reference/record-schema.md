@@ -72,7 +72,8 @@ record or reused by a later transaction; file hashes, symlink checks and failure
 cleanup still apply.
 
 A criterion's optional `change` holds `before`, `after` and `impact` (text),
-`effect` (`improved`, `worsened`, `mixed` or `unchanged`) and, when the thing
+`effect` (`improved`, `worsened`, `mixed` or `unchanged`), optionally `kept`
+(what the evidence shows unchanged around it) and, when the thing
 exists on one side only, `absent` (`before` or `after`). It may be revised by a
 later merge, like a verdict, and sets no verdict. A `layout` artifact is the
 JSON `layout_probe.js` wrote beside a picture; `describes` names that picture.

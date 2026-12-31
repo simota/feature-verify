@@ -126,12 +126,17 @@ recompute their differences.
   "before": "The hint asked for 8 characters or more",
   "after": "The hint asks for 12 characters or more",
   "impact": "People signing up see the 12-character rule before they type",
+  "kept": "The other fields, their order and “Create account” are the same",
   "effect": "improved"}}]}
 ```
 
 - `effect` is `improved`, `worsened`, `mixed` or `unchanged`, for the people
   `impact` names. A gain with a cost is `mixed`: say the cost. Use `unchanged`
   for a criterion that checks nothing else moved
+- `kept` names what a reader would fear for and the evidence shows unchanged:
+  the values, options, items and results around the change, by name, not "the
+  rest". For a flow, name what the person still enters and gets. The gate
+  refuses a quoted text that only one of the two screenshots shows
 - `absent` is `before` for something new and `after` for something removed: it
   did not exist on that side, which a missed capture never means. For a part of
   a screen that both sides have, the page draws the place it was added to or

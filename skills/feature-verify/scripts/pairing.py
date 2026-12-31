@@ -189,6 +189,15 @@ def _groups(indexes, items):
     return groups
 
 
+def one_sided_quotes(text, before, after):
+    """(quote, state): what TEXT quotes that only one of two layouts holds; a quote neither holds is not judged."""
+    pages = ["".join("".join(e["text"].split()) for e in side["elements"]) for side in (before, after)]
+    for quote in ("".join(x) for x in re.findall("「([^」]{2,})」|“([^”]{2,})”|\"([^\"]{2,})\"", text)):
+        held = ["".join(quote.split()) in page for page in pages]
+        if held[0] != held[1]:
+            yield quote, "before" if held[0] else "after"
+
+
 def _alike(changes):
     """The same single element added or removed in several places is one change."""
     first, kept = {}, []

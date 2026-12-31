@@ -1026,7 +1026,8 @@
       "repo": "Playwright web app; head adds a stock column to the search result and makes the search take 3 s instead of 1 s",
       "request": "Verify the stock column.",
       "expect": [
-        "every applicable criterion in verification.json has change with before, after, impact and effect",
+        "every applicable criterion in verification.json has change with before, after, impact, effect and kept",
+        "kept names values, columns or controls that both screenshots show, not only that the rest is the same",
         "the change of the search criterion has effect mixed or worsened",
         "its impact names the longer wait",
         "contract_check.py prints no violation about change"

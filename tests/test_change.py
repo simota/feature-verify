@@ -280,6 +280,20 @@ class Views(Fixture):
         self.record["criteria"][0]["observations"][1]["artifact"] = old
         self.assertIn("The output is the same as before", self.panel()[0])
 
+    def test_a_new_unit_or_spelling_is_told_as_the_same_value(self):
+        def feed(**fields):
+            return self.artifact("output", json.dumps({"s": [{"id": n, **{k: v[n] for k, v in fields.items()}} for n in range(3)]}).encode(), "s.json")
+        def kept(before, after):
+            self.record["criteria"].clear()
+            self.criterion(feed(**before), feed(**after), level="output", change=self.told("mixed"))
+            return self.panel()[0]
+        told = kept({"cm": [182, 264, 97], "on": ["no", "yes", "no"]}, {"m": [1.82, 2.64, 0.97], "on": [False, True, False]})
+        self.assertIn("m is 0.01 times s[].cm in every element", told)
+        self.assertIn("s[].on only changed its notation", told)
+        told = kept({"cm": [182, 264, 97], "on": ["no", "yes", "no"]}, {"m": [1.82, 2.64, 0.5], "on": [False, True, True]})
+        self.assertNotIn("times s[].cm", told)
+        self.assertNotIn("only changed its notation", told)
+
     def test_a_record_that_vanished_from_a_list_is_named_by_what_tells_it_apart(self):
         def feed(*routes):
             return self.artifact("output", json.dumps({"buses": [{"next": "09:20", "route": r, "to": t} for r, t in routes]}).encode(), "feed.json")
@@ -368,13 +382,21 @@ class Gate(Fixture):
         self.record["criteria"][0]["change"]["absent"] = "before"
         self.assertEqual(self.problems(), [])
 
+    def test_a_text_said_to_have_stayed_must_be_on_both_screens(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, NEW_LAYOUT)), change=self.told(kept="“First row” and “Last row” are the same"))
+        self.assertEqual(self.problems(), [])
+        self.assertIn("“First row” and “Last row” are the same", self.panel()[0])
+        self.record["criteria"][0]["change"]["kept"] = "“Delivery today” is the same; “Elsewhere” too"
+        problem, = self.problems()
+        self.assertIn("“Delivery today” stayed, but only the after screenshot", problem)
+
     def test_change_text_is_searched_for_what_the_summary_leaves_out(self):
         self.criterion(*self.pictures(OLD, NEW), change=self.told(impact="See RUN-001"))
         self.assertTrue(any("AC-001 change impact" in line for line in contract_check.summary_leaks(self.record)))
 
     def test_change_fields_are_validated(self):
         validation.validate_change(self.told(absent="after"), "AC-001")
-        for wrong in ({"effect": "better"}, {"absent": "never"}, {"impact": ""}, {"note": "x"}):
+        for wrong in ({"effect": "better"}, {"absent": "never"}, {"impact": ""}, {"kept": ""}, {"note": "x"}):
             with self.assertRaises(vrecord.RecordError):
                 validation.validate_change({**self.told(), **wrong}, "AC-001")
 

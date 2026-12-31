@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
                      STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path)
 import diff_profile  # noqa: E402
-from pairing import condition_gaps, read_layout  # noqa: E402
+from pairing import condition_gaps, one_sided_quotes, read_layout  # noqa: E402
 
 PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
@@ -264,7 +264,7 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
 def comparison_problems(record, evaluation, broken, out, named):
     """What would make a reader misread the before/after comparison both reports open with: a change told for
     some criteria only, an effect its own evidence contradicts, one side neither captured nor said to be
-    absent, and pictures taken under different conditions. A criterion named in limitations or decisions
+    absent, a text said to have stayed that one side lacks, and pictures taken under different conditions. A criterion named in limitations or decisions
     has told the reader about its conditions. Records without `change` or layouts are not affected."""
     arts = {a["id"]: a for a in record["artifacts"]}
     layouts = {a["describes"]: a for a in record["artifacts"] if a.get("describes") and a["id"] not in broken}
@@ -294,6 +294,9 @@ def comparison_problems(record, evaluation, broken, out, named):
                 shown = min((o for o in cited[state] if o["level"] == level), key=lambda o: (o["matches"], o["artifact"] in broken), default=None)
                 described = layouts.get(shown["artifact"]) if shown and shown["artifact"] in arts else None
                 pair.append(read_layout(safe_artifact_path(Path(out), described["path"])) if described else None)
+            if all(pair) and level == "visual" and change and "video" not in c["levels"]:      # a use case has more screens than this one
+                for quote, state in one_sided_quotes(change.get("kept", ""), *pair):
+                    yield f"{cid} says “{quote}” stayed, but only the {state} screenshot shows it; correct change.kept"
             gaps = condition_gaps(*pair) if all(pair) else ()
             if gaps:
                 yield (f"{cid} compares {level} pictures taken under different conditions ("
@@ -363,7 +366,7 @@ def summary_leaks(record):
     fields = [("meta", "feature", meta.get("feature", ""))]
     for c in record["criteria"]:
         fields.append((c["id"], "statement", c.get("statement", "")))
-        fields += [(c["id"], f"change {key}", c["change"][key]) for key in ("before", "after", "impact") if c.get("change")]
+        fields += [(c["id"], f"change {key}", c["change"][key]) for key in ("before", "after", "impact", "kept") if key in c.get("change", {})]
         for obs in c.get("observations", []):
             if obs["level"] in MEDIA_LEVELS:
                 fields += [(c["id"], "expected", obs.get("expected", "")), (c["id"], "observed", obs.get("observed", ""))]
