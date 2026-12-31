@@ -130,6 +130,22 @@ class Matching(unittest.TestCase):
         changes = self.found(screen("at the desk", "3"), screen("has ended", "4"))["changes"]
         self.assertEqual([(c["kind"], c["name"]) for c in changes], [("text", ""), ("text", "To reorder")])
 
+    def test_a_title_told_in_other_pieces_is_still_there(self):
+        before = layout(("h2", "No. 2081 Mocha", 10, 10), ("p", "Allergy: penicillin", 10, 40), ("p", "Weight", 10, 80))
+        after = layout(("h2", "Mocha", 10, 10), ("p", "Weight", 10, 40), ("span", "2081", 10, 80), ("span", "No", 60, 80))
+        gone = [c["texts"] for c in self.found(before, after)["changes"] if c["kind"] == "removed"]
+        self.assertEqual(gone, [["Allergy: penicillin"]])
+        numbers = [("p", "16", 10, 80), ("p", "30", 10, 120), ("p", "15", 10, 160)]
+        before, after = (layout(("p", f"Orders close {time}", 10, 10), *numbers) for time in ("16:30", "15:30"))
+        change, = self.found(before, after)["changes"]
+        self.assertIn("16:30", "".join(change["texts"]))
+
+    def test_a_row_that_opens_with_a_number_goes_by_its_name_too(self):
+        def screen(fade):
+            return layout(*[("td", text, x, 40, {"row": "14", "column": column}) for text, x, column in (("Father enters", 60, "Cue"), (fade, 200, "Fade"))])
+        change, = self.found(screen("3.0 s"), screen("5.0 s"))["changes"]
+        self.assertEqual(change["row"], "14 Father enters")
+
     def test_without_layouts_rows_of_pixels_are_aligned(self):
         with tempfile.TemporaryDirectory() as name:
             old, new = Path(name, "a.png"), Path(name, "b.png")
@@ -296,6 +312,22 @@ class Views(Fixture):
         self.assertNotIn("The output is the same as before", top)
         self.record["criteria"][0]["observations"][1]["artifact"] = old
         self.assertIn("The output is the same as before", self.panel()[0])
+
+    def test_an_item_a_criterion_is_about_is_no_unasked_change(self):
+        pair = [self.artifact("output", json.dumps({"tools": [{"id": i, "ok": True} for i in ids]}).encode(), "t.json") for ids in (["G-1", "G-2"], ["G-1"])]
+        self.criterion(*pair, level="output", change=self.told())
+        self.assertIn('class="extra"', self.panel()[0])
+        self.criterion(*pair, cid="AC-002", level="output", change=self.told(before="G-2 was handed over", absent="after"))
+        self.assertNotIn('class="extra"', self.panel()[0])
+
+    def test_steps_with_other_titles_are_no_round_and_no_screens_are_counted_where_none_changed(self):
+        def path(*titles):
+            return [{"system": "web", "screen": "extend", "title": x, "action": {"kind": "click", "label": "Next"}} for x in titles]
+        self.assertIsNone(change.Panel.rounds(path("Period", "Reason", "Address")))
+        self.assertEqual(change.Panel.rounds(path("Book 1", "Book 2", "Book 3")), (0, 1, 3))
+        self.criterion(*self.pictures(OLD, NEW))
+        view = change.Panel(self.out, self.record, self.evaluation, {}, "en")
+        self.assertEqual(view.flow_count([path("Period", "Reason"), path("Period")]), "Actions 2 → 1")
 
     def test_a_new_unit_or_spelling_is_told_as_the_same_value(self):
         def feed(**fields):

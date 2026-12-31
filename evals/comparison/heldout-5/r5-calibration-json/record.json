@@ -1,0 +1,139 @@
+{
+ "feature": "校正業者に渡す計測器データを業者の形式に合わせる",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/tools.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 export.py out/tools.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "校正周期を、月数の cycle ではなく日数の cycle_days で渡す",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "各計測器に cycle_days があり、値が日数になっている",
+    "before:output": "各計測器に cycle があり、値が月数になっている"
+   },
+   "observations": [
+    {
+     "file": "tools.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "cycle が 12、12、6、12、6、24（月数）",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "tools.json.txt",
+     "level": "output",
+     "observed": "cycle はなく、cycle_days が 365、365、182、182、730（日数）",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "unit::cycle in days",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "校正周期は cycle に月数（6、12、24）で入っていた",
+    "after": "校正周期は cycle_days に日数（182、365、730）で入る",
+    "impact": "校正業者は、校正周期を日数で受け取れる",
+    "kept": "使用中の5件の番号、名前、置き場所、最後の校正日、状態は同じ",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "廃棄した計測器は渡さない",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "廃棄の G-104 がなく、使用中の5件だけがある",
+    "before:output": "廃棄の G-104 を含む6件がある"
+   },
+   "observations": [
+    {
+     "file": "tools.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "G-101 から G-106 の6件。G-104 ダイヤルゲージは status が廃棄",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "tools.json.txt",
+     "level": "output",
+     "observed": "G-104 がなく5件。残る5件の番号、名前、置き場所、最後の校正日、状態は変更前と同じ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "unit::no scrapped tools",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "廃棄した G-104 ダイヤルゲージを含む6件を渡していた",
+    "after": "G-104 がなくなり、使用中の5件だけを渡す",
+    "impact": "校正業者に渡すデータに、廃棄した計測器が混ざらない",
+    "kept": "使用中の G-101、G-102、G-103、G-105、G-106 は残っている",
+    "effect": "improved",
+    "absent": "after"
+   }
+  }
+ ],
+ "limitations": [
+  "業者側の取り込みは試していない",
+  "cycle を読んでいるほかのプログラムがあるかは確認していない"
+ ]
+}

@@ -260,7 +260,12 @@ def element_changes(before, after, before_size, after_size):
 
     def lost(e, here, there):
         text = "".join(e["text"].split())
-        return len(text) < 2 or held(text, there) < held(text, here)
+        if len(text) < 2 or held(text, there) >= held(text, here) > 0:
+            return len(text) < 2
+        # Or it may be told in other pieces: "No. 2081 Mocha" as a name and a number.
+        # A time, a date or an amount is one word: its digits alone turn up anywhere.
+        words = [w for w in (x.strip(".,:/") for x in re.split(r"[\s・：、()（）|｜]+|(?<!\d)[/:,]|[/:,](?!\d)", e["text"])) if len(w) > 1]
+        return len(words) < 2 or any(held(w, there) < max(1, held(w, here)) for w in words)
     left = len(gone) + len(added)
     gone, added = [i for i in gone if lost(old[i], 0, 1)], [j for j in added if lost(new[j], 1, 0)]
     regrouped = left - len(gone) - len(added)
@@ -350,6 +355,10 @@ def element_changes(before, after, before_size, after_size):
                             "texts": [b["text"]], "count": 1, "order": j,
                             "resized": (a["box"][2:], b["box"][2:]) if resized else None})
     changes = _settle(_alike(changes), new)
+    for c in changes:                              # a row that opens with its number goes by the first words after it
+        if c.get("row") and not re.search(r"[^\W\d]{2}", c["row"]):
+            cells = [e["text"] for e in new if e.get("row") == c["row"] and e.get("heading") == c["heading"] and re.search(r"[^\W\d]{2}", e["text"])]
+            c["row"] = " ".join([c["row"], *cells[:1]])
     changes.sort(key=lambda c: c["order"])
     touched = {c["heading"] for c in changes}
     headings = list(dict.fromkeys(e["heading"] for i, j in same for e in (new[j],) if e.get("heading")))

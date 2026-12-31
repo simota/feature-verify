@@ -1,0 +1,72 @@
+{
+ "feature": "「父の登場」の照明をゆっくり明るくする",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "キュー14「父の登場」のフェードが5.0秒と表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "キュー14「父の登場」のフェードは5.0秒",
+    "before:visual": "キュー14「父の登場」のフェードは3.0秒",
+    "video": "キュー14「父の登場」のフェードは5.0秒",
+    "before:video": "キュー14「父の登場」のフェードは3.0秒"
+   },
+   "observations": [
+    {
+     "file": "cues.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "キュー14「父の登場」のフェードは3.0秒",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "cues.png",
+     "level": "visual",
+     "observed": "キュー14「父の登場」のフェードは5.0秒",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "cues.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "キュー14「父の登場」のフェードは3.0秒",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "cues.webm",
+     "level": "video",
+     "observed": "キュー14「父の登場」のフェードは5.0秒",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::cue 14 fade",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "キュー14「父の登場」のフェードは3.0秒",
+    "after": "キュー14「父の登場」のフェードは5.0秒",
+    "impact": "照明の操作担当が見るキュー表で、父の登場の明かりが2秒長くかけて変わる指定になる",
+    "kept": "キュー14の灯体、明るさ80%、手動と、ほかの15キューの値は同じ",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "右の「上演時間」で休憩が20分から15分に変わっている。依頼にない変更で、意図したものか未確認",
+  "画面の表示だけを確認した。実際の灯体が5.0秒かけて明るくなるかは確認していない"
+ ]
+}

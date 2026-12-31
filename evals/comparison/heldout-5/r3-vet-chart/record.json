@@ -1,0 +1,122 @@
+{
+ "feature": "動物病院のカルテ画面を作り直す",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "体重、次の予定、次のワクチンが画面の上に並ぶ",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "上に体重・次の予定・次のワクチンの3つが並ぶ",
+    "before:visual": "体重は記録の表の中、予定と予防は表の下にある",
+    "video": "上に体重・次の予定・次のワクチンの3つが並ぶ",
+    "before:video": "体重は記録の表の中、予定と予防は表の下にある"
+   },
+   "observations": [
+    {
+     "file": "chart.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "体重は診察記録の表の中、予定と予防は表の下に文章である",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "chart.png",
+     "level": "visual",
+     "observed": "上に「4.3 kg」「1月9日」「2027/04」の3枚が横に並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "chart.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "体重は診察記録の表の中、予定と予防は表の下に文章である",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "chart.webm",
+     "level": "video",
+     "observed": "上に「4.3 kg」「1月9日」「2027/04」の3枚が横に並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::summary on top",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "体重は診察記録の表の中、予定とワクチンは表の下にあった",
+    "after": "最新の体重、次の予定、次のワクチンが画面の上に3つ並ぶ",
+    "impact": "診察する人は、表の中や下を探さずに体重と次の予定、ワクチンを確かめられる",
+    "kept": "体重4.3 kg、1月9日の再診、狂犬病2027/04と混合2027/06は同じ",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "前の画面にあった投薬注意と診察記録が、新しい画面でも見られる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "投薬注意（ペニシリン系で発疹）と診察記録4件がある",
+    "before:visual": "赤枠の投薬注意と診察記録4件がある"
+   },
+   "observations": [
+    {
+     "file": "chart.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "赤枠の「投薬注意: ペニシリン系で発疹（2023/08/19）」と診察記録4件がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "chart.png",
+     "level": "visual",
+     "observed": "診察記録は4件ある。投薬注意は画面のどこにもない",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::drug warning stays",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Failed",
+   "rationale": "新しい画面に投薬注意が表示されない。変更前の画面では同じテストが通る",
+   "change+": {
+    "before": "ペニシリン系で発疹が出たという投薬注意が赤枠で出ていた",
+    "after": "投薬注意が画面のどこにもない",
+    "impact": "診察する人が、この画面ではペニシリン系で発疹が出たことに気づけない",
+    "kept": "診察記録4件の日付、内容、体重、担当と、飼い主の名前は同じ",
+    "effect": "worsened",
+    "absent": "after"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002 は不合格。新しい画面に投薬注意が表示されない",
+  "投薬注意のデータが消えたのか、表示されないだけかは確認していない",
+  "犬1頭のカルテだけで確認した"
+ ],
+ "next_steps": [
+  "投薬注意を新しい画面に戻してから、もう一度確認する"
+ ]
+}

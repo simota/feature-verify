@@ -59,7 +59,7 @@ TEXT = {
            "same": "画面の見た目に差はありません", "same_why": "変わったのは動きや値です。テストが見た違い:", "passed": "成功", "failed_test": "失敗", "wrong": "変更後のテストも失敗している",
            "apart": "同じ操作で開く画面が、共通する文言のない別の画面になっている", "absent_before": "変更前には存在しなかった", "absent_after": "変更後には存在しない", "absent_note": "撮り忘れではなく、存在しなかったと記録されています。画像は同じ操作をしたときの画面です。",
            "missing": "撮影されていません。存在しなかったのかは記録されていないので、比較は成り立ちません", "undecodable": "切り出せない形式のため全体を表示しています",
-           "unlike": "画面幅が違うため、変化の場所は比べていません（{b}px → {h}px）", "flow_count": "画面の移動 {b}回 → {h}回、操作 {bs}回 → {hs}回", "round": "この{n}画面を{k}回くり返す", "steps": "手順", "end": "完了",
+           "unlike": "画面幅が違うため、変化の場所は比べていません（{b}px → {h}px）", "action_count": "操作 {bs}回 → {hs}回", "flow_count": "画面の移動 {b}回 → {h}回、操作 {bs}回 → {hs}回", "round": "この{n}画面を{k}回くり返す", "steps": "手順", "end": "完了",
            "time_count": "操作してから画面が落ち着くまで 約{b}秒 → 約{h}秒", "time_note": "録画の静止画から求めた値で、誤差は約±{step}秒", "seconds": "約{s}秒", "at": "{s}秒後", "settled": "表示完了", "waiting": "まだ変わる",
            "metric_down": "減った", "metric_up": "増えた", "metric_flat": "同じ", "better": "良化", "worse": "悪化", "within": "許される悪化は{allowed}まで（範囲内）", "median_of": "中央値、{n}回", "output_same": "出力は変更前と同じです", "output_uncompared": "出力が大きいか片方にないため、自動では比べていません。証拠のファイルを見てください",
            "item_added": "追加", "item_removed": "削除", "item_changed": "変更", "absent_value": "なし", "types": {"str": "文字列", "int": "数値", "float": "数値", "bool": "真偽値", "NoneType": "null", "list": "配列", "dict": "オブジェクト"},
@@ -85,7 +85,7 @@ TEXT = {
            "same": "The screens look the same", "same_why": "The change is in behaviour or values. What the test saw:", "passed": "passed", "failed_test": "failed", "wrong": "The test fails after the change too",
            "apart": "The same steps open another screen, with no text in common", "absent_before": "Did not exist before the change", "absent_after": "Does not exist after the change", "absent_note": "Not a missed capture: the record says it does not exist. The picture shows the screen after the same steps.",
            "missing": "Not captured. The record does not say it did not exist, so there is no comparison", "undecodable": "Shown whole: this format cannot be cut",
-           "unlike": "The screen widths differ, so places were not compared ({b} px → {h} px)", "flow_count": "Screen changes {b} → {h}, actions {bs} → {hs}", "round": "These {n} screens, {k} times", "steps": "Steps", "end": "Done",
+           "unlike": "The screen widths differ, so places were not compared ({b} px → {h} px)", "action_count": "Actions {bs} → {hs}", "flow_count": "Screen changes {b} → {h}, actions {bs} → {hs}", "round": "These {n} screens, {k} times", "steps": "Steps", "end": "Done",
            "time_count": "From the action until the screen settles: about {b} s → about {h} s", "time_note": "Read from stills of the recordings, within about ±{step} s", "seconds": "about {s} s", "at": "after {s} s", "settled": "Settled", "waiting": "Still changing",
            "metric_down": "down", "metric_up": "up", "metric_flat": "same", "better": "better", "worse": "worse", "within": "within the allowed {allowed}", "median_of": "median of {n}", "output_same": "The output is the same as before", "output_uncompared": "The output is too large or missing on one side, so it was not compared. See the evidence files",
            "item_added": "added", "item_removed": "removed", "item_changed": "changed", "absent_value": "absent", "types": {"str": "text", "int": "number", "float": "number", "bool": "true/false", "NoneType": "null", "list": "list", "dict": "object"},
@@ -281,8 +281,8 @@ class Panel:
             if kind == "flow" and found.get("rebuilt", 0) >= LAYOUT_SHARE:     # another screen starts the path: the steps show that
                 continue
             for x in found.get("changes", []):
-                # What a new screen adds is its point; what it drops or rewords is the question.
-                if x["tag"] and not (kind == "layout" and x["kind"] == "added"):
+                # What a new screen or a new path adds is its point; what it drops or rewords is the question.
+                if x["tag"] and not (kind in ("layout", "flow") and x["kind"] == "added"):
                     said.append((x["tag"] != "noted", self.warned([t for t in map(squash, x["texts"]) if len(t) > 1]) or self.say(x)))
         return list(dict.fromkeys(text for _, text in sorted(said, key=lambda s: s[0])))
 
@@ -780,6 +780,11 @@ class Panel:
         where = row["path"].split("[")[-1] if row["path"].endswith("]") else row["path"].split(".")[-1]
         words = [squash(x) for x in re.findall(r"[^\s\"{}\[\],:.=]+", where if row["kind"] else row["texts"][0])]
         words = [x for x in words if not x.isdigit() or len(x) > 1]
+        # A criterion about something that is gone, or new, names it in its change.
+        side = {"item_removed": "after", "item_added": "before"}.get(row["kind"])
+        for c in self.record["criteria"]:
+            if side and row["path"].endswith("]") and c.get("change", {}).get("absent") == side and words and words[-1] in squash(c["change"]["before"] + c["change"]["after"]):
+                return False
         named = [x for x in words if x in self.said]
         return bool(words) and (len(named) < len(words) if row["path"].endswith("]") else not named)
 
@@ -833,7 +838,8 @@ class Panel:
     @staticmethod
     def rounds(steps):
         """(first, length, times) of the longest repeated round of steps, or None."""
-        keys = [(s["system"], s["screen"], (s.get("action") or {}).get("label")) for s in steps]
+        # Two steps are a round's same step only under the same title, but for a number in it ("2 of 3").
+        keys = [(s["system"], s["screen"], re.sub(r"\d+", "#", s["title"]), (s.get("action") or {}).get("label")) for s in steps]
         best = None
         for size in range(1, len(keys) // 2 + 1):
             for first in range(len(keys) - 2 * size + 1):
@@ -850,7 +856,8 @@ class Panel:
         return sum(a != b for a, b in zip(keys, keys[1:]))
 
     def flow_count(self, sides):
-        return self.t["flow_count"].format(b=self.screens(sides[0]), h=self.screens(sides[1]),
+        moved = any(map(self.screens, sides))
+        return self.t["flow_count" if moved else "action_count"].format(b=self.screens(sides[0]), h=self.screens(sides[1]),
                                            **{k: sum("action" in s for s in side) for k, side in zip(("bs", "hs"), sides)})
 
     def flow(self, sides):

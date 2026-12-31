@@ -142,7 +142,7 @@ recompute their differences.
   Details belong in the observations; the page lists them below
 - Name a change nobody asked for in `limitations`, first sentence what changed
   and where: that sentence is what the opening shows for it
-- `absent` is `before` for something new and `after` for something removed: it
+- `absent` is `before` for something new and `after` for something removed (name it in the texts): it
   did not exist on that side, which a missed capture never means. For a part of
   a screen that both sides have, the page draws the place it was added to or
   removed from
