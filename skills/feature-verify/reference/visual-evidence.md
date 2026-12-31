@@ -137,6 +137,11 @@ recompute their differences.
   the values, options, items and results around the change, by name, not "the
   rest". For a flow, name what the person still enters and gets. The gate
   refuses a quoted text that only one of the two screenshots shows
+- Each text is one clause of at most 50 Japanese or 100 Latin characters, which
+  the gate checks: longer ones push the pictures off a phone's first screen.
+  Details belong in the observations; the page lists them below
+- Name a change nobody asked for in `limitations`, first sentence what changed
+  and where: that sentence is what the opening shows for it
 - `absent` is `before` for something new and `after` for something removed: it
   did not exist on that side, which a missed capture never means. For a part of
   a screen that both sides have, the page draws the place it was added to or

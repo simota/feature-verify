@@ -42,7 +42,7 @@ TEXT = {
     "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "stayed": "同じ点", "ratio": "{old} と {new} は、どの要素でも {n} 倍の関係で、大小は変わらない", "mapped": "{path} は書き方だけが変わり、値の対応は1対1（{pairs}）", "others": "ほかの変化", "found": "画面で見つかった変化",
            "found_items": "出力で見つかった変化", "kept": "変わっていないこと", "trust": "この比較の信用度",
            "limits": "確認していないこと・注意", "effects": {"improved": "良くなった", "worsened": "悪くなった", "mixed": "良い面と悪い面", "unchanged": "変わらない"},
-           "failed": "基準を満たしていない", "extra": "要確認", "caveat": "受け入れ基準にない変化もあります（下の「要確認」）。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
+           "failed": "基準を満たしていない", "extra": "要確認", "caveat": "基準にない変化もあります。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
            "added": "「{name}」が加わった", "removed": "「{name}」がなくなった", "text": "「{old}」→「{new}」", "in": "{place}: ", "times": "（{n}か所）", "times_in": "（{n}か所: {rows}）",
            "style": "「{name}」の見た目が変わった", "resized": "「{name}」の大きさが {old} → {new} px に変わった", "pixels": "上から{at}%の位置で表示が変わった",
            "band_added": "上から{at}%の位置に高さ{h}pxの部分が加わった", "band_removed": "上から{at}%の位置にあった高さ{h}pxの部分がなくなった",
@@ -112,7 +112,7 @@ CSS = """
 .chg-mark.gone{outline-style:dashed}.chg :is(.chg-flow,.chg-pics,.chg-num) p{margin:0}.chg-diff{margin:0}
 .chg-mark.left i{left:auto;right:calc(100% + 5px)}.chg-mark i{position:absolute;left:calc(100% + 5px);top:-4px;min-width:19px;height:19px;border-radius:10px;background:#d6006f;color:#fff;font:700 12px/19px sans-serif;text-align:center}
 .chg-mark i b{font-weight:600;padding:0 8px 0 5px}.chg-mark i:has(b){padding-left:7px}.chg-mark i{white-space:nowrap}.chg-mark.bare i{display:none}.chg-mark.over i{left:-4px;right:auto;top:auto;bottom:calc(100% + 6px)}
-.chg-here{position:absolute;left:0;right:0;border-top:2.5px dashed #d6006f}.chg-here i{position:absolute;right:8px;top:3px;background:#d6006f;color:#fff;font:700 12px/1.6 var(--sans);padding:0 8px;border-radius:4px}
+.chg-here{position:absolute;left:0;right:0;border-top:2.5px dashed #d6006f}.chg-here i{position:absolute;right:8px;top:-11px;background:#d6006f;color:#fff;font:700 12px/1.6 var(--sans);padding:0 8px;border-radius:4px}
 .chg-gap{margin:0;padding:18px 14px;color:#374151;font-size:.92rem}.chg-where{display:flex;gap:12px;align-items:center;margin:0;font-size:.85rem;color:var(--cm)}
 .chg-map{position:relative;flex:none;width:130px;overflow:hidden;border:1px solid var(--cl);background:#fff}.chg-map img{display:block;width:100%;height:auto;opacity:.6;border:0;border-radius:0}
 .chg-map.tall{width:92px}.chg-map b{position:absolute;transform:translate(-50%,-50%);min-width:15px;height:15px;border-radius:8px;background:#d6006f;color:#fff;font:700 10px/15px sans-serif;text-align:center}.chg-map i{position:absolute;outline:2px solid #d6006f;min-height:4px;min-width:4px;background:#d6006f22}
@@ -144,7 +144,12 @@ main:has(>.chg) .concl{padding:14px 20px;gap:14px}main:has(>.chg) .concl .icon{w
 main:has(>.chg) .concl .scope{margin:6px 0 0;padding:0;border:0;font-size:.8rem}.chg-list>h2{margin:32px 0 14px}.chg-list .note{font-size:.85rem;font-weight:400}
 @media screen and (max-width:900px){.chg-body,.chg-card .chg-body{grid-template-columns:minmax(0,1fr)}.chg-body.wide .chg-info{columns:2}}
 @media screen and (max-width:720px){.chg-pics.across{grid-template-columns:minmax(0,1fr)}.chg-still{grid-template-columns:repeat(2,minmax(0,1fr))}
-.chg-cut.near{max-width:none;width:var(--w)!important;margin:0 0 0 calc(-1*clamp(0px,var(--x)*var(--w) - 28px,max(0px,var(--w) - 100%)))}.chg-here i{right:auto;left:calc(var(--x)*100%)}.chg-steps>li{flex-basis:46%}.chg-body.wide .chg-info{columns:1}
+.chg-cut.near{max-width:none;width:var(--w)!important;margin:0 0 0 calc(-1*clamp(0px,var(--x)*var(--w) - 28px,max(0px,var(--w) - 100%)))}.chg-here i{right:auto;left:calc(var(--x)*100% + 170px)}
+.chg-say{gap:3px 8px;margin-bottom:10px}.chg-say dt,.chg-say dd{line-height:1.5}.chg-say dt{font-size:.78rem;padding-top:1px}.chg-say dd{font-size:.92rem}.chg-say .now{font-size:1rem}
+.chg h2.chg-t{margin-bottom:6px}.hero.compact>.chg{padding-top:10px}.hero.compact .hero-main{padding:8px 12px}.hero.compact .hero-main .lead{font-size:.8rem;line-height:1.5}
+.hero.compact .hero-main h1{font-size:1.1rem}.hero.compact .feature-name{line-height:1.5}main:has(.hero.compact){padding-top:8px}
+.hero.compact .masthead::after,.hero.compact .masthead::before{display:none}.near .chg-mark.left i{right:auto;left:-6px;top:-13px}
+.chg-steps>li{flex-basis:46%}.chg-body.wide .chg-info{columns:1}
 .chg-diff{display:table;width:100%}.chg-diff tbody{display:table-row-group}.chg-diff tr{display:table-row}.chg-diff thead{display:table-header-group;position:static;clip:auto;height:auto;width:auto;margin:0}}
 @media print{.chg,.chg-pic,.chg-mark i,.chg-here i,.chg-bar .fill,.chg-info .n,.chg-pic>figcaption{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .chg-pic,.chg-path,.chg-still figure,.chg-info section{break-inside:avoid}
@@ -243,7 +248,7 @@ class Panel:
         return any(x in said or any(q in x for q in quoted) for x in texts)
 
     def owned(self, c, change):
-        texts = [change["from"], change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / ")]
+        texts = [change["from"], change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / "), *change.get("columns", ())]
         return self.mentions(self.written[c["id"]], [x for x in map(squash, texts) if len(x) > 1])
 
     def relevant(self, c, found, lead):
@@ -253,13 +258,46 @@ class Panel:
 
     def coverage(self, change):
         """"unexplained" when nothing written about the change mentions it, "noted" when only a limitation does."""
-        texts = [change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / ")]    # a lost column goes by its title too
+        texts = [change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / "), *change.get("columns", ())]    # a lost column goes by its title too
         texts = [x for x in map(squash, texts) if len(x) > 1]
-        if not texts or change["kind"] in ("style", "pixels"):
+        if not texts or change["kind"] in ("style", "pixels") or change.get("renumbered"):
             return ""
         if self.mentions(self.said, texts):
             return ""
         return "noted" if any(x in self.noted for x in texts) else "unexplained"
+
+    def warned(self, texts):
+        """The first sentence of the limitation or decision that names one of TEXTS: what the change means, not only what differs."""
+        for line in self.record.get("limitations", []) + self.record.get("decisions", []):
+            if any(x in squash(line) for x in texts) and self.tellable(line):
+                return short(re.split(r"(?<=。)|(?<=\.)\s", line.strip())[0].rstrip("。."), 90)
+        return ""
+
+    def extras(self, c, kind, pictures):
+        """What no criterion mentions, on the picture pairs of this view: the assessor's sentence, else what differs."""
+        said = []
+        for old, new in pictures:
+            found = self.difference(old, new)["found"] or {}
+            if kind == "flow" and found.get("rebuilt", 0) >= LAYOUT_SHARE:     # another screen starts the path: the steps show that
+                continue
+            for x in found.get("changes", []):
+                # What a new screen adds is its point; what it drops or rewords is the question.
+                if x["tag"] and not (kind == "layout" and x["kind"] == "added"):
+                    said.append((x["tag"] != "noted", self.warned([t for t in map(squash, x["texts"]) if len(t) > 1]) or self.say(x)))
+        return list(dict.fromkeys(text for _, text in sorted(said, key=lambda s: s[0])))
+
+    def ends(self, c, kind):
+        """The pictures to compare in words: of a path, its first screens and its last ones, never one on the way."""
+        if kind == "flow":
+            pairs = []
+            for n in (0, -1):
+                arts = [self.arts.get(a["manifest"]["steps"][n].get("screenshot", "")) if a["manifest"].get("steps") else None for a in self.attempts(c)]
+                if all(a and a["id"] not in self.broken and a["id"] in self.layouts for a in arts):
+                    pairs.append(tuple(arts))
+            if len(pairs) == 2:
+                return pairs
+        shown = self.shown(c, "visual")
+        return [(shown["before"], shown["after"])] if all(shown.values()) else []
 
     # --- which view ---------------------------------------------------------------------------------------
 
@@ -516,7 +554,8 @@ class Panel:
             label = self.t["here_added" if side == 0 else "here_removed"]
             marks[side].append(f'<span class="chg-here" style="top:{max(0, min(100, 100 * (line - window[1]) / window[3])):.2f}%"><i>{esc(label)}</i></span>')
         say = self.say(lead)
-        parts = [self.figure(state, art, window, "".join(m), alt=f'{self.t[state]}: {say}', near=spot)
+        row = short(lead["row"], 30) if lead.get("row") and lead["count"] == 1 else ""       # the cut may not reach the name of its row
+        parts = [self.figure(state, art, window, "".join(m), note=row, alt=f'{self.t[state]}: {say}', near=spot)
                  for state, art, window, m, spot in (("before", before, old, marks[0], self.spots(lead, "before")), ("after", after, new, marks[1], self.spots(lead, "after")))]
         side = "after" if lead.get("after") else "before"
         others = [(n, ch[side]) for n, ch in enumerate(changes[:LISTED], 1) if ch.get(side)]
@@ -978,8 +1017,8 @@ class Panel:
                     for k, v in old.items() if k in values[1][cid] and type(v) is type(values[1][cid][k]) and v == values[1][cid][k]]
             if same:
                 lines.append(t["kept_result"].format(names=t["sep"].join(same[:4])))
-            pictures = self.shown(c, "visual")
-            found = self.difference(pictures["before"], pictures["after"])["found"] if all(pictures.values()) else None
+            ends = self.ends(c, kind)
+            found = self.difference(*ends[-1])["found"] if ends else None
             if found and found["kept"]:
                 lines += self.kept_parts(found)
         for other in self.record["criteria"]:
@@ -1087,18 +1126,18 @@ class Panel:
                     rows.append((mark, state, said, cls))
             rows = rows or [("a", "after", c.get("statement", ""), "now")]
         kind, material = self.view(c)
-        pictures = material if kind in ("spot", "layout") else self.shown(c, "visual") if kind in ("flow", "time") else {}
-        if first and pictures and all(pictures.values()):
-            extra = [x for x in (self.difference(pictures["before"], pictures["after"])["found"] or {}).get("changes", []) if x["tag"]]
-            if kind == "layout":                   # what a new screen adds is its point; what it drops or rewords is the question
-                extra = [x for x in extra if x["kind"] != "added"]
-            if extra:
-                said = " / ".join(self.say(x) for x in extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")
-                rows.append(("x", "extra", self.t["extra_say"].format(items=said), "extra"))
-        if first and kind == "items" and self.items(material):
-            extra = [f'{row["path"]} {self.t[row["kind"]]}' if row["kind"] else short(row["texts"][0]) for row in self.items(material)[0] if self.unasked(row)]
-            if extra:
-                rows.append(("x", "extra", self.t["extra_say"].format(items=self.t["sep"].join(extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")), "extra"))
+        extra = []
+        if first and kind in ("spot", "layout", "flow", "time"):
+            extra = self.extras(c, kind, [(material["before"], material["after"])] if kind in ("spot", "layout") else self.ends(c, kind))
+        elif first and kind == "items" and self.items(material):
+            for row in self.items(material)[0]:
+                if self.unasked(row):
+                    name = squash(re.split(r"[=.\[]", row["path"].rstrip("]"))[-1])
+                    extra.append((self.warned([name]) if len(name) > 1 else "") or (f'{row["path"]} {self.t[row["kind"]]}' if row["kind"] else short(row["texts"][0])))
+            extra = list(dict.fromkeys(extra))
+        if extra:
+            said = " / ".join(extra[:2]) + (f' / {self.t["more"].format(n=len(extra) - 2)}' if len(extra) > 2 else "")
+            rows.append(("x", "extra", self.t["extra_say"].format(items=said), "extra"))
         return "<dl class=\"chg-say\">" + "".join(f'<dt class="{m}">{esc(self.t[k])}</dt><dd class="{cls}">{esc(v)}</dd>' for m, k, v, cls in rows) + "</dl>"
 
     def body(self, c, lead):
@@ -1141,6 +1180,9 @@ class Panel:
             title, material = t["found_items"], compared
         elif kind == "flow":
             visual = self.flow(material)
+            ends = self.ends(c, kind)                  # where the path starts tells what the reader now presses
+            if len(ends) == 2 and (self.difference(*ends[0])["found"] or {}).get("changes"):
+                lines = list(dict.fromkeys(re.sub(r'<span class="n">.*?</span>', '<span class="m">•</span>', x) for x in self.found_lines(dict(zip(STATES, ends[0])), c, lead)))
         elif kind == "time":
             visual = self.time(material)
             pictures = self.shown(c, "visual")         # what is there once settled, next to how long it took

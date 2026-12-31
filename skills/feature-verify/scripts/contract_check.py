@@ -48,6 +48,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from unicodedata import east_asian_width
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
@@ -261,6 +262,9 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
     yield from summary_leaks(record)
 
 
+CHANGE_WIDTH = 100       # columns, a Japanese character takes two: longer text pushes the pictures off a phone's first screen
+
+
 def comparison_problems(record, evaluation, broken, out, named):
     """What would make a reader misread the before/after comparison both reports open with: a change told for
     some criteria only, an effect its own evidence contradicts, one side neither captured nor said to be
@@ -276,6 +280,11 @@ def comparison_problems(record, evaluation, broken, out, named):
                    "report's list of changes is complete (reference/visual-evidence.md)")
         cited = {state: [o for o in c.get("observations", []) if o.get("state", "after") == state] for state in STATES}
         if change:
+            for key in ("before", "after", "impact", "kept"):
+                size = sum(2 if east_asian_width(x) in "WFA" else 1 for x in change.get(key, ""))
+                if size > CHANGE_WIDTH:
+                    yield (f"{cid} takes {size} columns to say change.{key}, more than {CHANGE_WIDTH}: keep the one fact a reader needs "
+                           "first, the page lists the rest below it")
             wrong = result["effective"] == "Failed" or any(not o["matches"] for o in cited["after"])
             if wrong and change["effect"] in ("improved", "unchanged"):
                 yield f"{cid} says its effect is {change['effect']} but its evidence after the change shows a failure; use worsened or mixed"

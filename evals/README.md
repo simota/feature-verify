@@ -18,5 +18,6 @@ finished run that can be decided mechanically or with one yes/no question.
   shows them to a reader and logs each operation, and `key.json` holds the five
   questions, the answers and the targets. `heldout/` and `heldout-2/` to `heldout-4/` were each
   read once for a final comparison; tune on `dev/`, and write new topics for the
-  next one
+  next one. Some `change` texts of rounds 2 and 4 are longer than the gate now allows;
+  they are kept as they were read
 - A pass is evidence for that model, those cases and that date only

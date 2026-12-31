@@ -123,6 +123,13 @@ class Matching(unittest.TestCase):
         gone, = self.found(layout(("button", "Copy link", 200, 40), ("button", "Invite", 300, 40)), layout(("button", "Invite", 300, 40)))["changes"]
         self.assertEqual(gone["ghosts"], [(200, 40, 80, 16)])
 
+    def test_a_rewritten_button_is_told_once_and_a_bare_figure_by_the_text_beside_it(self):
+        def screen(note, count):
+            return layout(("button", "Pay cash " + note, 10, 40, {"id": "cash", "box": [10, 40, 200, 40], "heading": ""}),
+                          ("small", note, 20, 60, {"heading": ""}), ("span", "To reorder", 10, 120, {"heading": ""}), ("b", count, 100, 120, {"heading": "", "id": "n"}))
+        changes = self.found(screen("at the desk", "3"), screen("has ended", "4"))["changes"]
+        self.assertEqual([(c["kind"], c["name"]) for c in changes], [("text", ""), ("text", "To reorder")])
+
     def test_without_layouts_rows_of_pixels_are_aligned(self):
         with tempfile.TemporaryDirectory() as name:
             old, new = Path(name, "a.png"), Path(name, "b.png")
@@ -206,6 +213,16 @@ class Views(Fixture):
         self.assertIn("No criterion mentions: Orders: “Shipping fee ¥500” → “Shipping fee ¥800”", top)
         self.record["criteria"][0]["statement"] = "Shipping fee ¥800 and Delivery today are shown"
         self.assertNotIn("No criterion mentions", self.panel()[0])
+
+    def test_the_opening_quotes_the_assessor_on_a_change_nobody_asked_for(self):
+        self.criterion(*self.pictures(OLD, NEW, (OLD_LAYOUT, NEW_LAYOUT)), statement="The list is shown", change=self.told())
+        for observation in self.record["criteria"][0]["observations"]:
+            observation["observed"] = observation["expected"] = "The list"
+        self.record["criteria"][0].pop("expected", None)
+        self.record["limitations"] = ["“Delivery today” was added below the first row. Nobody asked for it"]
+        told, = re.findall('<dd class="extra">([^<]*)', self.panel()[0])
+        self.assertIn("“Delivery today” was added below the first row", told)
+        self.assertNotIn("Nobody asked", told)
 
     def test_pictures_without_a_difference_say_so_and_show_what_the_test_saw(self):
         cid = self.criterion(*self.pictures(OLD, OLD), change=self.told(), checks=[{"test": "form::sent once", "run": "RUN-001", "level": "e2e"}])
@@ -389,6 +406,12 @@ class Gate(Fixture):
         self.record["criteria"][0]["change"]["kept"] = "“Delivery today” is the same; “Elsewhere” too"
         problem, = self.problems()
         self.assertIn("“Delivery today” stayed, but only the after screenshot", problem)
+
+    def test_a_text_that_pushes_the_pictures_away_fails(self):
+        self.criterion(*self.pictures(OLD, NEW), change=self.told(impact="x" * 100))
+        self.assertEqual(self.problems(), [])
+        self.record["criteria"][0]["change"]["impact"] = "変" * 51
+        self.assertIn("takes 102 columns to say change.impact", self.problems()[0])
 
     def test_change_text_is_searched_for_what_the_summary_leaves_out(self):
         self.criterion(*self.pictures(OLD, NEW), change=self.told(impact="See RUN-001"))

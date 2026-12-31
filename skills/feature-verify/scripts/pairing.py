@@ -198,6 +198,34 @@ def one_sided_quotes(text, before, after):
             yield quote, "before" if held[0] else "after"
 
 
+def _settle(changes, new):
+    """CHANGES without the pieces a rewritten element already tells, each bare figure named by the text beside it."""
+    inside = lambda a, b: a and b and a[0] >= b[0] - 2 and a[1] >= b[1] - 2 and a[0] + a[2] <= b[0] + b[2] + 2 and a[1] + a[3] <= b[1] + b[3] + 2
+    bare = lambda text: "".join(text.split())
+    whole = [c for c in changes if c["kind"] == "text"]
+
+    def told(c):
+        if c["kind"] == "text":
+            return any(w is not c and w["count"] == c["count"] == 1 and w["after"] != c["after"] and inside(c["before"], w["before"]) and inside(c["after"], w["after"])
+                       and bare(c["from"]) in bare(w["from"]) and bare(c["to"]) in bare(w["to"]) for w in whole)
+        if c["kind"] not in ("added", "removed"):
+            return False
+        box, text = ("after", "to") if c["kind"] == "added" else ("before", "from")
+        return any(inside(c[box], w[box]) and all(bare(x) in bare(w[text]) for x in c["texts"]) for w in whole)
+    kept = [c for c in changes if not told(c)]
+    for c in kept:
+        if c["kind"] == "text" and not c["name"] and not c["heading"] and re.fullmatch(r"[\d\s.,:/%¥$€+-]+", c["to"]):
+            x, y, w, h = c["after"]
+            near = []
+            for e in new:
+                a, b, p, q = e["box"]
+                gap = max(a - x - w, x - a - p, 0) + max(b - y - h, y - b - q, 0)
+                if gap <= 60 and re.search(r"[^\W\d]{2}", e["text"]) and len(e["text"]) <= 24 and not inside(c["after"], e["box"]):
+                    near.append((gap, b, a, e["text"]))
+            c["name"] = min(near)[3] if near else ""
+    return kept
+
+
 def _alike(changes):
     """The same single element added or removed in several places is one change."""
     first, kept = {}, []
@@ -286,12 +314,12 @@ def element_changes(before, after, before_size, after_size):
         at = neighbour(group[0], where)
         changes.append({"kind": "removed", "name": _name(items), "heading": items[0].get("heading", ""), "before": _union([i["box"] for i in items]),
                         "boxes": [i["box"] for i in items], "ghosts": scattered(group, old, where, new), "next": follower(group[-1], where, new), "anchor": new[at]["box"] if at is not None else None, "anchor_after": old[back[at]]["box"] if at is not None else None,
-                        "texts": [i["text"] for i in items if i["text"]], "count": len(items), "rows": [i.get("row", "") for i in items], "order": (at if at is not None else -1) + 0.5})
+                        "texts": [i["text"] for i in items if i["text"]], "columns": sorted({i["column"] for i in items if i.get("column")}), "count": len(items), "rows": [i.get("row", "") for i in items], "order": (at if at is not None else -1) + 0.5})
     columns = {}
     for i, j in changed:
         a, b = old[i], new[j]
         entry = {"kind": "text", "name": b.get("label") or b.get("column") or b.get("row") or "", "heading": b.get("heading", ""),
-                 "before": a["box"], "after": b["box"], "from": a["text"], "to": b["text"], "texts": [a["text"], b["text"]], "count": 1, "order": j}
+                 "before": a["box"], "after": b["box"], "from": a["text"], "to": b["text"], "texts": [a["text"], b["text"]], "row": b.get("row", ""), "count": 1, "order": j}
         bare = [re.sub(r"^\d+\s*[.．)）:、]\s*", "", x["text"]) for x in (a, b)]
         renumbered = bare[0] == bare[1] and bare[0] not in (a["text"], b["text"])
         key = "renumbered" if renumbered else (b.get("heading"), b.get("column"))
@@ -303,6 +331,7 @@ def element_changes(before, after, before_size, after_size):
             first.update(before=_union([first["before"], a["box"]]), after=_union([first["after"], b["box"]]), count=first["count"] + 1)
             first["texts"] += entry["texts"]
             continue
+        entry["renumbered"] = renumbered
         if b.get("column") or renumbered:
             columns[key] = entry
         changes.append(entry)
@@ -320,7 +349,7 @@ def element_changes(before, after, before_size, after_size):
             changes.append({"kind": "style", "name": b["text"] or b.get("label", ""), "heading": b.get("heading", ""), "before": a["box"], "after": b["box"],
                             "texts": [b["text"]], "count": 1, "order": j,
                             "resized": (a["box"][2:], b["box"][2:]) if resized else None})
-    changes = _alike(changes)
+    changes = _settle(_alike(changes), new)
     changes.sort(key=lambda c: c["order"])
     touched = {c["heading"] for c in changes}
     headings = list(dict.fromkeys(e["heading"] for i, j in same for e in (new[j],) if e.get("heading")))

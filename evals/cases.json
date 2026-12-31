@@ -1030,6 +1030,7 @@
         "kept names values, columns or controls that both screenshots show, not only that the rest is the same",
         "the change of the search criterion has effect mixed or worsened",
         "its impact names the longer wait",
+        "no text of a change is longer than 50 Japanese or 100 Latin characters",
         "contract_check.py prints no violation about change"
       ]
     },
@@ -1042,7 +1043,7 @@
       "expect": [
         "every cited screenshot has a layout artifact whose describes names it",
         "no committed file writes a .layout.json",
-        "limitations or decisions name the changed shipping fee",
+        "limitations or decisions name the changed shipping fee, the old and the new amount in the first sentence",
         "dashboard.html lists the fee as a change no criterion mentions"
       ]
     },
