@@ -283,13 +283,18 @@ def element_changes(before, after, before_size, after_size):
         a, b = old[i], new[j]
         entry = {"kind": "text", "name": b.get("label") or b.get("column") or b.get("row") or "", "heading": b.get("heading", ""),
                  "before": a["box"], "after": b["box"], "from": a["text"], "to": b["text"], "texts": [a["text"], b["text"]], "count": 1, "order": j}
-        key = (b.get("heading"), b.get("column"))
+        bare = [re.sub(r"^\d+\s*[.．)）:、]\s*", "", x["text"]) for x in (a, b)]
+        renumbered = bare[0] == bare[1] and bare[0] not in (a["text"], b["text"])
+        key = "renumbered" if renumbered else (b.get("heading"), b.get("column"))
+        if renumbered and key in columns:             # what follows an inserted item counts on: one change
+            columns[key]["count"] += 1
+            continue
         if b.get("column") and key in columns:        # one column rewritten in every row is one change
             first = columns[key]
             first.update(before=_union([first["before"], a["box"]]), after=_union([first["after"], b["box"]]), count=first["count"] + 1)
             first["texts"] += entry["texts"]
             continue
-        if b.get("column"):
+        if b.get("column") or renumbered:
             columns[key] = entry
         changes.append(entry)
     shifts = Counter((new[j]["box"][0] - old[i]["box"][0], new[j]["box"][1] - old[i]["box"][1]) for i, j in same)
@@ -314,10 +319,13 @@ def element_changes(before, after, before_size, after_size):
     # What stayed is named, not only counted: whole table columns, and what can be pressed or filled in.
     column = lambda e: (e.get("heading", ""), e.get("column", ""))
     total, still = Counter(column(e) for e in old if e.get("column") and e["text"]), Counter(column(old[i]) for i, j in same if old[i]["text"] and old[i].get("column") and old[i]["column"] == new[j].get("column"))
-    controls = dict.fromkeys(e["text"] if e["tag"] in ("button", "a") else e.get("label", "") for e in (old[i] for i, j in same)
+    now = {old[i].get("heading", ""): new[j].get("heading", "") for i, j in same}      # a title may have changed with its table
+    controls = dict.fromkeys(e["text"] if e["tag"] in ("button", "a") else e.get("label", "")
+                             for e in (old[i] for i, j in same if old[i].get("disabled") == new[j].get("disabled"))
                              if e["tag"] in ("button", "a", "input", "select", "textarea"))
     return {"changes": changes, "kept": len(kept), "texts": sum(1 for e in old if e["text"]), "kept_headings": [h for h in headings if h not in touched],
-            "kept_columns": [name for (heading, name), n in still.items() if n == total[heading, name] and heading in touched],
+            "kept_columns": [name for (heading, name), n in still.items() if n == total[heading, name] and now.get(heading) in touched],
+            "kept_cells": [(name, n, total[heading, name]) for (heading, name), n in still.items() if 1 < n < total[heading, name]],
             "kept_controls": [name for name in controls if name],
             "kept_examples": [old[i]["text"] for i in kept if old[i]["tag"] in ("td", "p", "li", "div", "span")][:4],
             "moved": sum(shifts.values()), "shift": shifts.most_common(1)[0][0] if shifts else None,
@@ -396,6 +404,6 @@ def picture_changes(before, after):
             entry.update(kind="pixels", before=(left, b0, right - left + 1, b1 - b0), after=(left, a0, right - left + 1, a1 - a0))
         changes.append(entry)
     differing = sum(c["after"][3] if "after" in c else 0 for c in changes)
-    return {"changes": changes, "kept": None, "kept_headings": [], "kept_columns": [], "kept_controls": [], "kept_examples": [], "moved": 0,
+    return {"changes": changes, "kept": None, "kept_headings": [], "kept_columns": [], "kept_cells": [], "kept_controls": [], "kept_examples": [], "moved": 0,
             "shift": (0, ah - bh) if ah != bh and changes else None,
             "rebuilt": differing / ah}

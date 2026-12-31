@@ -1,0 +1,71 @@
+{
+ "feature": "浄水場の監視盤で残留塩素の注意基準を引き上げ",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "残留塩素の注意の基準が0.20未満から0.30未満になり、下回る地点が「注意」と表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "注意の基準は0.30未満で、東団地の0.24は「注意」",
+    "before:visual": "注意の基準は0.20未満で、東団地の0.24は「正常」",
+    "video": "注意の基準は0.30未満で、東団地の0.24は「注意」",
+    "before:video": "注意の基準は0.20未満で、東団地の0.24は「正常」"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "注意の基準は0.20未満で、東団地の0.24は「正常」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "注意の基準は0.30未満で、東団地の0.24は「注意」。ほかの7地点は「正常」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "注意の基準は0.20未満で、東団地の0.24は「正常」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "observed": "注意の基準は0.30未満で、東団地の0.24は「注意」。ほかの7地点は「正常」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::chlorine limit",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "注意の基準は0.20未満で、0.24の東団地は「正常」と出る",
+    "after": "注意の基準は0.30未満で、0.24の東団地は「注意」と出る",
+    "impact": "監視する人は、残留塩素が0.20まで下がる前に、0.30を下回った地点を「注意」の表示で見分けられる",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "右上の「画面更新」が1分ごとから5分ごとに変わっている。依頼にない変更で、意図したものか未確認",
+  "実際の更新間隔と、注意になったときの警報や通知は確認していない"
+ ]
+}

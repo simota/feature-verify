@@ -1,0 +1,92 @@
+{
+ "feature": "河川水位の書き出しをメートル単位に変更",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/levels.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 export_levels.py out/levels.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "書き出しの水位がメートル（level_m）になり、警戒の有無（alert）が true / false で出る",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "水位は「level_m」にメートルの小数、「alert」は true / false",
+    "before:output": "水位は「level_cm」にセンチの整数、「alert」は文字の yes / no"
+   },
+   "observations": [
+    {
+     "file": "levels.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "上橋は level_cm が 182、alert が \"no\"。5地点が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "levels.json.txt",
+     "level": "output",
+     "observed": "上橋は level_m が 1.82、alert が false。河口（K03）がなく、4地点が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "unit::metres and boolean alert",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "水位はセンチの整数（level_cm）、警戒の有無は文字の yes / no で、5地点が出る",
+    "after": "水位はメートルの小数（level_m）、警戒の有無は true / false で、河口を除く4地点が出る",
+    "impact": "データを受け取る側は水位をメートルのまま使えるが、水位0の河口のデータは届かなくなる",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "変更前に水位0で出ていた河口（K03）が、変更後の出力にない。依頼にない変更で、意図したものか未確認",
+  "level_cm や yes / no を読んでいる受け取り側のプログラムが動くかは確認していない"
+ ]
+}

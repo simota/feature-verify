@@ -94,6 +94,25 @@ class Matching(unittest.TestCase):
         found = self.found(page("3"), layout(("p", "Cable", 10, 40)))      # the text outlives its table; the column does not
         self.assertEqual((found["kept_columns"], found["kept_controls"]), ([], []))
 
+    def test_a_column_changed_in_one_row_says_how_many_rows_stayed(self):
+        def page(title, *states):
+            whole = layout(("h2", title, 10, 10, {"heading": title}))
+            whole["elements"] += [{"tag": "td", "text": text, "box": [x, 40 + 30 * n, 80, 20], "id": "", "heading": title, "column": column, "row": f"R{n}", "label": "", "style": ""}
+                                  for n, state in enumerate(states) for x, column, text in ((10, "Site", f"Site {n}"), (100, "State", state))]
+            return whole
+        found = self.found(page("Limit 0.2", "Fine 1", "Fine 2", "Fine 3"), page("Limit 0.3", "Fine 1", "Low", "Fine 3"))
+        self.assertEqual((found["kept_columns"], found["kept_cells"]), (["Site"], [("State", 2, 3)]))
+
+    def test_items_numbered_on_after_an_insertion_are_one_change(self):
+        before = layout(("h2", "1. Arrive", 10, 10), ("h2", "2. Bins", 10, 60), ("h2", "3. Pets", 10, 110))
+        after = layout(("h2", "1. Arrive", 10, 10), ("h2", "2. Bears", 10, 60), ("h2", "3. Bins", 10, 110), ("h2", "4. Pets", 10, 160))
+        kinds = [(c["kind"], c["texts"][-1], c["count"]) for c in self.found(before, after)["changes"]]
+        self.assertEqual(kinds, [("added", "2. Bears", 1), ("text", "3. Bins", 2)])
+
+    def test_a_control_that_was_switched_off_is_not_named_as_still_there(self):
+        on, off = (layout(("button", "Cash", 10, 10, {"disabled": x}), ("button", "Card", 10, 50)) for x in (False, True))
+        self.assertEqual(self.found(on, off)["kept_controls"], ["Card"])
+
     def test_the_same_button_taken_from_every_row_is_one_change(self):
         def rows(*names):
             return layout(*(x for y in (40, 90) for x in [("p", f"Visit {y}", 10, y), *(("button", n, 100 * k, y + 20) for k, n in enumerate(names, 1))]))
@@ -241,6 +260,15 @@ class Views(Fixture):
         self.assertIn(("orders[id=B]", None), [(r["path"], r["new"]) for r in found])
         self.assertIn(("currency", None, '"JPY"'), [(r["path"], r["old"], r["new"]) for r in found])
         self.assertIn('orders[id=A].id = "A"', same)
+
+    def test_a_key_renamed_in_every_element_is_two_rows(self):
+        def feed(key, *levels):
+            return self.artifact("output", json.dumps({"stations": [{"id": f"K{n}", key: x} for n, x in enumerate(levels)]}).encode(), "s.json")
+        self.criterion(feed("cm", 182, 264), feed("m", 1.82, 2.64), level="output", change=self.told("mixed"))
+        rows = change.Panel(self.out, self.record, self.evaluation, {}, "en").items(
+            dict(zip(vrecord.STATES, self.record["artifacts"])))[0]
+        self.assertEqual([(r["path"], r["old"], r["new"], r["count"]) for r in rows],
+                         [("stations[].cm", "182 / 264", None, 2), ("stations[].m", None, "1.82 / 2.64", 2)])
 
     def test_a_record_that_vanished_from_a_list_is_named_by_what_tells_it_apart(self):
         def feed(*routes):

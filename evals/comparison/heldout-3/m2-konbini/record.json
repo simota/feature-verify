@@ -1,0 +1,94 @@
+{
+ "feature": "駐輪場の定期更新でコンビニ払いの受付を終了",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "定期利用の更新画面でコンビニ払い（現金）を選べない",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "コンビニ払い（現金）が灰色になり「受付を終了しました」と出る",
+    "before:visual": "3つの支払い方法が並び、コンビニ払い（現金）も選べる",
+    "video": "コンビニ払い（現金）が灰色になり「受付を終了しました」と出る",
+    "before:video": "3つの支払い方法が並び、コンビニ払い（現金）も選べる"
+   },
+   "observations": [
+    {
+     "file": "payment.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "3つの支払い方法が並び、コンビニ払い（現金）も選べる",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "payment.png",
+     "level": "visual",
+     "observed": "コンビニ払い（現金）が灰色になり「受付を終了しました」と出る。カードと交通系ICはそのまま",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "payment.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "3つの支払い方法が並び、コンビニ払い（現金）も選べる",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "payment.webm",
+     "level": "video",
+     "observed": "コンビニ払い（現金）が灰色になり「受付を終了しました」と出る。カードと交通系ICはそのまま",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::konbini closed",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "コンビニ払い（現金）を選べる",
+    "after": "コンビニ払い（現金）は灰色で選べず、「受付を終了しました」と出る",
+    "impact": "コンビニで現金払いをしていた人は、この画面ではカードか交通系ICを選ぶことになる",
+    "effect": "worsened"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "クレジットカードでの更新は変更前と同じようにできる",
+   "source": "依頼文",
+   "levels": [
+    "e2e"
+   ],
+   "expected": {},
+   "checks": [
+    {
+     "test": "app::card still works",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "クレジットカードで更新を申し込める",
+    "after": "クレジットカードで更新を申し込める",
+    "impact": "カードで払う人は、これまでと同じように更新できる",
+    "effect": "unchanged"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002: 変更前でも通るテストなので、変更を外すと落ちることは示していない",
+  "この画面に現金で払う方法は残っていない。現金で払っていた人への案内と、窓口で現金を受け取れるかは確認していない",
+  "交通系ICのチャージ残高での更新は操作していない"
+ ]
+}

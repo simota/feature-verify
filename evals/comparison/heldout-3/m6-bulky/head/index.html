@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="revision" content="gomi-B"><title>粗大ごみ受付 | 緑川市</title>
+<style>*{box-sizing:border-box}body{margin:0;font:17px/1.7 "IPAGothic","Noto Sans CJK JP",sans-serif;color:#1d2430;background:#e9edf6}.hd{background:#fff;border-bottom:1px solid #c5cde0;padding:16px 0;text-align:center;font-weight:700;color:#3c3f9e}
+.box{width:620px;margin:34px auto;background:#fff;border-radius:4px;padding:26px 34px;box-shadow:0 1px 5px #0002}h1{font-size:23px;margin:0 0 14px}.row{display:flex;justify-content:space-between;border-bottom:1px solid #dfe4f0;padding:9px 0}
+.next{font:inherit;background:#3c3f9e;color:#fff;border:0;padding:12px 30px;margin-top:20px}.st{color:#6b7488;font-size:14px}select{font:inherit;padding:6px}.no{font-size:30px;font-weight:700}</style></head>
+<body>
+<div class="hd">緑川市 粗大ごみ受付</div><div class="box" id="b"></div>
+<script>const b=document.querySelector('#b');const done=()=>b.innerHTML='<h1>申し込みを受け付けました</h1><p class="st">受付番号</p><p class="no" id="done">0218-774</p><div class="row"><span>品目</span><span>ソファー（2人掛け）</span></div><div class="row"><span>収集日</span><span>11月27日（木）</span></div><div class="row"><span>手数料</span><span>1,200円</span></div>';
+b.innerHTML='<h1>粗大ごみの申し込み</h1><div class="row"><span>品目</span><select><option>ソファー（2人掛け）　1,200円</option></select></div><div class="row"><span>収集日</span><select><option>11月27日（木）</option></select></div><div class="row"><span>場所</span><span>緑川市本町2-8-5 玄関前</span></div><div class="row"><span>連絡先</span><span>森 健太　090-0000-0000</span></div><div class="row"><span>手数料</span><span>1,200円</span></div><p class="st">場所と連絡先は前回の内容です。</p><button class="next">申し込む</button>';b.querySelector('.next').onclick=done;</script></body></html>

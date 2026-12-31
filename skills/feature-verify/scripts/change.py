@@ -42,12 +42,12 @@ TEXT = {
     "ja": {"title": "変わったこと", "before": "変更前", "after": "変更後", "impact": "影響", "others": "ほかの変化", "found": "画面で見つかった変化",
            "found_items": "出力で見つかった変化", "kept": "変わっていないこと", "trust": "この比較の信用度",
            "limits": "確認していないこと・注意", "effects": {"improved": "良くなった", "worsened": "悪くなった", "mixed": "良い面と悪い面", "unchanged": "変わらない"},
-           "failed": "基準を満たしていない", "extra": "要確認", "caveat": "ただし、受け入れ基準にない変化が見つかっています。下の「要確認」を見てください。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
+           "failed": "基準を満たしていない", "extra": "要確認", "caveat": "受け入れ基準にない変化もあります（下の「要確認」）。", "extra_say": "受け入れ基準にない変化: {items}", "original": "元の画像", 
            "added": "「{name}」が加わった", "removed": "「{name}」がなくなった", "text": "「{old}」→「{new}」", "in": "{place}: ", "times": "（{n}か所）", "times_in": "（{n}か所: {rows}）",
            "style": "「{name}」の見た目が変わった", "resized": "「{name}」の大きさが {old} → {new} px に変わった", "pixels": "上から{at}%の位置で表示が変わった",
            "band_added": "上から{at}%の位置に高さ{h}pxの部分が加わった", "band_removed": "上から{at}%の位置にあった高さ{h}pxの部分がなくなった",
            "contains": "（{items}）", "more": "ほか{n}件", "unexplained": "受け入れ基準にない変化", "noted": "受け入れ基準にない変化", "here_added": "ここに加わる", "here_removed": "ここにあった",
-           "kept_headings": "{names}の内容は同じ", "kept_columns": "表の{names}の列は同じ", "kept_controls": "押せる・入力できる部分も残っている: {names}", "kept_more": " ほか{n}件", "kept_count": "変更前の文言{all}項目のうち{n}項目がそのまま残る", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
+           "kept_headings": "{names}の内容は同じ", "kept_columns": "表の{names}の列は同じ", "kept_cells": "「{name}」の列は{all}か所のうち{n}か所が同じ", "kept_controls": "押せる・入力できる部分も残っている: {names}", "kept_more": " ほか{n}件", "kept_count": "変更前の文言{all}項目のうち{n}項目がそのまま残る", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
            "down": "下", "up": "上", "right": "右", "left": "左", "kept_rows": "画面の高さの{n}%は同じ表示", "kept_ac": "変わらないことを確かめた: {statement}",
            "kept_unknown": "この比較からは分かりません", "kept_items": "{n}項目の値は同じ（{names}）", "kept_result": "最後の結果は同じ: {names}", "kept_none": "変わっていない項目はありません",
            "kept_absent": "片方にしかないため、画面どうしの一致は比べられません",
@@ -68,12 +68,12 @@ TEXT = {
     "en": {"title": "What changed", "before": "Before", "after": "After", "impact": "Effect", "others": "Other changes", "found": "Changes found on the screen",
            "found_items": "Changes found in the output", "kept": "What did not change", "trust": "How far to trust this comparison",
            "limits": "Not checked, or to note", "effects": {"improved": "Better", "worsened": "Worse", "mixed": "Better and worse", "unchanged": "No change"},
-           "failed": "Requirement not met", "extra": "Check", "caveat": " But a change that no criterion mentions was found: see “Check” below.", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
+           "failed": "Requirement not met", "extra": "Check", "caveat": " Note: a change that no criterion mentions was found; see “Check” below.", "extra_say": "No criterion mentions: {items}", "original": "Original picture", 
            "added": "“{name}” was added", "removed": "“{name}” is gone", "text": "“{old}” → “{new}”", "in": "{place}: ", "times": " ({n} places)", "times_in": " ({n} places: {rows})",
            "style": "“{name}” looks different", "resized": "“{name}” went from {old} to {new} px", "pixels": "The display changed {at}% down the screen",
            "band_added": "A part {h} px high was added {at}% down the screen", "band_removed": "A part {h} px high, {at}% down the screen, is gone",
            "contains": " ({items})", "more": "{n} more", "unexplained": "No criterion mentions this", "noted": "No criterion mentions this", "here_added": "Added here", "here_removed": "Was here",
-           "kept_headings": "{names} hold the same content", "kept_columns": "The columns {names} are the same", "kept_controls": "These buttons, links and fields are still there: {names}", "kept_more": " and {n} more", "kept_count": "{n} of the {all} texts on the old screen are still there", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
+           "kept_headings": "{names} hold the same content", "kept_columns": "The columns {names} are the same", "kept_cells": "{n} of the {all} cells under “{name}” are the same", "kept_controls": "These buttons, links and fields are still there: {names}", "kept_more": " and {n} more", "kept_count": "{n} of the {all} texts on the old screen are still there", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
            "down": "down", "up": "up", "right": "right", "left": "left", "kept_rows": "{n}% of the screen's height looks the same", "kept_ac": "Checked to be unchanged: {statement}",
            "kept_unknown": "This comparison does not tell", "kept_items": "{n} values are the same ({names})", "kept_result": "The final result is the same: {names}", "kept_none": "Nothing stayed the same",
            "kept_absent": "It exists on one side only, so the screens cannot be matched",
@@ -121,7 +121,7 @@ CSS = """
 .chg-info li>.n{position:absolute;left:0;top:2px;min-width:18px;height:18px;border-radius:9px;background:#d6006f;color:#fff;font:700 11px/18px sans-serif;text-align:center}
 .chg-info li>.m{position:absolute;left:0;font-weight:700}.chg-info .m.y{color:var(--ok)}.chg-info .m.w{color:var(--weak)}
 .chg-tag{display:inline-block;font-size:.78rem;font-weight:700;line-height:1.5;padding:0 7px;border-radius:4px;margin-left:4px;border:1px solid currentColor;color:var(--cm)}.chg-tag.alert{color:var(--cbad)}
-.chg-diff{width:100%;min-width:0;border-collapse:collapse;font-size:.92rem}.chg-diff th,.chg-diff td{display:table-cell;text-align:left;padding:7px 9px;border-bottom:1px solid var(--cl);vertical-align:top;overflow-wrap:anywhere}
+.chg-diff{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:.92rem}.chg-diff th,.chg-diff td{display:table-cell;text-align:left;padding:7px 9px;border-bottom:1px solid var(--cl);vertical-align:top;overflow-wrap:anywhere}
 .chg-diff th[scope=col]{font-size:.8rem;background:none}.chg-diff .is{font-weight:700}.chg-diff del{text-decoration-thickness:1px}
 .chg-num{display:grid;gap:14px}.chg-num h4{margin:0 0 4px;display:flex;flex-wrap:wrap;gap:2px 10px;font-size:.95rem;text-transform:none;letter-spacing:0}
 .chg-bar{display:grid;grid-template-columns:4.2em minmax(0,1fr) 7.5em;gap:8px;align-items:center;font-size:.88rem;line-height:1.5}
@@ -145,7 +145,7 @@ main:has(>.chg) .concl .scope{margin:6px 0 0;padding:0;border:0;font-size:.8rem}
 @media screen and (max-width:900px){.chg-body,.chg-card .chg-body{grid-template-columns:minmax(0,1fr)}.chg-body.wide .chg-info{columns:2}}
 @media screen and (max-width:720px){.chg-pics.across{grid-template-columns:minmax(0,1fr)}.chg-still{grid-template-columns:repeat(2,minmax(0,1fr))}
 .chg-cut.near{max-width:none;width:var(--w)!important;margin:0 0 0 calc(-1*clamp(0px,var(--x)*var(--w) - 28px,max(0px,var(--w) - 100%)))}.chg-here i{right:auto;left:calc(var(--x)*100%)}.chg-steps>li{flex-basis:46%}.chg-body.wide .chg-info{columns:1}
-.chg-diff,.chg-diff tbody,.chg-diff thead{display:table;width:100%}.chg-diff tr{display:table-row}.chg-diff thead{position:static;clip:auto;height:auto;width:100%;margin:0}}
+.chg-diff{display:table;width:100%}.chg-diff tbody{display:table-row-group}.chg-diff tr{display:table-row}.chg-diff thead{display:table-header-group;position:static;clip:auto;height:auto;width:auto;margin:0}}
 @media print{.chg,.chg-pic,.chg-mark i,.chg-here i,.chg-bar .fill,.chg-info .n,.chg-pic>figcaption{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .chg-pic,.chg-path,.chg-still figure,.chg-info section{break-inside:avoid}
 .chg-body.wide .chg-info{display:grid;columns:auto;grid-template-columns:repeat(2,minmax(0,1fr))}.chg-pic>figcaption a{display:none}}
@@ -242,7 +242,7 @@ class Panel:
 
     def coverage(self, change):
         """"unexplained" when nothing written about the change mentions it, "noted" when only a limitation does."""
-        texts = [change["to"]] if change["kind"] == "text" else change["texts"]
+        texts = [change["to"]] if change["kind"] == "text" else [*change["texts"], *change["name"].split(" / ")]    # a lost column goes by its title too
         texts = [x for x in map(squash, texts) if len(x) > 1]
         if not texts or change["kind"] in ("style", "pixels"):
             return ""
@@ -681,14 +681,17 @@ class Panel:
             kind = "item_added" if old is MISSING else "item_removed" if new is MISSING else "item_changed"
             types = (type(old).__name__, type(new).__name__) if kind == "item_changed" and type(old) is not type(new) else None
             key = (general, kind, types)
-            in_all = types or kind == "item_added" and "[]" in general and not general.endswith("[]")
+            in_all = types or kind != "item_changed" and "[]" in general and not general.endswith("[]")
             if key in merged and in_all:           # the same key or type changed in every element is one change
                 merged[key]["count"] += 1
-                values = [json.dumps(x, ensure_ascii=False) if types or x is new else "" for x in (old, new)]
-                if types and merged[key]["old"].count(" / ") < 2:      # each old value with its new one, in the same place
-                    merged[key]["old"], merged[key]["new"] = (f'{merged[key][side]} / {x}' for side, x in zip(("old", "new"), values))
-                elif not types and values[1] not in merged[key]["new"].split(" / "):
-                    merged[key]["new"] += " / " + values[1]
+                values = ["" if x is MISSING else json.dumps(x, ensure_ascii=False) for x in (old, new)]
+                side = "old" if kind == "item_removed" else "new"
+                if types and merged[key]["count"] <= KEPT:             # each old value with its new one, in the same place
+                    merged[key]["old"], merged[key]["new"] = (f'{merged[key][state]} / {x}' for state, x in zip(("old", "new"), values))
+                elif types and merged[key]["count"] == KEPT + 1:
+                    merged[key]["old"], merged[key]["new"] = (merged[key][state] + " / …" for state in ("old", "new"))
+                elif not types and values[side == "new"] not in merged[key][side].split(" / "):
+                    merged[key][side] += " / " + values[side == "new"]
                 merged[key]["path"] = general
                 continue
             show = [None if v is MISSING else json.dumps(v, ensure_ascii=False) for v in (old, new)]
@@ -711,7 +714,7 @@ class Panel:
             note = f' ({kinds[row["types"][0]]}{self.t["to"]}{kinds[row["types"][1]]})' if row.get("types") else ""
             count = self.t["times"].format(n=row["count"]) if row["count"] > 1 else ""
             label = f'<br><span class="chg-tag">{esc(self.t[row["kind"]])}</span>' if row["kind"] else ""
-            body.append(f'<tr><td><code>{esc(row["path"])}</code>{esc(count)}{label}</td>'
+            body.append(f'<tr><td><code>{esc(row["path"]).replace(".", ".<wbr>").replace("[", "<wbr>[")}</code>{esc(count)}{label}</td>'
                         + "".join(f'<td class="{cls}">{f"<code>{esc(short(row[key], 120))}</code>" if row[key] is not None else esc(self.t["absent_value"])}{esc(extra)}</td>'
                                   for cls, key, extra in (("was", "old", ""), ("is", "new", note))) + "</tr>")
         more = f'<p class="note">{esc(self.t["more"].format(n=len(rows) - LISTED * 2))}</p>' if len(rows) > LISTED * 2 else ""
@@ -856,17 +859,19 @@ class Panel:
     def found_lines(self, pictures, c, lead=True):
         found = self.difference(pictures["before"], pictures["after"])["found"]
         lines, shown = [], self.relevant(c, found, lead)
+        def alarming(change):                      # a new screen is there to add things
+            return change["tag"] == "unexplained" and not (change["kind"] == "added" and found["rebuilt"] >= LAYOUT_SHARE)
         for n, change in enumerate(found["changes"], 1):
             change["at"] = round(100 * (change.get("after") or change.get("before"))[1] / max(1, pictures["after"]["height"]))
             if n <= LISTED and change in shown:
-                tag = f'<span class="chg-tag{" alert" if change["tag"] == "unexplained" else ""}">{esc(self.t[change["tag"]])}</span>' if change["tag"] else ""
+                tag = f'<span class="chg-tag{" alert" if alarming(change) else ""}">{esc(self.t[change["tag"]])}</span>' if change["tag"] else ""
                 lines.append(f'<li><span class="n">{n}</span>{esc(self.say(change))}{tag}</li>')
         elsewhere = sum(1 for x in found["changes"] if x not in shown and not x["tag"])
         if elsewhere:
             lines.append(f'<li>{esc(self.t["elsewhere"].format(n=elsewhere))}</li>')
         hidden = [x for x in found["changes"][LISTED:] if x in shown]
         if hidden:
-            alarm = [c for c in hidden if c["tag"] == "unexplained"]
+            alarm = [c for c in hidden if alarming(c)]
             lines += [f'<li><span class="n">!</span>{esc(self.say(c))}<span class="chg-tag alert">{esc(self.t["unexplained"])}</span></li>' for c in alarm]
             if len(hidden) > len(alarm):
                 lines.append(f'<li>{esc(self.t["more"].format(n=len(hidden) - len(alarm)))}</li>')
@@ -883,6 +888,7 @@ class Panel:
         for key in ("kept_headings", "kept_columns", "kept_controls"):
             if found[key]:
                 lines.append(t[key].format(names=self.quoted(found[key], KEPT)))
+        lines += [t["kept_cells"].format(name=name, n=n, all=total) for name, n, total in found["kept_cells"][:2]]
         if found["kept"]:
             examples = found["kept_examples"] if not lines else []
             lines.append(t["kept_count"].format(n=found["kept"], all=found["texts"])
@@ -1045,6 +1051,8 @@ class Panel:
         pictures = material if kind in ("spot", "layout") else self.shown(c, "visual") if kind in ("flow", "time") else {}
         if first and pictures and all(pictures.values()):
             extra = [x for x in (self.difference(pictures["before"], pictures["after"])["found"] or {}).get("changes", []) if x["tag"]]
+            if kind == "layout":                   # what a new screen adds is its point; what it drops or rewords is the question
+                extra = [x for x in extra if x["kind"] != "added"]
             if extra:
                 said = " / ".join(self.say(x) for x in extra[:3]) + (f' / {self.t["more"].format(n=len(extra) - 3)}' if len(extra) > 3 else "")
                 rows.append(("x", "extra", self.t["extra_say"].format(items=said), "extra"))
