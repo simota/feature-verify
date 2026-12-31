@@ -1,0 +1,116 @@
+{
+ "feature": "社員食堂の献立ページを作り直し",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "きょうの献立が大きく出て、その週の5日分がカードで並ぶ",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "上にきょうの献立が大きく出て、下に月〜金のカードが5枚並ぶ",
+    "before:visual": "月〜金の献立が1つの表に並ぶ。きょうの献立の欄はない",
+    "video": "上にきょうの献立が大きく出て、下に月〜金のカードが5枚並ぶ",
+    "before:video": "月〜金の献立が1つの表に並ぶ。きょうの献立の欄はない"
+   },
+   "observations": [
+    {
+     "file": "menu.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "月〜金の献立が1つの表に並ぶ。きょうの献立の欄はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "menu.png",
+     "level": "visual",
+     "observed": "上にきょうの献立が大きく出て、下に月〜金のカードが5枚並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "menu.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "月〜金の献立が1つの表に並ぶ。きょうの献立の欄はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "menu.webm",
+     "level": "video",
+     "observed": "上にきょうの献立が大きく出て、下に月〜金のカードが5枚並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::today and week cards",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "月〜金の献立が1つの表に並び、きょうの献立の欄はない",
+    "after": "きょうの献立が上に大きく出て、その下に月〜金のカードが5枚並ぶ",
+    "impact": "食堂を使う人は、きょうの献立を表から探さずに見られる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "各料理のアレルギーの原材料が、変更前と同じように画面で分かる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "5品それぞれに、含むアレルギーの原材料が書かれている",
+    "before:visual": "表に「アレルギー」の列があり、5品それぞれに含むものが書かれている"
+   },
+   "observations": [
+    {
+     "file": "allergy.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "表に「アレルギー」の列があり、5品それぞれに含むものが書かれている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "allergy.png",
+     "level": "visual",
+     "observed": "画面のどこにもアレルギーの表示がない。料理名、副菜、価格、熱量だけが出ている",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::allergens shown",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Failed",
+   "rationale": "変更前の表にあったアレルギーの列が、新しい画面では表示されない",
+   "change+": {
+    "before": "表の「アレルギー」の列に、5品それぞれの主菜に含む原材料が出る",
+    "after": "アレルギーの表示が画面のどこにもない",
+    "impact": "アレルギーのある人は、食べられる料理かどうかをこの画面で確かめられない",
+    "effect": "worsened",
+    "absent": "after"
+   }
+  }
+ ],
+ "limitations": [
+  "スマートフォンの幅では確認していない",
+  "AC-002: アレルギー表示をなくすことが意図されたものかは未確認"
+ ]
+}

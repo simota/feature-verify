@@ -1,0 +1,72 @@
+{
+ "feature": "ロキソプロフェン錠の発注点を500錠に変更",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "ロキソプロフェン錠60mgの発注点が500錠になり、在庫420錠では「要発注」と表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "ロキソプロフェン錠60mgの行が、発注点500、状態「要発注」。上部の要発注は4",
+    "before:visual": "ロキソプロフェン錠60mgの行が、発注点300、状態「適正」。上部の要発注は3",
+    "video": "ロキソプロフェン錠60mgの行が、発注点500、状態「要発注」。上部の要発注は4",
+    "before:video": "ロキソプロフェン錠60mgの行が、発注点300、状態「適正」。上部の要発注は3"
+   },
+   "observations": [
+    {
+     "file": "stock.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "ロキソプロフェン錠60mgの行が、発注点300、状態「適正」。上部の要発注は3",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "stock.png",
+     "level": "visual",
+     "observed": "ロキソプロフェン錠60mgの行が、発注点500、状態「要発注」。上部の要発注は4",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "stock.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "ロキソプロフェン錠60mgの行が、発注点300、状態「適正」。上部の要発注は3",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "stock.webm",
+     "level": "video",
+     "observed": "ロキソプロフェン錠60mgの行が、発注点500、状態「要発注」。上部の要発注は4",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::loxoprofen reorder point",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "ロキソプロフェン錠60mgの発注点は300錠で、在庫420錠は「適正」と表示されていた",
+    "after": "ロキソプロフェン錠60mgの発注点は500錠で、在庫420錠は「要発注」と表示される",
+    "impact": "在庫を見る薬局の担当者は、在庫が420錠ある今の段階で、ロキソプロフェン錠60mgの発注が必要だと気づける",
+    "kept": "ロキソプロフェン錠60mgの在庫420錠・棚E-01・使用期限2027/12と、ほかの17品目の在庫・発注点・状態は同じ",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "「卸への連絡」の当日便の締切が16:30から15:30に変わっている。依頼にない変更で、意図したものか、卸の実際の締切と合うかは未確認",
+  "発注点の変更で実際の発注が行われるかは確認していない"
+ ]
+}

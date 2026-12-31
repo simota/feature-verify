@@ -1,0 +1,117 @@
+{
+ "feature": "福祉用具レンタルの延長を1画面で済ませる",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "車いすのレンタルを1か月延長する",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "rental",
+     "name": "レンタルサイト",
+     "kind": "ui",
+     "revisions": {
+      "before": "rental-A",
+      "after": "rental-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "rental",
+     "criterion": "AC-001",
+     "description": "延長が終わり、新しい返却予定日が出る",
+     "test": "app::extend rental",
+     "expected": {
+      "before": {
+       "新しい返却予定日": "2027年2月20日",
+       "ボタンを押した回数": 5
+      },
+      "after": {
+       "新しい返却予定日": "2027年2月20日",
+       "ボタンを押した回数": 1
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "借りている用具の画面から、ボタン1回で1か月延長できる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "最初の画面に期間の選択と「この期間で延長する」がある",
+    "before:visual": "最初の画面には「延長を申し込む」だけがある",
+    "video": "ボタン1回で「延長しました」、返却予定日 2027年2月20日が出る",
+    "before:video": "ボタン5回で「延長しました」、返却予定日 2027年2月20日が出る"
+   },
+   "observations": [
+    {
+     "file": "extend.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "最初の画面には用具と「延長を申し込む」だけがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "extend.png",
+     "level": "visual",
+     "observed": "最初の画面に用具、期間の選択、「この期間で延長する」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "extend.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "ボタンを5回押し、期間・理由・届け先・内容確認の4画面を通って「延長しました」が出る。返却予定日は2027年2月20日",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "extend.webm",
+     "level": "video",
+     "observed": "最初の画面で期間を選んでボタンを1回押すと「延長しました」が出る。返却予定日は2027年2月20日",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::extend rental",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "期間、理由、届け先、内容確認の4画面を通り、ボタンを5回押していた",
+    "after": "最初の画面で期間を選び、ボタンを1回押すと延長が終わる",
+    "impact": "借りている人は早く延長できるが、理由の入力と、届け先や申し込み内容の確認はなくなる",
+    "kept": "1か月と2か月の選択肢と、1か月延長後の返却予定日2027年2月20日は同じ",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "延長の理由、届け先の確認、申し込み前の内容確認の画面がなくなった。理由を使う業務があるかは確認していない",
+  "押し間違えたときの取り消し方は確認していない",
+  "2か月の延長は試していない"
+ ]
+}

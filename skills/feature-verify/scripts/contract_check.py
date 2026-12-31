@@ -27,8 +27,12 @@ Checks what can be checked mechanically, not whether the feature is good:
   base run or a manual capture at the pinned base: the output always shows the feature and what changed
 - every criterion with unit or e2e tests cites one whose result is also recorded in a base run: the
   result before the change beside the result after it
+- once one criterion records a `change`, every applicable one does; its effect does not contradict failing
+  evidence, and a picture level cited on one side only needs `change.absent`
+- before and after pictures with layouts were taken under the same conditions, unless the criterion is
+  named in `limitations` or `decisions`
 - all present rendered pages carry the SHA-256 stamp of the current verification.json
-- the text summary.html shows a client (feature, statements, picture observations) carries no local
+- the text summary.html shows a client (feature, statements, changes, picture observations) carries no local
   path, cited test name, run or artifact ID or assessor the record knows
 
 `--json` prints one `feature-verify-gate/1` object instead of the lines, for CI or a reviewer's tooling:
@@ -44,11 +48,13 @@ import json
 from pathlib import Path
 import re
 import sys
+from unicodedata import east_asian_width
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
-                     STATES, RecordError, evaluate, load, locked, one_line)
+                     STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path)
 import diff_profile  # noqa: E402
+from pairing import condition_gaps, one_sided_quotes, read_layout  # noqa: E402
 
 PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
@@ -252,7 +258,59 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
                    "keyframe of the app before the change, from a base run or artifact_capture.py --state before "
                    "at the pinned base (reference/visual-evidence.md)")
 
+    yield from comparison_problems(record, evaluation, broken, out, named)
     yield from summary_leaks(record)
+
+
+CHANGE_WIDTH = 100       # columns, a Japanese character takes two: longer text pushes the pictures off a phone's first screen
+
+
+def comparison_problems(record, evaluation, broken, out, named):
+    """What would make a reader misread the before/after comparison both reports open with: a change told for
+    some criteria only, an effect its own evidence contradicts, one side neither captured nor said to be
+    absent, a text said to have stayed that one side lacks, and pictures taken under different conditions. A criterion named in limitations or decisions
+    has told the reader about its conditions. Records without `change` or layouts are not affected."""
+    arts = {a["id"]: a for a in record["artifacts"]}
+    layouts = {a["describes"]: a for a in record["artifacts"] if a.get("describes") and a["id"] not in broken}
+    told = [c for c in record["criteria"] if c.get("change")]
+    for c in record["criteria"]:
+        cid, change, result = c["id"], c.get("change"), evaluation[c["id"]]
+        if told and not change and result["computed"] != "NotApplicable":
+            yield (f"{cid} has no change while {told[0]['id']} has one; merge its before, after, impact and effect, so the "
+                   "report's list of changes is complete (reference/visual-evidence.md)")
+        cited = {state: [o for o in c.get("observations", []) if o.get("state", "after") == state] for state in STATES}
+        if change:
+            for key in ("before", "after", "impact", "kept"):
+                size = sum(2 if east_asian_width(x) in "WFA" else 1 for x in change.get(key, ""))
+                if size > CHANGE_WIDTH:
+                    yield (f"{cid} takes {size} columns to say change.{key}, more than {CHANGE_WIDTH}: keep the one fact a reader needs "
+                           "first, the page lists the rest below it")
+            wrong = result["effective"] == "Failed" or any(not o["matches"] for o in cited["after"])
+            if wrong and change["effect"] in ("improved", "unchanged"):
+                yield f"{cid} says its effect is {change['effect']} but its evidence after the change shows a failure; use worsened or mixed"
+            for state in STATES:
+                levels = {o["level"] for o in cited["before" if state == "after" else "after"]} - {o["level"] for o in cited[state]}
+                for level in sorted(levels & set(MEDIA_LEVELS)):
+                    if change.get("absent") != state:
+                        yield (f"{cid} shows {level} evidence on one side only; capture the {state} side, or merge change.absent: "
+                               f"{state} if it did not exist")
+        if out is None or named(cid):
+            continue
+        for level in MEDIA_LEVELS:
+            pair = []
+            for state in STATES:
+                # The pair the reports show: a mismatch first, as render.py's representative chooses.
+                shown = min((o for o in cited[state] if o["level"] == level), key=lambda o: (o["matches"], o["artifact"] in broken), default=None)
+                described = layouts.get(shown["artifact"]) if shown and shown["artifact"] in arts else None
+                pair.append(read_layout(safe_artifact_path(Path(out), described["path"])) if described else None)
+            if all(pair) and level == "visual" and change and "video" not in c["levels"]:      # a use case has more screens than this one
+                for quote, state in one_sided_quotes(change.get("kept", ""), *pair):
+                    yield f"{cid} says “{quote}” stayed, but only the {state} screenshot shows it; correct change.kept"
+            gaps = condition_gaps(*pair) if all(pair) else ()
+            if gaps:
+                yield (f"{cid} compares {level} pictures taken under different conditions ("
+                       + ", ".join(f"{name} {old} before, {new} after" for name, old, new in gaps)
+                       + "); capture both alike, or name the criterion in limitations with why they differ")
 
 
 ID_PATTERN = re.compile(r"\b(?:RUN|ART)-\d{3,}\b")
@@ -308,7 +366,7 @@ def exposed(text, known):
 
 
 def summary_leaks(record):
-    """Free text that summary.html shows to a client (the feature, each statement, each picture
+    """Free text that summary.html shows to a client (the feature, each statement and change, each picture
     observation's expected and observed text) must not carry what the summary leaves out: a local path
     the record knows (the repository, a run's working directory, a capture's source), a cited test, a
     run or artifact ID, or the assessor. Known strings only, so a plain word is never a violation."""
@@ -317,6 +375,7 @@ def summary_leaks(record):
     fields = [("meta", "feature", meta.get("feature", ""))]
     for c in record["criteria"]:
         fields.append((c["id"], "statement", c.get("statement", "")))
+        fields += [(c["id"], f"change {key}", c["change"][key]) for key in ("before", "after", "impact", "kept") if key in c.get("change", {})]
         for obs in c.get("observations", []):
             if obs["level"] in MEDIA_LEVELS:
                 fields += [(c["id"], "expected", obs.get("expected", "")), (c["id"], "observed", obs.get("observed", ""))]

@@ -33,6 +33,10 @@ WIDTHS = (1440, 1001, 1000, 768, 721, 720, 390, 320)
 PAGES = ("dashboard.html", "summary.html", "progress.html", "screen-transitions.html",
          "test-specification.html", "test-procedure.html", "test-report.html")
 ORDER = ["AC-001", "AC-002", "AC-003", "AC-004", "AC-005"]
+# Every hashchange handler runs 200 ms late and is counted once it ran.
+LATE_HASHCHANGE = """(()=>{window.__lateHash=0;const add=window.addEventListener.bind(window);
+window.addEventListener=(name,handler,options)=>add(name,name==="hashchange"?event=>setTimeout(()=>{
+handler(event);window.__lateHash++;},200):handler,options);})()"""
 BROWSER_CHANNEL = "chromium"  # Regular Chromium in new headless mode, not headless shell.
 
 
@@ -211,6 +215,8 @@ class Review:
             context.close()
             self.save()
             print("%s %s" % (result["status"].upper(), ident), flush=True)
+            if result["status"] == "failed":     # the log alone must name the step: the artifact is not always at hand
+                print(result["traceback"], flush=True)
 
     def save(self):
         result = {"browser": "Chromium", "browser_version": self.browser.version,
@@ -531,6 +537,21 @@ class Review:
                     "Mobile card loses column labels: " + table)
         return {"last_criterion": "AC-050", "all_sections_accessible": True, "cell_labels": True,
                 "pending_destination_survives_focus_and_scroll": True}
+
+    def late_hashchange(self, page, _context):
+        """The hash event of a jump, late as on a busy machine, leaves the focus where the reader has moved it."""
+        page.goto(self.url("long-many-ja"))
+        jump = page.locator("[data-jump]")
+        jump.select_option("AC-050")
+        page.locator('[data-act="jump"]').click()
+        self.expect(page.locator("#AC-050")).to_be_focused()
+        jump.focus()
+        page.wait_for_function("()=>window.__lateHash===1")
+        self.expect(jump).to_be_focused()
+        page.go_back()
+        page.go_forward()
+        self.expect(page.locator("#AC-050")).to_be_focused()
+        return {"late_event_keeps_focus": True, "history_still_follows": True}
 
     def documents(self, page, _context):
         destinations = {"test-specification.html": "items", "test-procedure.html": "runs", "test-report.html": "conclusion"}
@@ -1579,6 +1600,7 @@ def main():
             review.run("modal-targets-portrait-390x320", lambda p, c: review.modal_targets(p, c, 390, 320, True), width=390, touch=True)
             review.run("modal-targets-landscape-844x390", lambda p, c: review.modal_targets(p, c, 844, 390), width=844, touch=True)
             review.run("D13-D14-mobile-navigation-data", review.mobile_navigation, width=320)
+            review.run("D13-late-hashchange-keeps-focus", review.late_hashchange, width=320, init=LATE_HASHCHANGE)
             review.run("documents-and-summary-round-trip", review.documents, width=390)
             review.run("D15-browser-print", review.printing)
             review.run("D16-clipboard-success", review.copy_feedback)

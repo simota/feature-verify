@@ -1,0 +1,115 @@
+{
+ "feature": "粗大ごみの申し込みを1画面にまとめる",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "ソファーの収集を申し込む",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "gomi",
+     "name": "粗大ごみ受付サイト",
+     "kind": "ui",
+     "revisions": {
+      "before": "gomi-A",
+      "after": "gomi-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "gomi",
+     "criterion": "AC-001",
+     "description": "申し込みを終えて受付番号が出る",
+     "test": "app::apply in one press",
+     "expected": {
+      "before": {
+       "受付番号": "0218-774",
+       "ボタンを押した回数": 5
+      },
+      "after": {
+       "受付番号": "0218-774",
+       "ボタンを押した回数": 1
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "粗大ごみの申し込みが1画面で済み、1回押すと受付番号が出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "品目、収集日、場所、連絡先と「申し込む」が1画面にある",
+    "before:visual": "「手順 1 / 5」と出て、品目だけを選ぶ画面",
+    "video": "品目、収集日、場所、連絡先が1画面にまとまり、「申し込む」を1回押すと受付番号が出る",
+    "before:video": "「手順 1 / 5」の品目だけの画面から始まり、5回押すと受付番号が出る"
+   },
+   "observations": [
+    {
+     "file": "apply.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「手順 1 / 5」と出て、品目だけを選ぶ画面",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "apply.png",
+     "level": "visual",
+     "observed": "品目、収集日、場所、連絡先と「申し込む」が1画面にある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "apply.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「手順 1 / 5」の品目だけの画面から始まり、5回押すと受付番号が出る",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "apply.webm",
+     "level": "video",
+     "observed": "品目、収集日、場所、連絡先が1画面にまとまり、「申し込む」を1回押すと受付番号が出る",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::apply in one press",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "5つの画面を順に進み、ボタンを5回押すと受付番号が出る",
+    "after": "1つの画面に品目、収集日、場所、連絡先、手数料がまとまり、1回押すと受付番号が出る",
+    "impact": "申し込む人は画面を行き来せず1回押すだけで済むが、申し込む前の「内容の確認」の画面はなくなる",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "申し込む前の「内容の確認」の画面はなくなった。押し間違えたあとの取り消し方法は確認していない",
+  "場所と連絡先が前回の内容で入っている人の例だけで、初めて使う人や、場所を変える操作は確認していない"
+ ]
+}

@@ -1,0 +1,70 @@
+{
+ "feature": "請求一覧の金額見出しの訂正",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "請求一覧の金額の見出しが「金額（税抜）」になる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "金額の列の見出しが「金額（税抜）」",
+    "before:visual": "金額の列の見出しが「金額（税込）」",
+    "video": "金額の列の見出しが「金額（税抜）」",
+    "before:video": "金額の列の見出しが「金額（税込）」"
+   },
+   "observations": [
+    {
+     "file": "bills.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "金額の列の見出しが「金額（税込）」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "bills.png",
+     "level": "visual",
+     "observed": "金額の列の見出しが「金額（税抜）」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "bills.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "金額の列の見出しが「金額（税込）」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "bills.webm",
+     "level": "video",
+     "observed": "金額の列の見出しが「金額（税抜）」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::tax label",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "金額の見出しは「税込」だった",
+    "after": "見出しが「税抜」になった。金額の数字は変わっていない",
+    "impact": "経理担当者が、一覧の金額を税抜だと正しく読める",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "金額そのものが税抜かどうかは、元データと照合していない"
+ ]
+}

@@ -1,0 +1,114 @@
+{
+ "feature": "注文検索に在庫を表示",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "注文を検索して在庫を確かめる",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "admin",
+     "name": "管理画面",
+     "kind": "ui",
+     "revisions": {
+      "before": "admin-A",
+      "after": "admin-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "admin",
+     "criterion": "AC-001",
+     "description": "検索結果の3件が表示される",
+     "test": "app::search orders",
+     "expected": {
+      "before": {
+       "結果の件数": 3,
+       "在庫の列": false
+      },
+      "after": {
+       "結果の件数": 3,
+       "在庫の列": true
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "注文の検索結果に在庫の列が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "検索結果に在庫の列があり、3件とも在庫の状態が出ている",
+    "before:visual": "検索結果に在庫の列はなく、3件の注文が出ている",
+    "video": "検索結果に在庫の列があり、3件とも在庫の状態が出ている",
+    "before:video": "検索結果に在庫の列はなく、3件の注文が出ている"
+   },
+   "observations": [
+    {
+     "file": "done.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "検索結果に在庫の列はなく、3件の注文が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "done.png",
+     "level": "visual",
+     "observed": "検索結果に在庫の列があり、3件とも在庫の状態が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "flow.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "検索結果に在庫の列はなく、3件の注文が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "flow.webm",
+     "level": "video",
+     "observed": "検索結果に在庫の列があり、3件とも在庫の状態が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::search orders",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "検索結果に在庫はなく、約1秒で結果が出た",
+    "after": "検索結果に在庫が付いたが、結果が出るまで約3秒かかる",
+    "impact": "注文を調べる担当者は在庫を別の画面で見ずに済む。代わりに検索のたびに約2秒長く待つ",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "検索が遅くなった原因と、件数が多いときの時間は確認していない"
+ ]
+}

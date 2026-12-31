@@ -1,0 +1,71 @@
+{
+ "feature": "納品書ページの新設",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "注文ごとの納品書ページが開き、明細と合計、PDF保存ボタンが表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "納品書の見出し、明細2行、合計¥22,760、「PDFで保存」がある",
+    "before:visual": "404 ページが見つかりません、と出る",
+    "video": "納品書の見出し、明細2行、合計¥22,760、「PDFで保存」がある",
+    "before:video": "404 ページが見つかりません、と出る"
+   },
+   "observations": [
+    {
+     "file": "invoice.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "404 ページが見つかりません、と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "invoice.png",
+     "level": "visual",
+     "observed": "納品書の見出し、明細2行、合計¥22,760、「PDFで保存」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "invoice.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "404 ページが見つかりません、と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "invoice.webm",
+     "level": "video",
+     "observed": "納品書の見出し、明細2行、合計¥22,760、「PDFで保存」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::invoice",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "納品書のページは存在せず、URLを開くと404だった",
+    "after": "注文ごとの納品書ページが開く",
+    "impact": "注文した人が画面で明細と合計を確かめられる",
+    "effect": "improved",
+    "absent": "before"
+   }
+  }
+ ],
+ "limitations": [
+  "「PDFで保存」を押した結果は確認していない"
+ ]
+}

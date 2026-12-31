@@ -1,0 +1,116 @@
+{
+ "feature": "延長保育の当日申し込みをアプリで受け付けない",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "保護者の画面から当日の延長保育を申し込めない",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "今日の申し込みボタンが押せない見た目で、前日までと書かれている",
+    "before:visual": "今日の申し込みボタンがあり、当日も申し込めると書かれている",
+    "video": "今日の申し込みボタンが押せない見た目で、前日までと書かれている",
+    "before:video": "今日の申し込みボタンがあり、当日も申し込めると書かれている"
+   },
+   "observations": [
+    {
+     "file": "home.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「今日の延長を申し込む」が緑のボタンで、「当日も17:00まで申し込めます」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "home.png",
+     "level": "visual",
+     "observed": "今日のボタンは灰色の「今日の受付は終わりました」で、「前日の17:00までに申し込んでください」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "home.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「今日の延長を申し込む」が緑のボタンで、「当日も17:00まで申し込めます」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "home.webm",
+     "level": "video",
+     "observed": "今日のボタンは灰色の「今日の受付は終わりました」で、「前日の17:00までに申し込んでください」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::today is closed",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "当日も17:00まで、今日の延長をアプリで申し込めた",
+    "after": "今日のボタンは押せず、前日の17:00までの申し込みになった",
+    "impact": "園はアプリで当日の申し込みを受けなくなるが、保護者は当日に申し込めなくなる",
+    "kept": "通常のお迎え18:00、「明日の延長を申し込む」、園への電話は同じ",
+    "effect": "mixed"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "明日の申し込みと園の電話番号は残る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "明日のボタンと電話番号がある",
+    "before:visual": "明日のボタンと電話番号がある"
+   },
+   "observations": [
+    {
+     "file": "home.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「明日の延長を申し込む」と園の電話番号がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "home.png",
+     "level": "visual",
+     "observed": "「明日の延長を申し込む」と園の電話番号が変更前と同じ位置にある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::tomorrow and phone stay",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "明日の延長を申し込むボタンと園の電話番号がある",
+    "after": "明日の延長を申し込むボタンと園の電話番号が同じ位置にある",
+    "impact": "保護者はこれまでどおり明日の延長を申し込め、園の電話番号も見られる",
+    "kept": "電話番号 03-0000-0148 と受付時間 7:30〜19:00 は同じ",
+    "effect": "unchanged"
+   }
+  }
+ ],
+ "limitations": [
+  "当日に迎えが遅れると分かった保護者は、アプリでは申し込めない。園に電話すれば当日も受け付けるかは確認していない",
+  "AC-002: 変更前でも通るテストなので、変更を外すと落ちることは示していない"
+ ]
+}

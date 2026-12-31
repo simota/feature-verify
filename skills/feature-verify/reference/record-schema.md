@@ -71,6 +71,15 @@ timestamps cannot distinguish changes. Allocation state is never stored in the
 record or reused by a later transaction; file hashes, symlink checks and failure
 cleanup still apply.
 
+A criterion's optional `change` holds `before`, `after` and `impact` (text),
+`effect` (`improved`, `worsened`, `mixed` or `unchanged`), optionally `kept`
+(what the evidence shows unchanged around it) and, when the thing
+exists on one side only, `absent` (`before` or `after`). It may be revised by a
+later merge, like a verdict, and sets no verdict. A `layout` artifact is the
+JSON `layout_probe.js` wrote beside a picture; `describes` names that picture.
+Records without either stay valid and render without them
+(`reference/visual-evidence.md` §What changed).
+
 ## Use-case plans and captured scenarios
 
 Schema version 1 also accepts `use_cases`, an array of immutable plans
@@ -432,6 +441,10 @@ cannot enforce the new version marker or the complete mapping.
 | required use case missing / criterion has no use-case coverage | Planning every in-scope flow before execution in a new output directory; never remove an inconvenient AC |
 | scenario checkpoint missing, inconsistent or not recorded by this attempt | Fixing the harness or environment and capturing the complete flow; retain the failed/partial attempt and explain it |
 | missing or stale use-case review video | Running `use_case_video.py <out> UC-001 --run RUN-001` for the actual head/base attempt after final evidence, then rendering and gating again |
+| has no change while … has one | Merging that criterion's `change` too |
+| says its effect is improved/unchanged but its evidence shows a failure | `worsened` or `mixed`, or the evidence that is missing |
+| evidence on one side only | Capturing the other side, or `change.absent` when it did not exist there |
+| pictures taken under different conditions | Capturing both alike, or a limitation that starts with the criterion's ID and says why they differ |
 | no before/after video / before/after video is stale | Running `before_after_video.py <out> UC-001` after final evidence, then rendering and gating again |
 | no schema snapshot of database X / schema snapshot … has no before/after pair / invalid schema snapshot / not from a usable clean run | Dumping the planned database's schema at head and base with one output probe, `system` set to its plan ID; running the same dump probe at the missing state, or fixing the dump to the `feature-verify-schema/1` shape and capturing it again (`reference/data-model.md`) |
 | no full happy-path demo video / demo run cannot be presented / demo video is stale | Recording one continuous demo run of every use case with `run_capture.py --demo-results` (fixing the harness when the run names a problem), then running `demo_video.py <out>`, rendering and gating again |

@@ -1,0 +1,73 @@
+{
+ "feature": "ミニトマトの栽培ガイドに地域ごとの植える時期を載せる",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "「苗を植える」の次に、地域ごとの植える時期の表がある",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "「苗を植える」と「水やり」の間に地域ごとの表がある",
+    "before:visual": "「苗を植える」の次が「水やり」",
+    "video": "「苗を植える」と「水やり」の間に地域ごとの表がある",
+    "before:video": "「苗を植える」の次が「水やり」"
+   },
+   "observations": [
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「苗を植える」のすぐ次が「水やり」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "observed": "「苗を植える」と「水やり」の間に「地域ごとの植える時期」があり、3つの地域の植える時期と収穫の始まりが表になっている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「苗を植える」のすぐ次が「水やり」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "observed": "「苗を植える」と「水やり」の間に「地域ごとの植える時期」があり、3つの地域の植える時期と収穫の始まりが表になっている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::season table",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "地域ごとの植える時期は載っておらず、「苗を植える」の次は「水やり」だった",
+    "after": "「苗を植える」の次に、3地域の植える時期と収穫の始まりの表がある",
+    "impact": "ガイドを読む人は、自分の地域でいつ植え、いつ収穫が始まるかを確かめられる",
+    "kept": "用意するもの、苗の植え方、水やり、わき芽、追肥、収穫、よくある失敗の説明は同じ",
+    "effect": "improved",
+    "absent": "before"
+   }
+  }
+ ],
+ "limitations": [
+  "表の時期が栽培の上で正しいかは確認していない",
+  "パソコンの幅だけで確認し、スマートフォンでは見ていない"
+ ]
+}

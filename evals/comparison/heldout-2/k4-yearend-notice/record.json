@@ -1,0 +1,75 @@
+{
+ "feature": "粗大ごみの案内に年末年始の収集を追加",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "「手数料」の次に「年末年始の収集」があり、休みの期間と申し込みの締め切りが読める",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "「手数料」の次に「年末年始の収集」があり、休みは12月29日から1月4日、締め切りは12月12日と12月26日",
+    "before:visual": "「手数料」の次が「収集できないもの」で、年末年始の案内はない",
+    "video": "「手数料」の次に「年末年始の収集」があり、休みは12月29日から1月4日、締め切りは12月12日と12月26日",
+    "before:video": "「手数料」の次が「収集できないもの」で、年末年始の案内はない"
+   },
+   "observations": [
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「手数料」の次が「収集できないもの」で、年末年始の案内はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "observed": "「手数料」の次に「年末年始の収集」があり、休みは12月29日から1月4日、締め切りは12月12日と12月26日",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「手数料」の次が「収集できないもの」で、年末年始の案内はない",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "observed": "「手数料」の次に「年末年始の収集」があり、休みは12月29日から1月4日、締め切りは12月12日と12月26日",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::year end section",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "「手数料」の次は「収集できないもの」で、年末年始の案内はなかった",
+    "after": "「手数料」の次に「年末年始の収集」があり、休みは12月29日から1月4日、申し込みの締め切りは12月12日と12月26日と出る",
+    "impact": "粗大ごみを出す人は、年末年始の休みと申し込みの締め切りをこのページで確かめられる",
+    "effect": "improved",
+    "absent": "before"
+   }
+  }
+ ],
+ "limitations": [
+  "ページ上部の「このページの内容」には「年末年始の収集」が載っていない。載せる予定か未確認",
+  "休みの期間と締め切りの日付が市の決定と合っているかは確認していない",
+  "スマートフォンの幅では確認していない"
+ ]
+}

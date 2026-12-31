@@ -1,0 +1,143 @@
+{
+ "feature": "商品検索のデータベース問い合わせを削減",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/result.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 search.py out/result.json"
+   ]
+  },
+  {
+   "labels": [
+    "base",
+    "head"
+   ],
+   "options": [
+    "--level",
+    "perf",
+    "--repeat",
+    "5",
+    "--warmup",
+    "1",
+    "--metrics",
+    "out/metrics.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 search.py out/metrics.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "検索の結果は変更前と同じ",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "checks": [
+    {
+     "test": "unit::three items",
+     "level": "unit"
+    }
+   ],
+   "expected": {
+    "output": "3件が同じ順、同じ価格で返る",
+    "before:output": "3件が返る"
+   },
+   "observations": [
+    {
+     "file": "result.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "ノート180、ペン120、付箋250の3件",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "result.json.txt",
+     "level": "output",
+     "observed": "ノート180、ペン120、付箋250の3件。変更前と同じ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "文房具の検索で3件が返った",
+    "after": "同じ3件が同じ順で返る",
+    "impact": "検索する人から見た結果は変わらない",
+    "effect": "unchanged"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "検索1回の問い合わせ数と応答時間が減り、キャッシュの増加は25%以内に収まる",
+   "source": "依頼文",
+   "levels": [
+    "perf"
+   ],
+   "budget": {
+    "db_queries": {
+     "max_regression": 0
+    },
+    "response_ms": {
+     "max_regression": 0.1
+    },
+    "cache_mb": {
+     "max_regression": 0.25
+    }
+   },
+   "checks": [
+    {
+     "level": "perf"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "検索1回に41回の問い合わせと約182ミリ秒かかっていた",
+    "after": "問い合わせは4回、応答は約64ミリ秒。キャッシュは38MBから46MBに増えた",
+    "impact": "検索する人の待ち時間が短くなる。サーバーのメモリーは多く使う",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-001: 変更前でも通るテストなので、変更を外すと落ちることは示していない",
+  "開発機で5回ずつ測った値で、本番の負荷では測っていない"
+ ]
+}

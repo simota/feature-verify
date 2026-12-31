@@ -48,9 +48,11 @@ COMPARISON_LABELS = ("head", "base")
 COMMIT_KEYS = ("head", "base")
 MEDIA_KINDS = ("screenshot", "video", "trace")
 # A narration is a copy of a video with spoken captions (narrate.py): shown, never cited as evidence.
-ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "review_video", "before_after_video", "demo_video", "captions", "log", "junit", "output", "other")
+ARTIFACT_KINDS = MEDIA_KINDS + ("keyframe", "narration", "review_video", "before_after_video", "demo_video", "captions", "layout", "log", "junit", "output", "other")
 IMAGE_KINDS = ("screenshot", "keyframe")
-TEXT_KINDS = ("log", "junit", "output", "other")
+TEXT_KINDS = ("layout", "log", "junit", "output", "other")
+LAYOUT_SUFFIX = ".layout.json"             # what layout_probe.js read, beside the picture it describes
+EFFECTS = ("worsened", "mixed", "improved", "unchanged")  # a criterion's `change.effect`, gravest first
 # Measured by run_capture.py itself for every timed repetition; lower is better for each.
 PERF_METRICS = ("wall_s", "cpu_s", "peak_rss_bytes")
 MIN_PERF_SAMPLES = 5

@@ -1,0 +1,71 @@
+{
+ "feature": "スマートフォンのアカウント設定に2段階認証を追加",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "アカウント設定の基本情報の下に2段階認証の設定欄が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "基本情報の下に「2段階認証」、未設定、「設定する」が出る",
+    "before:visual": "基本情報のすぐ下が「通知」",
+    "video": "基本情報の下に「2段階認証」、未設定、「設定する」が出る",
+    "before:video": "基本情報のすぐ下が「通知」"
+   },
+   "observations": [
+    {
+     "file": "account.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "基本情報のすぐ下が「通知」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "account.png",
+     "level": "visual",
+     "observed": "基本情報の下に「2段階認証」、未設定、「設定する」が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "account.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "基本情報のすぐ下が「通知」",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "account.webm",
+     "level": "video",
+     "observed": "基本情報の下に「2段階認証」、未設定、「設定する」が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::mfa card",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "アカウント設定に2段階認証の欄がなかった",
+    "after": "基本情報の下に2段階認証の状態と「設定する」が出る",
+    "impact": "利用者がスマートフォンから2段階認証の設定に進める",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "紹介コードの欄がなくなっている。依頼にない変更で、意図したものか未確認",
+  "「設定する」を押した先は確認していない"
+ ]
+}

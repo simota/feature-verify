@@ -1,0 +1,98 @@
+{
+ "feature": "訪問一覧の各行から「電話」ボタンを外す（誤発信の防止）",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "訪問一覧のどの行にも「電話」ボタンが出ない",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "4件の訪問それぞれのボタンは「地図」「詳細」の2つ",
+    "before:visual": "4件の訪問それぞれに「地図」「電話」「詳細」の3つのボタンがある",
+    "video": "4件の訪問それぞれのボタンは「地図」「詳細」の2つ",
+    "before:video": "4件の訪問それぞれに「地図」「電話」「詳細」の3つのボタンがある"
+   },
+   "observations": [
+    {
+     "file": "visits.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "4件の訪問それぞれに「地図」「電話」「詳細」の3つのボタンがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "visits.png",
+     "level": "visual",
+     "observed": "4件の訪問それぞれのボタンは「地図」「詳細」の2つ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "visits.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "4件の訪問それぞれに「地図」「電話」「詳細」の3つのボタンがある",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "visits.webm",
+     "level": "video",
+     "observed": "4件の訪問それぞれのボタンは「地図」「詳細」の2つ",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::no call button in list",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "4件の訪問それぞれに「地図」「電話」「詳細」の3つのボタンがあった",
+    "after": "4件の訪問それぞれのボタンは「地図」「詳細」の2つになった",
+    "impact": "ヘルパーが一覧で誤って電話のボタンを押すことはなくなるが、電話するには先に詳細を開く手間が増える",
+    "effect": "mixed",
+    "absent": "after"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "「詳細」を開けば利用者に電話できる",
+   "source": "依頼文",
+   "levels": [
+    "e2e"
+   ],
+   "expected": {},
+   "observations": [],
+   "checks": [
+    {
+     "test": "app::call from detail",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "詳細の画面に「000-0000-0114 に電話する」のリンクがあった",
+    "after": "詳細の画面に同じ「000-0000-0114 に電話する」のリンクがある",
+    "impact": "ヘルパーはこれまでどおり、詳細の画面から利用者に電話できる",
+    "effect": "unchanged"
+   }
+  }
+ ],
+ "limitations": [
+  "一覧から直接電話していたヘルパーは、詳細を開いてから掛けるので1回多く押す。この手間が困るかは現場に確認していない",
+  "AC-002: 変更前でも通るテストなので、変更を外すと落ちることは示していない",
+  "詳細の画面は1件目の利用者だけで確認した"
+ ]
+}

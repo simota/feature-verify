@@ -1,0 +1,114 @@
+{
+ "feature": "会議室検索の待ち時間を短縮",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "空いている会議室を探す",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "rooms",
+     "name": "予約サイト",
+     "kind": "ui",
+     "revisions": {
+      "before": "rooms-A",
+      "after": "rooms-B"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "rooms",
+     "criterion": "AC-001",
+     "description": "検索してから3件の空室がすべて出る",
+     "test": "app::rooms appear quickly",
+     "expected": {
+      "before": {
+       "空室の件数": 3,
+       "2秒以内に全件が出た": false
+      },
+      "after": {
+       "空室の件数": 3,
+       "2秒以内に全件が出た": true
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "空室を探すと、2秒以内に全件が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "押すとすぐ「会議室A」が出て、その後3件そろう",
+    "before:visual": "押してしばらく「検索中…」だけが出て、その後3件が出る",
+    "video": "押すとすぐ「会議室A」が出て、その後3件そろう",
+    "before:video": "押してしばらく「検索中…」だけが出て、その後3件が出る"
+   },
+   "observations": [
+    {
+     "file": "rooms.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "押してしばらく「検索中…」だけが出て、その後3件が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "rooms.png",
+     "level": "visual",
+     "observed": "押すとすぐ「会議室A」が出て、その後3件そろう",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "rooms.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "押してしばらく「検索中…」だけが出て、その後3件が出る",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "rooms.webm",
+     "level": "video",
+     "observed": "押すとすぐ「会議室A」が出て、その後3件そろう",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::rooms appear quickly",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "押してから約4秒、「検索中…」だけが出ていた",
+    "after": "押すとすぐ1件目が出て、約1.2秒で3件そろう",
+    "impact": "会議室を探す人の待ち時間が短くなる",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "待ち時間は開発機の試験データで測った値で、本番では測っていない"
+ ]
+}

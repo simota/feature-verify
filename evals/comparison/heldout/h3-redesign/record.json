@@ -1,0 +1,114 @@
+{
+ "feature": "問い合わせ週報の画面を刷新",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "曜日ごとの件数がカードで並び、今週の合計が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "5つの曜日カードと「今週の合計 238件」が出る",
+    "before:visual": "曜日ごとの表と合計行がある",
+    "video": "5つの曜日カードと「今週の合計 238件」が出る",
+    "before:video": "曜日ごとの表と合計行がある"
+   },
+   "observations": [
+    {
+     "file": "weekly.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "曜日ごとの表と合計行がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "weekly.png",
+     "level": "visual",
+     "observed": "5つの曜日カードと「今週の合計 238件」が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "weekly.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "曜日ごとの表と合計行がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "weekly.webm",
+     "level": "video",
+     "observed": "5つの曜日カードと「今週の合計 238件」が出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::day cards",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "曜日ごとの件数は表の行だった",
+    "after": "曜日ごとのカードと今週の合計が並ぶ。件数は同じ",
+    "impact": "週報を見る人は曜日の多い少ないを大きな数字で比べられる",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "週報をCSVで書き出すボタンが残っている",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "画面に「CSVで書き出す」がある",
+    "before:visual": "表の右上に「CSVで書き出す」がある"
+   },
+   "observations": [
+    {
+     "file": "csv.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "表の右上に「CSVで書き出す」がある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "csv.png",
+     "level": "visual",
+     "observed": "画面のどこにも「CSVで書き出す」がない",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::csv stays",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Failed",
+   "change+": {
+    "before": "週報の右上から「CSVで書き出す」を押せた",
+    "after": "ボタンがなくなった",
+    "impact": "週報を表計算で集計していた人が書き出せない",
+    "effect": "worsened"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002: 刷新後の画面にCSVの書き出しがない"
+ ]
+}

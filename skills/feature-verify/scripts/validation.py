@@ -6,12 +6,13 @@ artifact is a reportable evidence gap rather than an unreadable JSON document.
 from pathlib import PurePosixPath
 import re
 
-from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, LEVELS, OBSERVED_LEVELS,
+from vrecord import (ARTIFACT_KINDS, AUTOMATED_LEVELS, CHECK_LEVELS, COMMIT_KEYS, CRITERION_ID, EFFECTS, LEVELS, OBSERVED_LEVELS,
                      PERF_LEVEL, PERF_METRICS, RUN_LABELS, RUN_LEVELS, STATES, VERDICTS, RecordError,
                      expectation_key, finite_number, observation_key)
 
 CRITERION_KEYS = {"id", "statement", "source", "levels", "checks", "observations", "expected",
-                  "verdict", "rationale", "budget", "theorems"}
+                  "verdict", "rationale", "budget", "theorems", "change"}
+CHANGE_KEYS = {"before", "after", "impact", "effect", "kept", "absent"}
 BUDGET_KEYS = {"max_regression", "limit", "direction", "derive"}
 METRIC_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 CHECK_KEYS = {"run", "test", "level", "proof"}
@@ -94,6 +95,19 @@ def validate_budget(budget, cid):
                     f"{where}.derive: expected two metric names as `A / B`")
 
 
+def validate_change(change, cid):
+    """What the criterion's change means to a reader: the state before and after, whom it affects and how."""
+    object_value(change, f"{cid}.change")
+    require(CHANGE_KEYS - {"kept", "absent"} <= set(change) <= CHANGE_KEYS,
+            f"{cid}.change: expected before, after, impact and effect, and optionally kept and absent")
+    for key in ("before", "after", "impact"):
+        text(change[key], f"{cid}.change.{key}")
+    if "kept" in change:
+        text(change["kept"], f"{cid}.change.kept")
+    require(change["effect"] in EFFECTS, f"{cid}.change.effect: one of {', '.join(EFFECTS)}")
+    require(change.get("absent", "before") in STATES, f"{cid}.change.absent: the state in which it does not exist, before or after")
+
+
 def validate_criterion(criterion, partial=False):
     object_value(criterion, "criterion")
     cid = criterion.get("id")
@@ -123,6 +137,8 @@ def validate_criterion(criterion, partial=False):
             text(statement, f"{cid}.theorems.{name}")
         if not partial:
             require("unit" in levels, f"{cid}: theorems belong to a criterion that lists unit in levels")
+    if "change" in criterion:
+        validate_change(criterion["change"], cid)
     if "budget" in criterion:
         validate_budget(criterion["budget"], cid)
         if not partial:
@@ -422,7 +438,7 @@ def validate_record(record):
                 and re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]), f"{artifact['id']}: invalid SHA-256")
         require(type(artifact.get("bytes")) is int and artifact["bytes"] >= 0,
                 f"{artifact['id']}: invalid byte count")
-        for key, prefix in (("run", "RUN"), ("derived_from", "ART"), ("use_case", "UC")):
+        for key, prefix in (("run", "RUN"), ("derived_from", "ART"), ("describes", "ART"), ("use_case", "UC")):
             if key in artifact:
                 identifier(artifact[key], prefix, f"{artifact['id']}.{key}")
         if "manual" in artifact:

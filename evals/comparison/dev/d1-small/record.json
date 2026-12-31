@@ -1,0 +1,70 @@
+{
+ "feature": "会員登録のパスワード最低文字数の案内",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "会員登録のパスワード欄に、12文字以上が必要だと表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "パスワード欄の下に「12文字以上で入力してください」と出る",
+    "before:visual": "パスワード欄の下に「8文字以上で入力してください」と出る",
+    "video": "パスワード欄の下に「12文字以上で入力してください」と出る",
+    "before:video": "パスワード欄の下に「8文字以上で入力してください」と出る"
+   },
+   "observations": [
+    {
+     "file": "signup.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "パスワード欄の下に「8文字以上で入力してください」と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "signup.png",
+     "level": "visual",
+     "observed": "パスワード欄の下に「12文字以上で入力してください」と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "signup.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "パスワード欄の下に「8文字以上で入力してください」と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "signup.webm",
+     "level": "video",
+     "observed": "パスワード欄の下に「12文字以上で入力してください」と出る",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::password hint",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "パスワードの案内は「8文字以上」だった",
+    "after": "案内が「12文字以上」になった",
+    "impact": "これから会員登録する人は12文字以上のパスワードが必要だと入力前に分かる",
+    "effect": "improved"
+   }
+  }
+ ],
+ "limitations": [
+  "入力した文字数を検査する処理は、この変更に含まれず確認していない"
+ ]
+}

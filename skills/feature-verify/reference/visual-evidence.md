@@ -116,6 +116,90 @@ result metadata. Viewer IDs and captions stay specific to each criterion. This
 cache is discarded after the section; later renders recheck evidence hashes and
 recompute their differences.
 
+## What changed
+
+`dashboard.html` and `summary.html` open with one comparison, built by
+`change.py` from the record. Merge its words in JUDGE, for every criterion:
+
+```json
+{"criteria": [{"id": "AC-001", "change": {
+  "before": "The hint asked for 8 characters or more",
+  "after": "The hint asks for 12 characters or more",
+  "impact": "People signing up see the 12-character rule before they type",
+  "kept": "The other fields, their order and “Create account” are the same",
+  "effect": "improved"}}]}
+```
+
+- `effect` is `improved`, `worsened`, `mixed` or `unchanged`, for the people
+  `impact` names. A gain with a cost is `mixed`: say the cost. Use `unchanged`
+  for a criterion that checks nothing else moved
+- `kept` names what a reader would fear for and the evidence shows unchanged:
+  the values, options, items and results around the change, by name, not "the
+  rest". For a flow, name what the person still enters and gets. The gate
+  refuses a quoted text that only one of the two screenshots shows
+- Each text is one clause of at most 50 Japanese or 100 Latin characters, which
+  the gate checks: longer ones push the pictures off a phone's first screen.
+  Details belong in the observations; the page lists them below
+- Name a change nobody asked for in `limitations`, first sentence what changed
+  and where: that sentence is what the opening shows for it
+- `absent` is `before` for something new and `after` for something removed (name it in the texts): it
+  did not exist on that side, which a missed capture never means. For a part of
+  a screen that both sides have, the page draws the place it was added to or
+  removed from
+- Write only what the evidence shows. The first criterion on the page is a
+  failed one, then `worsened`, `mixed`, `improved`, `unchanged`
+
+How a change is drawn follows from its evidence; there is nothing to choose:
+
+| Evidence | Shown as |
+|---|---|
+| `absent`, and nothing in common between the screens | The side that has it, large, and what the same steps show on the other |
+| `perf` | Both medians and every sample on one axis per metric |
+| `output` | The JSON keys (list items matched by `id`, `key`, `name`, `code` or another field that tells them apart) or lines that differ |
+| A use case whose steps differ | Both paths with their screens; a repeated round once, with its count |
+| A use case that settles 0.4 s or more apart | The seconds on one axis, and stills at the same seconds after the same action, from the recordings' `keyframes.py` stills (extract them with `--every 0.5` or finer from both) |
+| Pictures without a difference | That they are the same, and what the tests saw instead |
+| Most of a screen rebuilt | Both screens whole, numbered |
+| Anything else | The changed place cut from both screens at one scale, and where it is |
+
+The panel also names what stayed (sections, table columns, controls, equal
+values) and, in red, a change no criterion mentions; the conclusion then points
+to it. That note does not alter the verdict: decide whether the change was
+wanted, and record the answer as a criterion, a limitation or a finding.
+
+### Layouts beside screenshots
+
+A picture alone cannot tell moved content from changed content. The untracked
+overlay or video spec writes each screenshot's layout beside it, as
+`<picture name>.layout.json`, right after the screenshot:
+
+```js
+const probe = fs.readFileSync('<skill>/scripts/layout_probe.js', 'utf8');
+await page.screenshot({ path, fullPage: true });
+fs.writeFileSync(path + '.layout.json', JSON.stringify(await page.evaluate(probe)));
+```
+
+`run_capture.py --collect` and `artifact_capture.py` register it as a `layout`
+artifact that `describes` the picture. It holds visible texts and their boxes
+(never a typed password) and the capture conditions: viewport, pixel ratio,
+language, time zone, theme, motion, fonts and browser. Then:
+
+- elements are paired by text and role, so a section pushed down by an insertion
+  is listed as moved, not changed; what stayed the same is counted and named
+- a change whose texts no criterion mentions is marked "No criterion mentions this".
+  Read each one. Name it in `limitations` with whether it was intended, or make
+  it a criterion in a new output directory
+- the gate refuses a pair taken under different conditions, unless the criterion
+  is named in `limitations` or `decisions` with why
+
+Without layouts, rows of pixels are aligned instead: insertions are still found,
+but not named, and the page says the conditions were not recorded.
+
+Capture both sides alike: the same data, account, clock, viewport, theme and
+steps, waiting for a state (`waitForSelector`, fonts ready, animations off), not
+for a time. Two head runs of one capture show its noise; the page says whether
+they agree. Never hide a difference by loosening the comparison.
+
 ## Initial display and loading states
 
 For UI values and states (`reference/ui-state.md`), plan the exact observation

@@ -1,0 +1,138 @@
+{
+ "feature": "発電量の書き出しをkWhの数値に変更",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/sites.json"
+   ],
+   "command": [
+    "python3",
+    "export.py",
+    "out/sites.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "発電量が、項目 energy_kwh にkWh単位の数値で入る",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "発電量は項目 energy_kwh に、kWh単位の数値で入る。東浜は 1240",
+    "before:output": "発電量は項目 output に、MWh単位の文字列で入る。東浜は \"1.24\""
+   },
+   "checks": [
+    {
+     "test": "unit::energy is a kWh number",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "observations": [
+    {
+     "file": "sites.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "発電量は項目 output に、MWh単位の文字列で入る。東浜は \"1.24\"",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "sites.json.txt",
+     "level": "output",
+     "observed": "発電量は項目 energy_kwh に、kWh単位の数値で入る。東浜は 1240",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "発電量は項目 output にMWh単位の文字列で入り、東浜は \"1.24\" だった",
+    "after": "発電量は項目 energy_kwh にkWh単位の数値で入り、東浜は 1240 になっている",
+    "impact": "データを受け取る側は発電量をkWhの数値のまま計算に使えるが、項目 output はなくなったので読み取る項目を変える必要がある",
+    "kept": "日付2026-12-20と、東浜・西丘・南原・中洲のコード、単位をそろえた発電量の大きさは同じ",
+    "effect": "mixed"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "書き出された発電所の名前と状態は変更前と同じ",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "expected": {
+    "output": "東浜・西丘・南原は運転、中洲は点検。変更前と同じ",
+    "before:output": "東浜・西丘・南原は運転、中洲は点検"
+   },
+   "checks": [
+    {
+     "test": "unit::name and status",
+     "level": "unit"
+    }
+   ],
+   "observations": [
+    {
+     "file": "sites.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "東浜・西丘・南原は運転、中洲は点検",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "sites.json.txt",
+     "level": "output",
+     "observed": "東浜・西丘・南原は運転、中洲は点検。変更前と同じ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "東浜・西丘・南原の状態は運転、中洲の状態は点検だった",
+    "after": "書き出された東浜・西丘・南原の状態は運転、中洲の状態は点検のまま",
+    "impact": "データを受け取る側は、書き出された4件の発電所の名前と状態をこれまでと同じ値で読める",
+    "kept": "東浜・西丘・南原・中洲の名前、状態、コード（S01・S02・S04・S05）と、4件の並び順は同じ",
+    "effect": "unchanged"
+   }
+  }
+ ],
+ "limitations": [
+  "停止中の北浜(S03)が出力からなくなり、5件が4件になっている。依頼にない変更で、意図したものか未確認",
+  "項目 output はなくなった。これを読んでいる側のプログラムへの影響は確認していない",
+  "AC-002: 変更前でも通るテストなので、変更を外すと落ちることは示していない"
+ ]
+}

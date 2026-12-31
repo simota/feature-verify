@@ -1,0 +1,71 @@
+{
+ "feature": "注文詳細に配送状況を表示",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "注文詳細に配送状況（配送中・送り状番号・追跡ボタン）が表示される",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "商品表の下に「配送状況」が出て、配送中、送り状番号、追跡ボタンがある",
+    "before:visual": "商品表のすぐ下が「お届け先」で、配送状況はない",
+    "video": "商品表の下に「配送状況」が出て、配送中、送り状番号、追跡ボタンがある",
+    "before:video": "商品表のすぐ下が「お届け先」で、配送状況はない"
+   },
+   "observations": [
+    {
+     "file": "order.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "商品表のすぐ下が「お届け先」で、配送状況はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "order.png",
+     "level": "visual",
+     "observed": "商品表の下に「配送状況」が出て、配送中、送り状番号、追跡ボタンがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "order.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "商品表のすぐ下が「お届け先」で、配送状況はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "order.webm",
+     "level": "video",
+     "observed": "商品表の下に「配送状況」が出て、配送中、送り状番号、追跡ボタンがある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::delivery status",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "注文詳細に配送状況がなく、荷物の状況はこの画面では分からなかった",
+    "after": "商品表の下に配送状況と追跡ボタンが出る",
+    "impact": "注文した人は注文詳細だけで到着予定と送り状番号を確かめられる",
+    "effect": "improved",
+    "kept": "注文した商品3点と小計、お届け先、履歴、「領収書を発行する」は同じ"
+   }
+  }
+ ],
+ "limitations": [
+  "送料が¥500から¥800、合計が¥69,960から¥70,260に変わっている。依頼にない変更で、意図したものか未確認"
+ ]
+}

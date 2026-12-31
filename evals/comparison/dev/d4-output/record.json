@@ -1,0 +1,91 @@
+{
+ "feature": "注文エクスポートに通貨を追加",
+ "init": [
+  "--profile",
+  "auto"
+ ],
+ "probes": [
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "unit",
+    "--junit",
+    "out/junit.xml"
+   ],
+   "command": [
+    "python3",
+    "check.py"
+   ]
+  },
+  {
+   "labels": [
+    "head",
+    "base"
+   ],
+   "options": [
+    "--level",
+    "output",
+    "--output",
+    "out/orders.json"
+   ],
+   "command": [
+    "sh",
+    "-c",
+    "mkdir -p out && python3 export.py out/orders.json"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "注文エクスポートの出力に通貨コードが入る",
+   "source": "依頼文",
+   "levels": [
+    "unit",
+    "output"
+   ],
+   "checks": [
+    {
+     "test": "unit::currency",
+     "level": "unit",
+     "proof": true
+    }
+   ],
+   "expected": {
+    "output": "currency が JPY、version が 2 になる",
+    "before:output": "currency はなく version は 1"
+   },
+   "observations": [
+    {
+     "file": "orders.json.txt",
+     "level": "output",
+     "state": "before",
+     "observed": "currency はなく version は 1、注文は3件",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "orders.json.txt",
+     "level": "output",
+     "observed": "currency は JPY、version は 2。amount が文字列になり、取消の注文 A-20483 がなくなった",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "エクスポートに通貨がなく、金額は数値で、取消を含む3件が出ていた",
+    "after": "通貨 JPY が入る。金額は文字列になり、取消の注文は出ない",
+    "impact": "取り込む側は通貨を判別できるが、金額を数値で読む処理と取消を数える処理は直す必要がある",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "単体テストは通貨だけを確かめている。金額の型と取消の除外を確かめるテストはない"
+ ]
+}

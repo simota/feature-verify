@@ -1,0 +1,73 @@
+{
+ "feature": "キャンプ場の利用案内にクマを見かけたときの項目を追加",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "利用案内の「たき火と炊事」と「ごみ」の間に、クマを見かけたときの行動が載り、目次にも出る",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "「4. たき火と炊事」の下に「5. クマを見かけたとき」があり、「ごみ」は6番、案内は全部で10項目",
+    "before:visual": "「4. たき火と炊事」のすぐ下が「5. ごみ」で、案内は全部で9項目",
+    "video": "「4. たき火と炊事」の下に「5. クマを見かけたとき」があり、「ごみ」は6番、案内は全部で10項目",
+    "before:video": "「4. たき火と炊事」のすぐ下が「5. ごみ」で、案内は全部で9項目"
+   },
+   "observations": [
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「4. たき火と炊事」のすぐ下が「5. ごみ」で、案内は全部で9項目",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.png",
+     "level": "visual",
+     "observed": "「4. たき火と炊事」の下に「5. クマを見かけたとき」があり、「ごみ」は6番、案内は全部で10項目。目次にも出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「4. たき火と炊事」のすぐ下が「5. ごみ」で、案内は全部で9項目",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "guide.webm",
+     "level": "video",
+     "observed": "「4. たき火と炊事」の下に「5. クマを見かけたとき」があり、「ごみ」は6番、案内は全部で10項目。目次にも出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::bear section",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "クマを見かけたときの案内はなく、「4. たき火と炊事」の次は「5. ごみ」",
+    "after": "「5. クマを見かけたとき」が本文と目次に載り、「ごみ」は6番になる",
+    "impact": "キャンプ場を使う人は、クマを見かけたときの行動と連絡先を利用案内で読める",
+    "effect": "improved",
+    "absent": "before"
+   }
+  }
+ ],
+ "limitations": [
+  "書かれた対処の内容が正しいかは、専門の機関などに確認していない",
+  "スマートフォンの幅では確認していない",
+  "「ごみ」以降の番号が1つずつ後ろにずれた。番号で案内しているほかの掲示や資料があるかは確認していない"
+ ]
+}
