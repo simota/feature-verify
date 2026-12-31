@@ -1,0 +1,118 @@
+{
+ "feature": "借りている本をまとめて延長できるようにする",
+ "init": [
+  "--require-use-cases"
+ ],
+ "use_cases": [
+  {
+   "id": "UC-001",
+   "title": "借りている3冊の返却期限を延ばす",
+   "criteria": [
+    "AC-001"
+   ],
+   "systems": [
+    {
+     "id": "library",
+     "name": "図書館サイト",
+     "kind": "ui",
+     "revisions": {
+      "before": "loans-1",
+      "after": "loans-2"
+     }
+    }
+   ],
+   "checkpoints": [
+    {
+     "id": "CP-001",
+     "system": "library",
+     "criterion": "AC-001",
+     "description": "3冊すべてが延長済みになる",
+     "test": "app::renew three books",
+     "expected": {
+      "before": {
+       "延長された本の数": 3,
+       "3回以内の操作で終わった": false
+      },
+      "after": {
+       "延長された本の数": 3,
+       "3回以内の操作で終わった": true
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "借りている3冊を、3回以内の操作ですべて延長できる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "2回操作した時点で、3冊とも延長済み",
+    "before:visual": "2回操作した時点で、海辺の時計店だけが延長済み。「延長しました。」の表示が開いている",
+    "video": "「まとめて延長」「はい」の2回の操作で、3冊とも延長済みになる",
+    "before:video": "本ごとに「延長する」「はい」「閉じる」を押し、9回の操作で3冊とも延長済みになる"
+   },
+   "observations": [
+    {
+     "file": "renew.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "2回操作した時点で、海辺の時計店だけが延長済み。「延長しました。」の表示が開いている",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "renew.png",
+     "level": "visual",
+     "observed": "2回操作した時点で、3冊とも延長済み",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "renew.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "本ごとに「延長する」「はい」「閉じる」を押し、9回の操作で3冊とも延長済みになる",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    },
+    {
+     "file": "renew.webm",
+     "level": "video",
+     "observed": "「まとめて延長」「はい」の2回の操作で、3冊とも延長済みになる",
+     "matches": true,
+     "reviewer": "reviewer-1",
+     "at": 999
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::renew three books",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "本ごとに「延長する」「はい」「閉じる」を押し、3冊の延長に9回の操作が必要だった",
+    "after": "「まとめて延長」「はい」の2回の操作で、3冊とも延長済みになる",
+    "impact": "3冊とも延長したい人は操作が9回から2回に減るが、本ごとの「延長する」ボタンがなくなり、1冊だけを選んで延長することはこの画面でできない",
+    "kept": "延長前に確認が出ることと、延長後の返却期限（海辺の時計店1/19、やさしい天文学1/19、郷土の台所1/20）、延長は1冊につき1回までという決まりは同じ",
+    "effect": "mixed"
+   }
+  }
+ ],
+ "limitations": [
+  "1冊ずつの「延長する」ボタンはなくなり、1冊だけ延長する方法は画面に見当たらない。依頼にない変更で、意図したものか未確認",
+  "予約が入っていて延長できない本が混ざる場合は確認していない"
+ ]
+}

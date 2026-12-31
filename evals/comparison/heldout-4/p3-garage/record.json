@@ -1,0 +1,118 @@
+{
+ "feature": "入庫一覧を工程ボードに作り直す",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "入庫中の6台が、受付・作業中・部品待ち・完成の列に分かれて見える",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "4つの列に受付2台、作業中2台、部品待ち1台、完成1台のカードが並ぶ",
+    "before:visual": "6台が1つの表に並び、段階は列の文字で書かれている",
+    "video": "4つの列に受付2台、作業中2台、部品待ち1台、完成1台のカードが並ぶ",
+    "before:video": "6台が1つの表に並び、段階は列の文字で書かれている"
+   },
+   "observations": [
+    {
+     "file": "board.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "6台が1つの表に並び、段階は列の文字で書かれている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.png",
+     "level": "visual",
+     "observed": "4つの列に受付2台、作業中2台、部品待ち1台、完成1台のカードが並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "6台が1つの表に並び、段階は列の文字で書かれている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "board.webm",
+     "level": "video",
+     "observed": "4つの列に受付2台、作業中2台、部品待ち1台、完成1台のカードが並ぶ",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::cars grouped by stage",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "6台が1つの表に並び、受付や作業中などの段階は「段階」の列の文字で読み取っていた",
+    "after": "受付2台、作業中2台、部品待ち1台、完成1台が、段階ごとの4つの列にカードで並ぶ",
+    "impact": "工場の担当者は、どの段階に何台あり、どの車かを列を見るだけでつかめる",
+    "kept": "6台それぞれの段階、ナンバー、車種、お客様の名前、作業、納車の日付は同じ",
+    "effect": "improved"
+   }
+  },
+  {
+   "id": "AC-002",
+   "statement": "代車を貸している車では、代車の記号と返却日が引き続き見える",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual"
+   ],
+   "expected": {
+    "visual": "代車を貸している3台のカードに、代車の記号と返却日が出る",
+    "before:visual": "表の右端の「代車」欄に、代車A・B・Cと返却日が出ている"
+   },
+   "observations": [
+    {
+     "file": "loaner.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "表の右端の「代車」欄に、代車A・B・Cと返却日が出ている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "loaner.png",
+     "level": "visual",
+     "observed": "カードには車種、納車日、ナンバー、お客様、作業だけがあり、代車の記載がない",
+     "matches": false,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::loaner return date shown",
+     "level": "e2e"
+    }
+   ],
+   "verdict": "Failed",
+   "change+": {
+    "before": "表の「代車」の列に、プリウスは代車A 1/8返却、フィットは代車C 1/12返却、セレナは代車B 1/7返却と出ていた",
+    "after": "どのカードにも、代車の記号と返却日が出ていない",
+    "impact": "工場の担当者は、どの車に代車を貸し、いつ返ってくるかをこの画面で確かめられなくなった",
+    "kept": "代車を貸しているプリウス、フィット、セレナのナンバー、お客様の名前、作業、納車の日付は同じ",
+    "effect": "worsened",
+    "absent": "after"
+   }
+  }
+ ],
+ "limitations": [
+  "AC-002: 代車A・B・Cの記号と返却日が、作り直した画面に出ていない",
+  "代車の情報を別の画面で見られるかは確認していない",
+  "カードを別の列へ動かす操作は確認していない"
+ ]
+}

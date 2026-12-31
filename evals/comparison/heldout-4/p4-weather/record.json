@@ -1,0 +1,73 @@
+{
+ "feature": "ツアー案内に天候による中止の判断基準を追加",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "ツアー案内で、天候で中止になる条件、判断の時刻、返金の扱いが分かる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "「持ち物」と「参加費」の間に「天候による中止の判断」があり、前日17時と当日4時の判断、中止の条件、全額返金が書かれている",
+    "before:visual": "「持ち物」の次が「参加費」で、天候による中止の説明はない",
+    "video": "「持ち物」と「参加費」の間に「天候による中止の判断」があり、前日17時と当日4時の判断、中止の条件、全額返金が書かれている",
+    "before:video": "「持ち物」の次が「参加費」で、天候による中止の説明はない"
+   },
+   "observations": [
+    {
+     "file": "tour.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「持ち物」の次が「参加費」で、天候による中止の説明はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "tour.png",
+     "level": "visual",
+     "observed": "「持ち物」と「参加費」の間に「天候による中止の判断」があり、前日17時と当日4時の判断、中止の条件、全額返金が書かれている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "tour.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「持ち物」の次が「参加費」で、天候による中止の説明はない",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "tour.webm",
+     "level": "video",
+     "observed": "「持ち物」と「参加費」の間に「天候による中止の判断」があり、前日17時と当日4時の判断、中止の条件、全額返金が書かれている",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::weather cancellation section",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "「持ち物」の次は「参加費」で、天候による中止の説明はなかった",
+    "after": "「天候による中止の判断」が加わり、前日17時と当日4時に判断すること、風速20m以上の予想か雷注意報で中止になること、中止なら全額返金することが書かれている",
+    "impact": "参加を考えている人は、どんな天候で中止になり、いつ知らされ、参加費が戻るかを案内で確かめられる",
+    "kept": "行程、持ち物、参加費（大人38,000円、中学生・高校生32,000円、雨具の貸し出し2,500円）、お客様都合の取消料、よくある質問は同じ",
+    "effect": "improved",
+    "absent": "before"
+   }
+  }
+ ],
+ "limitations": [
+  "中止のメールが実際に届くかは確認していない",
+  "スマートフォンの幅での表示は確認していない"
+ ]
+}

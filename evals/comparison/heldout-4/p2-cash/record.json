@@ -1,0 +1,73 @@
+{
+ "feature": "入館券の当日窓口での現金払いを終了",
+ "criteria": [
+  {
+   "id": "AC-001",
+   "statement": "スマートフォンの購入画面で「当日窓口で現金払い」を選べなくなり、終了したことが分かる",
+   "source": "依頼文",
+   "levels": [
+    "e2e",
+    "visual",
+    "video"
+   ],
+   "expected": {
+    "visual": "「当日窓口で現金払い」が灰色で押せず、「取り扱いを終了しました」とある",
+    "before:visual": "「当日窓口で現金払い」が他の2つと同じ白いボタンで、「来館時に受付でお支払いください」とある",
+    "video": "「当日窓口で現金払い」が灰色で押せず、「取り扱いを終了しました」とある",
+    "before:video": "「当日窓口で現金払い」が他の2つと同じ白いボタンで、「来館時に受付でお支払いください」とある"
+   },
+   "observations": [
+    {
+     "file": "ticket.png",
+     "level": "visual",
+     "state": "before",
+     "observed": "「当日窓口で現金払い」が他の2つと同じ白いボタンで、「来館時に受付でお支払いください」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "ticket.png",
+     "level": "visual",
+     "observed": "「当日窓口で現金払い」が灰色で押せず、「取り扱いを終了しました」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "ticket.webm",
+     "level": "video",
+     "state": "before",
+     "observed": "「当日窓口で現金払い」が他の2つと同じ白いボタンで、「来館時に受付でお支払いください」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    },
+    {
+     "file": "ticket.webm",
+     "level": "video",
+     "observed": "「当日窓口で現金払い」が灰色で押せず、「取り扱いを終了しました」とある",
+     "matches": true,
+     "reviewer": "reviewer-1"
+    }
+   ],
+   "checks": [
+    {
+     "test": "app::cash is not selectable",
+     "level": "e2e",
+     "proof": true
+    }
+   ],
+   "verdict": "Verified",
+   "change+": {
+    "before": "「当日窓口で現金払い」はほかの2つと同じ白いボタンで、「来館時に受付でお支払いください」と書かれていた",
+    "after": "「当日窓口で現金払い」は灰色で押せず、「取り扱いを終了しました」と書かれている",
+    "impact": "現金で払いたい人は、この画面で当日窓口での支払いを選べなくなり、終了したことはボタンの文で分かる",
+    "kept": "「クレジットカード」と「スマホ決済」のボタンと説明、枚数、合計3,200円、「購入に進む」ボタンは同じ",
+    "effect": "worsened"
+   }
+  }
+ ],
+ "limitations": [
+  "カードもスマホ決済も使えない人は、この画面では入館券を買えなくなる。代わりの買い方は画面に案内がない",
+  "すでに現金払いで申し込んだ人の扱いは確認していない",
+  "カードとスマホ決済は選べることだけを確かめ、支払いの完了までは試していない"
+ ]
+}
