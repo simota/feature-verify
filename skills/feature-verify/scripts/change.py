@@ -61,7 +61,7 @@ TEXT = {
            "missing": "撮影されていません。存在しなかったのかは記録されていないので、比較は成り立ちません", "undecodable": "切り出せない形式のため全体を表示しています",
            "unlike": "画面幅が違うため、変化の場所は比べていません（{b}px → {h}px）", "flow_count": "画面の移動 {b}回 → {h}回、操作 {bs}回 → {hs}回", "round": "この{n}画面を{k}回くり返す", "steps": "手順", "end": "完了",
            "time_count": "操作してから画面が落ち着くまで 約{b}秒 → 約{h}秒", "time_note": "録画の静止画から求めた値で、誤差は約±{step}秒", "seconds": "約{s}秒", "at": "{s}秒後", "settled": "表示完了", "waiting": "まだ変わる",
-           "metric_down": "減った", "metric_up": "増えた", "metric_flat": "同じ", "better": "良化", "worse": "悪化", "within": "許される悪化は{allowed}まで（範囲内）", "median_of": "中央値、{n}回", "output_same": "出力は変更前と同じです",
+           "metric_down": "減った", "metric_up": "増えた", "metric_flat": "同じ", "better": "良化", "worse": "悪化", "within": "許される悪化は{allowed}まで（範囲内）", "median_of": "中央値、{n}回", "output_same": "出力は変更前と同じです", "output_uncompared": "出力が大きいか片方にないため、自動では比べていません。証拠のファイルを見てください",
            "item_added": "追加", "item_removed": "削除", "item_changed": "変更", "absent_value": "なし", "types": {"str": "文字列", "int": "数値", "float": "数値", "bool": "真偽値", "NoneType": "null", "list": "配列", "dict": "オブジェクト"},
            "limit_more": "ほか{n}件は検証レポートに記載", "conditions": {"viewport": "画面", "pixel_ratio": "画素密度", "language": "言語", "time_zone": "時刻帯", "theme": "テーマ", "motion": "動きの設定", "fonts": "フォントの読み込み", "browser": "ブラウザー"},
            "sep": "、", "map": "。左の図は画面全体での位置", "scale": "同じ倍率で切り出し", "whole": "画面全体", "list_note": "影響の重い順", "location": "場所: {place}", "to": " → "},
@@ -87,7 +87,7 @@ TEXT = {
            "missing": "Not captured. The record does not say it did not exist, so there is no comparison", "undecodable": "Shown whole: this format cannot be cut",
            "unlike": "The screen widths differ, so places were not compared ({b} px → {h} px)", "flow_count": "Screen changes {b} → {h}, actions {bs} → {hs}", "round": "These {n} screens, {k} times", "steps": "Steps", "end": "Done",
            "time_count": "From the action until the screen settles: about {b} s → about {h} s", "time_note": "Read from stills of the recordings, within about ±{step} s", "seconds": "about {s} s", "at": "after {s} s", "settled": "Settled", "waiting": "Still changing",
-           "metric_down": "down", "metric_up": "up", "metric_flat": "same", "better": "better", "worse": "worse", "within": "within the allowed {allowed}", "median_of": "median of {n}", "output_same": "The output is the same as before",
+           "metric_down": "down", "metric_up": "up", "metric_flat": "same", "better": "better", "worse": "worse", "within": "within the allowed {allowed}", "median_of": "median of {n}", "output_same": "The output is the same as before", "output_uncompared": "The output is too large or missing on one side, so it was not compared. See the evidence files",
            "item_added": "added", "item_removed": "removed", "item_changed": "changed", "absent_value": "absent", "types": {"str": "text", "int": "number", "float": "number", "bool": "true/false", "NoneType": "null", "list": "list", "dict": "object"},
            "limit_more": "{n} more in the verification report", "conditions": {"viewport": "screen", "pixel_ratio": "pixel ratio", "language": "language", "time_zone": "time zone", "theme": "theme", "motion": "motion", "fonts": "font loading", "browser": "browser"},
            "sep": ", ", "map": ". The picture on the left shows where on the whole screen", "scale": "cut out at one scale", "whole": "Whole screen", "list_note": "Gravest first", "location": "Where: {place}", "to": " → "},
@@ -154,6 +154,17 @@ main:has(>.chg) .concl .scope{margin:6px 0 0;padding:0;border:0;font-size:.8rem}
 
 def esc(value):
     return html.escape(str(value), quote=True)
+
+
+def on_white(row):
+    if not max(row[3::4]):
+        return b"\xff" * len(row)
+    seen = bytearray(row)
+    for i in range(3, len(row), 4):
+        alpha = row[i]
+        if alpha != 255:
+            seen[i - 3:i + 1] = *((v * alpha + 255 * (255 - alpha) + 127) // 255 for v in row[i - 3:i]), 255
+    return bytes(seen)
 
 
 def squash(text):
@@ -338,8 +349,10 @@ class Panel:
         return frames[last] if last is not None else None
 
     def pixels(self, art):
+        """(width, height, RGBA rows) as seen on white: a transparent pixel's own colour is never shown."""
         try:
-            return imagediff.decode(self.path(art))
+            width, height, rows = imagediff.decode(self.path(art))
+            return width, height, [row if min(row[3::4]) == 255 else on_white(row) for row in rows]
         except (OSError, imagediff.Unsupported, ValueError, IndexError):
             return None
 
@@ -350,9 +363,8 @@ class Panel:
             return (0, 0, *b[:2])
         found, box = 0, [a[0], a[1], -1, -1]
         for y in range(0, a[1], 3):
-            old, new = a[2][y][0::12], b[2][y][0::12]
-            if old != new:
-                xs = [i for i, (p, q) in enumerate(zip(old, new)) if abs(p - q) > NOISE]
+            if a[2][y] != b[2][y]:
+                xs = sorted({i for c in range(3) for i, (p, q) in enumerate(zip(a[2][y][c::12], b[2][y][c::12])) if abs(p - q) > NOISE})
                 if xs:
                     found += len(xs)
                     box = [min(box[0], xs[0] * 3), min(box[1], y), max(box[2], xs[-1] * 3), max(box[3], y)]
@@ -625,8 +637,10 @@ class Panel:
                 raise ValueError
         except (ValueError, RecursionError):
             lines = [x.splitlines() for x in raw]
+            if max(map(len, lines)) >= 3000 and lines[0] != lines[1]:
+                return None                            # too long to match line by line: not compared, which is not "the same"
             rows, same = [], []
-            for tag, i0, i1, j0, j1 in SequenceMatcher(None, *lines, autojunk=False).get_opcodes() if max(map(len, lines)) < 3000 else ():
+            for tag, i0, i1, j0, j1 in SequenceMatcher(None, *lines, autojunk=False).get_opcodes() if lines[0] != lines[1] else [("equal", 0, len(lines[0]), 0, 0)]:
                 if tag == "equal":
                     same += lines[0][i0:i1]
                     continue
@@ -1091,7 +1105,9 @@ class Panel:
             visual = self.numbers(material)
         elif kind == "items":
             compared = self.items(material)
-            if compared:
+            if not compared:
+                visual = f'<p class="chg-gap">{esc(t["output_uncompared"])}</p>'
+            else:
                 rows, _ = compared
                 visual = self.item_table(rows) if rows else f'<p><b>{esc(t["output_same"])}</b></p>'
                 for row in rows:

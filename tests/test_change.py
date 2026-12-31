@@ -270,6 +270,16 @@ class Views(Fixture):
         self.assertEqual([(r["path"], r["old"], r["new"], r["count"]) for r in rows],
                          [("stations[].cm", "182 / 264", None, 2), ("stations[].m", None, "1.82 / 2.64", 2)])
 
+    def test_an_output_too_long_to_match_is_not_called_the_same(self):
+        lines = [f"line {n}" for n in range(3000)]
+        old, new = (self.artifact("output", "\n".join([first, *lines]).encode(), "o.txt") for first in ("a", "b"))
+        self.criterion(old, new, level="output", change=self.told("mixed"))
+        top = self.panel()[0]
+        self.assertIn("it was not compared", top)
+        self.assertNotIn("The output is the same as before", top)
+        self.record["criteria"][0]["observations"][1]["artifact"] = old
+        self.assertIn("The output is the same as before", self.panel()[0])
+
     def test_a_record_that_vanished_from_a_list_is_named_by_what_tells_it_apart(self):
         def feed(*routes):
             return self.artifact("output", json.dumps({"buses": [{"next": "09:20", "route": r, "to": t} for r, t in routes]}).encode(), "feed.json")
@@ -399,6 +409,18 @@ class Pace(unittest.TestCase):
         self.assertEqual(video_scenes.shared_pace([(0, 2), (5, 14)]), [[(0, 2, 1.0)], [(5, 14, 1.0)]])
         (first,), (second,) = video_scenes.shared_pace([(0, 1), (0, 2)])
         self.assertEqual(first[2], second[2])
+
+    def test_any_colour_channel_counts_as_movement(self):
+        def screen(*rgb):
+            return 30, 30, [bytes([*rgb, 255]) * 30] * 30
+        for other in ((0, 200, 0), (0, 0, 90), (200, 0, 200)):
+            self.assertIsNotNone(change.Panel.moved(screen(0, 0, 200), screen(*other)), other)
+        self.assertIsNone(change.Panel.moved(screen(0, 0, 200), screen(0, 0, 200)))
+
+    def test_transparent_pixels_are_cut_out_as_seen_on_white(self):
+        self.assertEqual(change.on_white(bytes([255, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 128])),
+                         bytes([255, 255, 255, 255, 255, 0, 0, 255, 127, 127, 127, 255]))
+        self.assertEqual(change.on_white(bytes([255, 0, 0, 0])), b"\xff" * 4)
 
     def test_the_side_that_ends_first_says_when(self):
         labels = {"elapsed": "{seconds} s", "finished": "Recording ends at {seconds} s", "slow": "{rate}x speed"}
