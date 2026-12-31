@@ -28,6 +28,7 @@ import imagediff
 from pairing import condition_gaps, element_changes, picture_changes, placed, read_layout
 from vrecord import EFFECTS, IMAGE_KINDS, MEDIA_LEVELS, STATES, case_matches, finite_number, safe_artifact_path
 
+KEPT = 6                 # so many unchanged parts are named; the rest are counted
 LAYOUT_SHARE = 0.5       # this much of a screen rebuilt: cutting out one place would mislead
 LISTED = 6               # detected changes named; the rest are counted
 CROP_WIDTH, CROP_LIMIT = 520, 900
@@ -46,7 +47,7 @@ TEXT = {
            "style": "「{name}」の見た目が変わった", "resized": "「{name}」の大きさが {old} → {new} px に変わった", "pixels": "上から{at}%の位置で表示が変わった",
            "band_added": "上から{at}%の位置に高さ{h}pxの部分が加わった", "band_removed": "上から{at}%の位置にあった高さ{h}pxの部分がなくなった",
            "contains": "（{items}）", "more": "ほか{n}件", "unexplained": "受け入れ基準にない変化", "noted": "受け入れ基準にない変化", "here_added": "ここに加わる", "here_removed": "ここにあった",
-           "kept_headings": "{names}の内容は同じ", "kept_count": "変更前の文言{all}項目のうち{n}項目がそのまま残る", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
+           "kept_headings": "{names}の内容は同じ", "kept_columns": "表の{names}の列は同じ", "kept_controls": "押せる・入力できる部分も残っている: {names}", "kept_more": " ほか{n}件", "kept_count": "変更前の文言{all}項目のうち{n}項目がそのまま残る", "kept_examples": "（例: {names}）", "kept_shift": "変化より後ろの内容は、位置が{way}へ{n}pxずれただけ",
            "down": "下", "up": "上", "right": "右", "left": "左", "kept_rows": "画面の高さの{n}%は同じ表示", "kept_ac": "変わらないことを確かめた: {statement}",
            "kept_unknown": "この比較からは分かりません", "kept_items": "{n}項目の値は同じ（{names}）", "kept_result": "最後の結果は同じ: {names}", "kept_none": "変わっていない項目はありません",
            "kept_absent": "片方にしかないため、画面どうしの一致は比べられません",
@@ -72,7 +73,7 @@ TEXT = {
            "style": "“{name}” looks different", "resized": "“{name}” went from {old} to {new} px", "pixels": "The display changed {at}% down the screen",
            "band_added": "A part {h} px high was added {at}% down the screen", "band_removed": "A part {h} px high, {at}% down the screen, is gone",
            "contains": " ({items})", "more": "{n} more", "unexplained": "No criterion mentions this", "noted": "No criterion mentions this", "here_added": "Added here", "here_removed": "Was here",
-           "kept_headings": "{names} hold the same content", "kept_count": "{n} of the {all} texts on the old screen are still there", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
+           "kept_headings": "{names} hold the same content", "kept_columns": "The columns {names} are the same", "kept_controls": "These buttons, links and fields are still there: {names}", "kept_more": " and {n} more", "kept_count": "{n} of the {all} texts on the old screen are still there", "kept_examples": " (such as {names})", "kept_shift": "What follows the change only moved {way} by {n} px",
            "down": "down", "up": "up", "right": "right", "left": "left", "kept_rows": "{n}% of the screen's height looks the same", "kept_ac": "Checked to be unchanged: {statement}",
            "kept_unknown": "This comparison does not tell", "kept_items": "{n} values are the same ({names})", "kept_result": "The final result is the same: {names}", "kept_none": "Nothing stayed the same",
            "kept_absent": "It exists on one side only, so the screens cannot be matched",
@@ -683,8 +684,11 @@ class Panel:
             in_all = types or kind == "item_added" and "[]" in general and not general.endswith("[]")
             if key in merged and in_all:           # the same key or type changed in every element is one change
                 merged[key]["count"] += 1
-                if not types and json.dumps(new, ensure_ascii=False) not in merged[key]["new"].split(" / "):
-                    merged[key]["new"] += " / " + json.dumps(new, ensure_ascii=False)
+                values = [json.dumps(x, ensure_ascii=False) if types or x is new else "" for x in (old, new)]
+                if types and merged[key]["old"].count(" / ") < 2:      # each old value with its new one, in the same place
+                    merged[key]["old"], merged[key]["new"] = (f'{merged[key][side]} / {x}' for side, x in zip(("old", "new"), values))
+                elif not types and values[1] not in merged[key]["new"].split(" / "):
+                    merged[key]["new"] += " / " + values[1]
                 merged[key]["path"] = general
                 continue
             show = [None if v is MISSING else json.dumps(v, ensure_ascii=False) for v in (old, new)]
@@ -873,6 +877,36 @@ class Panel:
         mark = "「{}」" if t is TEXT["ja"] else "“{}”"
         return ("" if t is TEXT["ja"] else ", ").join(mark.format(short(n, 24)) for n in names[:limit]) + (f' {t["more"].format(n=len(names) - limit)}' if len(names) > limit else "")
 
+    def kept_parts(self, found):
+        """The parts of a screen that stayed, by name: sections, table columns, controls, then the count."""
+        t, lines = self.t, []
+        for key in ("kept_headings", "kept_columns", "kept_controls"):
+            if found[key]:
+                lines.append(t[key].format(names=self.quoted(found[key], KEPT)))
+        if found["kept"]:
+            examples = found["kept_examples"] if not lines else []
+            lines.append(t["kept_count"].format(n=found["kept"], all=found["texts"])
+                         + (t["kept_examples"].format(names=t["sep"].join(short(x, 20) for x in examples)) if examples else ""))
+        return lines
+
+    def kept_values(self, same):
+        """The equal values of an output: a value outside lists as it is, the elements of a list by what stayed in them."""
+        lists, names = {}, []
+        for line in same:
+            path, _, value = line.partition(" = ")
+            head, bracket, rest = path.partition("[")
+            who, closed, field = rest.partition("]")
+            if bracket and closed and "[" not in field:
+                fields = lists.setdefault(head, {}).setdefault(who, [])
+                fields.append(field.lstrip("."))
+            else:
+                names.append(short(line, 40))
+        for head, elements in lists.items():
+            shared = [f for f in next(iter(elements.values())) if f and all(f in fields for fields in elements.values())]
+            who = self.t["sep"].join(list(elements)[:KEPT]) + (self.t["kept_more"].format(n=len(elements) - KEPT) if len(elements) > KEPT else "")
+            names.append(f"{head}[{who}]" + (f': {self.t["sep"].join(shared[:KEPT])}' if shared else ""))
+        return names[:KEPT]
+
     def kept_lines(self, c, kind, material):
         t, lines = self.t, []
         if kind in ("spot", "layout", "whole"):
@@ -881,11 +915,7 @@ class Panel:
                 if kind == "spot" and found["rebuilt"] < 1:
                     lines.append(t["kept_rows"].format(n=round(100 * (1 - found["rebuilt"]))))
             elif found:
-                if found["kept_headings"]:
-                    lines.append(t["kept_headings"].format(names=self.quoted(found["kept_headings"])))
-                if found["kept"]:
-                    lines.append(t["kept_count"].format(n=found["kept"], all=found["texts"]) + (t["kept_examples"].format(names=t["sep"].join(short(x, 20) for x in found["kept_examples"]))
-                                                                          if not found["kept_headings"] and found["kept_examples"] else ""))
+                lines += self.kept_parts(found)
             if found and found["shift"] and kind == "spot":
                 dx, dy = found["shift"]
                 way, n = (("down" if dy > 0 else "up"), abs(dy)) if abs(dy) >= abs(dx) else (("right" if dx > 0 else "left"), abs(dx))
@@ -896,7 +926,7 @@ class Panel:
             lines.append(t["kept_absent" if kind != "apart" else "apart"])
         elif kind == "items" and material:
             same = material[1]
-            lines.append(t["kept_items"].format(n=len(same), names=t["sep"].join(short(x, 40) for x in same[:4])) if same else t["kept_none"])
+            lines.append(t["kept_items"].format(n=len(same), names=t["sep"].join(self.kept_values(same))) if same else t["kept_none"])
         elif kind in ("flow", "time"):
             pair = self.attempts(c)
             values = [{cp["id"]: cp.get("actual") for cp in a["manifest"]["checkpoints"]} for a in pair]
@@ -907,7 +937,7 @@ class Panel:
             pictures = self.shown(c, "visual")
             found = self.difference(pictures["before"], pictures["after"])["found"] if all(pictures.values()) else None
             if found and found["kept"]:
-                lines.append(t["kept_count"].format(n=found["kept"], all=found["texts"]))
+                lines += self.kept_parts(found)
         for other in self.record["criteria"]:
             if other.get("change", {}).get("effect") == "unchanged" and other is not c and self.evaluation[other["id"]]["effective"] not in ("Failed",):
                 lines.append(t["kept_ac"].format(statement=other.get("statement", "")))

@@ -311,7 +311,14 @@ def element_changes(before, after, before_size, after_size):
     touched = {c["heading"] for c in changes}
     headings = list(dict.fromkeys(e["heading"] for i, j in same for e in (new[j],) if e.get("heading")))
     kept = [i for i, j in same if old[i]["text"]]
+    # What stayed is named, not only counted: whole table columns, and what can be pressed or filled in.
+    column = lambda e: (e.get("heading", ""), e.get("column", ""))
+    total, still = Counter(column(e) for e in old if e.get("column") and e["text"]), Counter(column(old[i]) for i, j in same if old[i]["text"] and old[i].get("column") and old[i]["column"] == new[j].get("column"))
+    controls = dict.fromkeys(e["text"] if e["tag"] in ("button", "a") else e.get("label", "") for e in (old[i] for i, j in same)
+                             if e["tag"] in ("button", "a", "input", "select", "textarea"))
     return {"changes": changes, "kept": len(kept), "texts": sum(1 for e in old if e["text"]), "kept_headings": [h for h in headings if h not in touched],
+            "kept_columns": [name for (heading, name), n in still.items() if n == total[heading, name] and heading in touched],
+            "kept_controls": [name for name in controls if name],
             "kept_examples": [old[i]["text"] for i in kept if old[i]["tag"] in ("td", "p", "li", "div", "span")][:4],
             "moved": sum(shifts.values()), "shift": shifts.most_common(1)[0][0] if shifts else None,
             "rebuilt": (left + rebuilt) / max(1, len(old) + len(new) - len(same))}
@@ -389,6 +396,6 @@ def picture_changes(before, after):
             entry.update(kind="pixels", before=(left, b0, right - left + 1, b1 - b0), after=(left, a0, right - left + 1, a1 - a0))
         changes.append(entry)
     differing = sum(c["after"][3] if "after" in c else 0 for c in changes)
-    return {"changes": changes, "kept": None, "kept_headings": [], "kept_examples": [], "moved": 0,
+    return {"changes": changes, "kept": None, "kept_headings": [], "kept_columns": [], "kept_controls": [], "kept_examples": [], "moved": 0,
             "shift": (0, ah - bh) if ah != bh and changes else None,
             "rebuilt": differing / ah}

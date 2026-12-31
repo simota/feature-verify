@@ -145,12 +145,17 @@ How a change is drawn follows from its evidence; there is nothing to choose:
 |---|---|
 | `absent`, and nothing in common between the screens | The side that has it, large, and what the same steps show on the other |
 | `perf` | Both medians and every sample on one axis per metric |
-| `output` | The JSON keys (list items matched by `id`, `key`, `name` or `code`) or lines that differ |
+| `output` | The JSON keys (list items matched by `id`, `key`, `name`, `code` or another field that tells them apart) or lines that differ |
 | A use case whose steps differ | Both paths with their screens; a repeated round once, with its count |
 | A use case that settles 0.4 s or more apart | The seconds on one axis, and stills at the same seconds after the same action, from the recordings' `keyframes.py` stills (extract them with `--every 0.5` or finer from both) |
 | Pictures without a difference | That they are the same, and what the tests saw instead |
 | Most of a screen rebuilt | Both screens whole, numbered |
 | Anything else | The changed place cut from both screens at one scale, and where it is |
+
+The panel also names what stayed (sections, table columns, controls, equal
+values) and, in red, a change no criterion mentions; the conclusion then points
+to it. That note does not alter the verdict: decide whether the change was
+wanted, and record the answer as a criterion, a limitation or a finding.
 
 ### Layouts beside screenshots
 

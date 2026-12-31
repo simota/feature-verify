@@ -83,6 +83,17 @@ class Matching(unittest.TestCase):
         added = [t for c in self.found(before, after)["changes"] if c["kind"] == "added" for t in c["texts"]]
         self.assertEqual(added, [])
 
+    def test_what_stayed_is_named_by_section_column_and_control(self):
+        def page(stock, *rest):
+            whole = layout(("button", "Save", 10, 90), *rest)
+            whole["elements"][:0] = [{"tag": "td", "text": text, "box": [x, 40, 80, 20], "id": "", "heading": "Goods", "column": column, "row": "", "label": "", "style": ""}
+                                     for x, column, text in ((10, "Item", "Cable"), (100, "Stock", stock))]
+            return whole
+        found = self.found(page("3"), page("4"))
+        self.assertEqual((found["kept_columns"], found["kept_controls"]), (["Item"], ["Save"]))
+        found = self.found(page("3"), layout(("p", "Cable", 10, 40)))      # the text outlives its table; the column does not
+        self.assertEqual((found["kept_columns"], found["kept_controls"]), ([], []))
+
     def test_the_same_button_taken_from_every_row_is_one_change(self):
         def rows(*names):
             return layout(*(x for y in (40, 90) for x in [("p", f"Visit {y}", 10, y), *(("button", n, 100 * k, y + 20) for k, n in enumerate(names, 1))]))
@@ -226,7 +237,7 @@ class Views(Fixture):
         self.criterion(document([a, b, c]), document([{**c, "amount": "30"}, {**a, "amount": "10"}], currency="JPY"), level="output", change=self.told("mixed"))
         found, same = change.Panel(self.out, self.record, self.evaluation, {}, "en").items(
             dict(zip(vrecord.STATES, self.record["artifacts"])))
-        self.assertIn(("orders[].amount", "10", '"10"', 2), [(r["path"], r["old"], r["new"], r["count"]) for r in found])
+        self.assertIn(("orders[].amount", "10 / 30", '"10" / "30"', 2), [(r["path"], r["old"], r["new"], r["count"]) for r in found])
         self.assertIn(("orders[id=B]", None), [(r["path"], r["new"]) for r in found])
         self.assertIn(("currency", None, '"JPY"'), [(r["path"], r["old"], r["new"]) for r in found])
         self.assertIn('orders[id=A].id = "A"', same)
@@ -238,6 +249,7 @@ class Views(Fixture):
         top = self.panel()[0]
         self.assertIn("No criterion mentions: buses[route=27] removed", top)
         self.assertNotIn("route=31</code>", top)
+        self.assertIn("buses[route=11, route=31]: next, route, to", top)
         self.assertIn("a change that no criterion mentions was found", change.caveat(top, "en"))
         self.assertEqual(change.caveat(self.panel()[0].replace('class="extra"', ""), "en"), "")
 
