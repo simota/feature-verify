@@ -15,6 +15,7 @@ import change
 import contract_check
 import imagediff
 import pairing
+import render
 import run_capture
 import validation
 import video_scenes
@@ -391,6 +392,42 @@ class Views(Fixture):
         for key in ja:
             if isinstance(ja[key], str):
                 self.assertEqual(set(re.findall(r"{(\w+)", ja[key])), set(re.findall(r"{(\w+)", en[key])), key)
+
+
+class Representative(Fixture):
+    def test_every_page_and_the_gate_take_the_same_picture(self):
+        # A log cited as a picture came first: the opening panel took it and showed no after picture,
+        # while the comparison below it and the client summary showed the screenshot.
+        shots = self.pictures(OLD, NEW, (OLD_LAYOUT, {**NEW_LAYOUT, "conditions": {**CONDITIONS, "language": "en"}}))
+        cid = self.criterion(*shots, change=self.told())
+        c = next(c for c in self.record["criteria"] if c["id"] == cid)
+        after = next(o for o in c["observations"] if o["artifact"] == shots[1])
+        log = {**self.record["artifacts"][1], "id": "ART-900", "kind": "log"}
+        self.record["artifacts"].append(log)
+        c["observations"].insert(0, {**after, "artifact": "ART-900"})
+        self.evaluation[cid].update(perf=[], observations=[vrecord.Outcome("ok", "reviewed")] * len(c["observations"]))
+        arts = {a["id"]: {"bytes": 1, **a} for a in self.record["artifacts"]}
+        panel = change.Panel(self.out, self.record, self.evaluation, {}, "en")
+        self.assertEqual({state: art["id"] for state, art in panel.shown(c, "visual").items()},
+                         dict(zip(vrecord.STATES, shots)))
+        page = render.comparison(self.record, self.evaluation, arts, {}, render.TEXT["en"], out=self.out)
+        self.assertIn(f'href="#lb-{shots[1]}"', page)
+        problems = list(contract_check.comparison_problems(self.record, self.evaluation, {}, self.out, lambda cid: False))
+        self.assertIn("language ja before, en after", " ".join(problems))
+
+    def test_a_mismatch_stands_for_its_side_before_any_match(self):
+        arts = {"ART-001": {"kind": "screenshot"}, "ART-002": {"kind": "log"}, "ART-003": {"kind": "screenshot"}}
+        def cited(*items):
+            return [{"artifact": aid, "matches": matches} for aid, matches in items]
+        for level, items, broken, wanted in (
+                ("visual", (("ART-001", True), ("ART-003", False)), {}, "ART-003"),
+                ("visual", (("ART-001", True), ("ART-003", True)), {"ART-001": "damaged"}, "ART-003"),
+                ("visual", (("ART-999", True), ("ART-003", True)), {}, "ART-003"),
+                ("visual", (("ART-002", True), ("ART-003", True)), {}, "ART-003"),
+                ("output", (("ART-002", True), ("ART-003", True)), {}, "ART-002")):
+            with self.subTest(level=level, items=items, broken=broken):
+                self.assertEqual(pairing.representative(cited(*items), level, arts, broken)["artifact"], wanted)
+        self.assertIsNone(pairing.representative([], "visual", arts, {}))
 
 
 class Gate(Fixture):

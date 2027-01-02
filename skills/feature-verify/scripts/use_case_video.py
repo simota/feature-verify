@@ -202,7 +202,7 @@ def checkpoint_reviews(result, labels):
 def story(context, overall, lang="ja"):
     """The movie as scenes, built from the evaluator's results, never a caller-supplied success flag."""
     labels = TEXT.get(lang, TEXT["en"])
-    plan, run, state = context["plan"], context["run"], context["state"]
+    plan, state = context["plan"], context["state"]
     manifest = context.get("manifest") or {}
     observed = {item["id"]: item for item in manifest.get("checkpoints", [])}
     evaluated = {item["id"]: item for item in context["checkpoints"]}

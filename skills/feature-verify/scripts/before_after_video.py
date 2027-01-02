@@ -28,10 +28,9 @@ import use_case_video as review  # noqa: E402
 from review_text import MISSING  # noqa: E402
 from video_scenes import (HEADER_HEIGHT, HEIGHT, MARGIN, WIDTH, block, box_item, chip, encode, header,  # noqa: E402
                           icon_item, reading_seconds, text_item)
-from vrecord import (RecordError, evaluate_all, finite_number, load, locked, register_artifact,  # noqa: E402
-                     registering, save, wait_for_own_children)
+from vrecord import (STATES, RecordError, evaluate_all, finite_number, load, locked,  # noqa: E402
+                     register_artifact, registering, save, wait_for_own_children)
 
-STATES = ("before", "after")
 GAP = 24
 PANEL_WIDTH = (WIDTH - 3 * GAP) // 2
 PANEL_Y, PANEL_HEIGHT = 168, 700

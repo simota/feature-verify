@@ -31,8 +31,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
-                    percent, representative, verdict_tally)
+                    percent, verdict_tally)
 import change as change_view  # noqa: E402
+from pairing import representative  # noqa: E402
 import diff_profile  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
 from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path, use_case_gap  # noqa: E402
@@ -396,10 +397,6 @@ def embedded(out, art, broken, t, label=""):
 def comparisons(out, record, evaluation, broken, t):
     """One pair per criterion and picture level: each side the observation the dashboard shows for it."""
     arts = {a["id"]: a for a in record["artifacts"]}
-
-    def displayable(o):
-        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
-                    and arts[o["artifact"]]["kind"] in IMAGE_KINDS)
     pairs = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
@@ -409,7 +406,7 @@ def comparisons(out, record, evaluation, broken, t):
             sides = []
             for state in ("before", "after"):
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                obs = representative(shown, displayable)
+                obs = representative(shown, level, arts, broken)
                 if obs is None:
                     sides.append(f'<figure><span class="side">{esc(t[state])}</span>'
                                  f'<p class="gap">{esc(t["not_captured"])}</p></figure>')

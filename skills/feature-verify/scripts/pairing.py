@@ -4,7 +4,7 @@ A pair is matched by meaning first: with the layouts layout_probe.js wrote besid
 are paired by their text, role and place in the page, so content pushed down by an insertion is *moved*,
 not changed. Without layouts, rows of pixels are aligned instead, which finds the same insertions but
 cannot name them. Everything here is derived from hashed files at render time; nothing is recorded and no
-level or verdict reads it, except `condition_gaps`, which the gate reports.
+level or verdict reads it; the gate reports `condition_gaps` and `one_sided_quotes` of the pair the pages show.
 """
 from bisect import bisect_left
 from collections import Counter
@@ -13,7 +13,7 @@ import json
 import re
 
 import imagediff
-from vrecord import LAYOUT_SUFFIX, RecordError
+from vrecord import IMAGE_KINDS, LAYOUT_SUFFIX, MEDIA_LEVELS, RecordError
 
 FORMAT = "feature-verify-layout/1"
 LAYOUT_LIMIT = 4 * 1024 * 1024
@@ -63,6 +63,17 @@ def checked_layout(path):
     if read_layout(path) is None:
         raise RecordError(f"{path.name}: not a layout written by layout_probe.js ({FORMAT}); the picture is kept without it")
     return path
+
+
+def representative(cited, level, arts, broken):
+    """The observation that stands for one side of a pair, out of those CITED for it at LEVEL: a mismatch
+    when the side has one, so a failing side never reads as matched, and one a page can display before one
+    it cannot. Every page shows this one and the gate judges the conditions of this one."""
+    kinds = IMAGE_KINDS if level in MEDIA_LEVELS else IMAGE_KINDS + ("output", "log")
+
+    def displayable(obs):
+        return obs["artifact"] not in broken and arts.get(obs["artifact"], {}).get("kind") in kinds
+    return min(cited, key=lambda obs: (obs["matches"], not displayable(obs)), default=None)
 
 
 def condition_gaps(before, after):
@@ -268,7 +279,6 @@ def element_changes(before, after, before_size, after_size):
         return len(words) < 2 or any(held(w, there) < max(1, held(w, here)) for w in words)
     left = len(gone) + len(added)
     gone, added = [i for i in gone if lost(old[i], 0, 1)], [j for j in added if lost(new[j], 1, 0)]
-    regrouped = left - len(gone) - len(added)
 
     def neighbour(index, table):
         """Where the other side has the place of a leftover: just after its nearest matched predecessor."""

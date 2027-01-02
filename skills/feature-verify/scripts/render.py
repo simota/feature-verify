@@ -88,9 +88,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, TEST_DOCS, record_violations  # noqa: E402
 import change as change_view  # noqa: E402
 import diff_profile  # noqa: E402
+from pairing import representative  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, STATES, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
     finite_number, one_line, parse_json, percent, use_case_gap,
 )
 
@@ -1544,9 +1545,6 @@ def why_red(counter, arts, broken, t):
             f'<p class="note">{esc(t["why_note"])}</p></details></td></tr>')
 
 
-STATES = ("before", "after")
-
-
 def by_level(c, result):
     """The criterion's observations with their results, grouped by level in LEVELS order. Every
     observed level it requires has a group, an empty one included: a pair with nothing cited is
@@ -1771,23 +1769,12 @@ def image_compare(pair_id, cells, pictures, stage, diff, t):
             + (f'<div class="view v-diff">{diff["view"]}</div>' if diff["view"] else "") + f'</div>{diff["viewer"]}')
 
 
-def representative(shown, displayable):
-    """The observation one side of a pair is shown by: a mismatch when the side has one, so a failing
-    side never reads as matched, and one that can be displayed before one that cannot. The dashboard
-    and the client summary choose alike."""
-    return min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
-
-
 def comparison(record, evaluation, arts, broken, t, texts=None, out=None, produced=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
     once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
     with the regions that changed boxed and numbered."""
     pairs = []
     differences = _ImageDiffCache()
-
-    def displayable(o):
-        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
-                    and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {})))
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         for check, (status, _), details in zip(c.get("checks", []), result["checks"], result["perf"]):
@@ -1806,7 +1793,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None, produc
             chosen, pictures = {}, {}
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                obs = representative(shown, displayable)
+                obs = representative(shown, level, arts, broken)
                 art = arts.get(obs["artifact"]) if obs and obs["artifact"] not in broken else None
                 chosen[state] = (shown, obs, art)
                 if art and art["kind"] in IMAGE_KINDS:
