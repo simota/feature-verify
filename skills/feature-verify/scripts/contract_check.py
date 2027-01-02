@@ -52,7 +52,7 @@ from unicodedata import east_asian_width
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
-                     STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path)
+                     STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path, use_case_shortfalls)
 import diff_profile  # noqa: E402
 from pairing import condition_gaps, one_sided_quotes, read_layout  # noqa: E402
 
@@ -213,8 +213,8 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         if computed == "Failed" and declared != "Failed":
             yield f"{cid} declares {declared} but its evidence shows a failure"
         elif declared in RANK and RANK[declared] > RANK[computed]:
-            reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
-                                if status != "ok")
+            reasons = "; ".join([f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
+                                 if status != "ok"] + use_case_shortfalls(cid, evaluation[cid])) or "no required levels"
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
         # A test never shown to fail without the feature may pass for the wrong reason; Verified
         # without one is allowed only when a human can see that it was not falsified.

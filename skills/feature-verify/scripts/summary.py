@@ -35,7 +35,7 @@ from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counte
 import change as change_view  # noqa: E402
 import diff_profile  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
-from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
+from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path, use_case_gap  # noqa: E402
 
 SUMMARY = "summary.html"
 STATUSES = ("ok", "weak", "failed", "missing")
@@ -278,11 +278,9 @@ def reasons(cid, result, t):
         return [t["declared"]]
     found = [t["reason"].format(level=t["level_names"][lvl], status=t["status_names"][result["levels"][lvl][0]])
              for lvl in LEVELS if lvl in result["levels"] and result["levels"][lvl][0] != "ok"]
-    if any(cid in u.get("failed_criteria", ()) for u in result.get("use_cases", {}).values()):
-        found.append(t["use_case_failed"])
-    elif "use_cases" in result and (not result["use_cases"]
-                                    or any(u["status"] != "Verified" for u in result["use_cases"].values())):
-        found.append(t["use_case_open"])
+    gap = use_case_gap(cid, result)
+    if gap:
+        found.append(t["use_case_failed" if gap == "failed" else "use_case_open"])
     return found or [t["no_evidence"]]
 
 
@@ -306,12 +304,9 @@ def next_actions(cid, result, t):
             actions.append(t["action_level"].format(level=t["level_names"][lvl], action=t["status_actions"][status]))
     if not result["levels"]:
         actions.append(t["action_unplanned"])
-    use_cases = result.get("use_cases")
-    if use_cases is not None:
-        if any(cid in u.get("failed_criteria", ()) for u in use_cases.values()):
-            actions.append(t["action_use_case_failed"])
-        elif not use_cases or any(u["status"] != "Verified" for u in use_cases.values()):
-            actions.append(t["action_use_case_open"])
+    gap = use_case_gap(cid, result)
+    if gap:
+        actions.append(t["action_use_case_failed" if gap == "failed" else "action_use_case_open"])
     return actions or [t["action_evidence"]]
 
 

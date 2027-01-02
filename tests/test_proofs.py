@@ -93,7 +93,7 @@ class Proofs(unittest.TestCase):
         status, note = self.unit()
         self.assertEqual(status, "weak")
         self.assertIn("depends on sorryAx: not a proof (allowed for lean4: propext, Classical.choice, Quot.sound)", note)
-        self.assertEqual(vrecord.note_cause(note), "proof_audit")
+        self.assertEqual(self.unit().cause, "proof_audit")
 
     def test_a_proof_of_another_statement_proves_nothing_about_the_declared_one(self):
         self.plan()
