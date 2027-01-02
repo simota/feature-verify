@@ -12,7 +12,7 @@ python3 scripts/ci/run_tests.py test_media.Dashboard test_summary   # narrowed r
 
 ## Map
 
-- `vrecord.py`: shared model, locking, hashing, git pins, `evaluate_all` (verdicts for gate and renderer), vocabularies `LEVELS`/`STATES`/`VERDICTS`/`IMAGE_KINDS`. All record writes go through it.
+- `vrecord.py`: shared model, locking, hashing, git pins, `evaluate_all` (verdicts for gate and renderer), vocabularies `LEVELS`/`STATES`/`VERDICTS`/`IMAGE_KINDS`/`CAUSES`. All record writes go through it. A new reason for a verdict is an `Outcome` with a cause from `CAUSES`, worded in `render.py` `TEXT` `causes` (ja and en); never read meaning back out of a note.
 - `validation.py`: allowed keys of the record and merge fragments. `record.py`: `init`, `merge` (immutability rules).
 - `run_capture.py` (+ `junit.py`, `run_environment.py`): the only writer of `runs`.
 - `contract_check.py`: the gate (`record_violations`, `summary_leaks`). `render.py`, `summary.py`, `testdocs.py`, `progress.py`: generated pages with ja/en `TEXT`.

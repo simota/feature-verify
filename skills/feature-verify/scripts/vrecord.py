@@ -72,6 +72,40 @@ PROOF_AXIOMS = {"lean4": ("propext", "Classical.choice", "Quot.sound")}
 HEAD_FAILING = FAILING + ("flaky",)
 
 
+# Why an outcome is not ok. The code that judges the evidence names the cause; the reports word it in the
+# reader's language with what to do next (render.py TEXT "causes"). A note is prose that quotes test
+# names and observations: nothing reads a cause, or any other meaning, back out of it.
+CAUSES = ("broken", "unusable_run", "unknown_citation", "mismatch", "budget", "proof_audit", "test_failed",
+          "e2e_repeats", "no_counterexample", "skipped", "selector", "not_clean", "wrong_level", "no_budget",
+          "perf_base", "perf_samples", "perf_value", "no_before", "no_after", "unchanged", "contact_sheet",
+          "wrong_kind", "not_cited")
+
+
+class Outcome(tuple):
+    """What the evidence says of one cited item or required level: the pair (status, note), with the
+    `cause` (one of CAUSES) of any status but ok.
+
+    It stays a pair to whatever unpacks, compares or serializes it: `use_case_input_digest` hashes
+    the pairs, so a third item would make every movie saved in an existing record stale."""
+    def __new__(cls, status, note, cause=None):
+        if (cause is not None) if status == "ok" else (cause not in CAUSES):
+            raise ValueError(f"outcome {status!r} ({note}) cannot have the cause {cause!r}")
+        self = super().__new__(cls, (status, note))
+        self.cause = cause
+        return self
+
+    def __getnewargs__(self):       # copy and pickle rebuild it with its cause
+        return self[0], self[1], self.cause
+
+    status = property(lambda self: self[0])
+    note = property(lambda self: self[1])
+
+
+class Damage(str):
+    """The problem of an artifact whose file changed since capture. `run_problem` returns it unchanged for
+    the run that owns the file, so a damaged run stays distinct from one that never could count."""
+
+
 class RecordError(Exception):
     def __init__(self, message, code=1):
         super().__init__(message)
@@ -835,7 +869,7 @@ def artifact_problems(out, record):
                         # their existing human visual-review path, as do non-PNG images.
                         pass
         except (RecordError, OSError, RuntimeError) as exc:
-            problems[art["id"]] = f"{art['id']}: {exc}"
+            problems[art["id"]] = Damage(f"{art['id']}: {exc}")
     return problems
 
 
@@ -1544,8 +1578,19 @@ def clean_head_runs(runs, level, meta):
             and r.get("commit") == meta["head"] and not r.get("dirty")]
 
 
+def not_counted(problem):
+    """The outcome of citing something that cannot count, from its `broken` or `invalid` PROBLEM."""
+    return Outcome("weak", problem, "broken" if isinstance(problem, Damage) else "unusable_run")
+
+
+def runs_not_counted(problems):
+    """The outcome of runs that should have counted beside the cited one, from their `invalid` PROBLEMS."""
+    damaged = all(isinstance(problem, Damage) for problem in problems)
+    return Outcome("weak", "; ".join(problems), "broken" if damaged else "unusable_run")
+
+
 def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=None, index=None):
-    """Return (status, note) for one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
+    """The Outcome of one unit/e2e check. SHOWN, a dict, gets "falsified": whether a
     usable base or mutant run shows a proof check failing, whatever the head runs say."""
     meta = record["meta"]
     paths = paths or {}
@@ -1555,21 +1600,21 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if run is None:
         counted = failure_named_by_selector(check["test"], clean, paths, index)
         if counted:
-            return "failed", (f"{check['test']} failed in {', '.join(counted)}; "
-                              f"cites unknown run {check['run']}")
+            return Outcome("failed", (f"{check['test']} failed in {', '.join(counted)}; "
+                                      f"cites unknown run {check['run']}"), "test_failed")
         # A selector that names several cases does not count their failure, but names it, as below.
         failing = [r["id"] for r in clean if any(c["status"] in HEAD_FAILING
                                                  for c in index.matches(r, check["test"]))]
         seen = f"; a case it matches failed in {', '.join(failing)}; cite the test as classname::name" if failing else ""
-        return "missing", f"cites unknown run {check['run']}{seen}"
+        return Outcome("missing", f"cites unknown run {check['run']}{seen}", "unknown_citation")
     # Why the cited run cannot count is returned only after the counterexample is known (SHOWN), so
     # a bad head run never reads as a missing falsification.
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
+        problem = Outcome("weak", f"{run['id']} is not a clean run at the pinned head", "not_clean")
     elif run.get("level") != check["level"]:
-        problem = ("weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}")
+        problem = Outcome("weak", f"{run['id']} is a {run.get('level')} run, cited as {check['level']}", "wrong_level")
     elif run["id"] in invalid:
-        problem = ("weak", invalid[run["id"]])
+        problem = not_counted(invalid[run["id"]])
     else:
         problem = None
     case = index.find(run, check["test"])
@@ -1581,16 +1626,16 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         counted = failure_named_by_selector(check["test"], clean, paths, index)
         ambiguous_here = not problem and len(index.matches(run, check["test"])) > 1
         if counted and not ambiguous_here:
-            return "failed", f"{check['test']} failed in {', '.join(counted)}"
+            return Outcome("failed", f"{check['test']} failed in {', '.join(counted)}", "test_failed")
     if case is None:
         # One that matches several cases in the cited run may mean another test of that name: such
         # a failure is named, never counted, and a precise citation decides.
         failing = [r["id"] for r in clean if any(c["status"] in HEAD_FAILING
                                                  for c in index.matches(r, check["test"]))]
         if failing:
-            seen = f"; a case it matches failed in {', '.join(failing)}"
-            status, note = problem or ("missing", f"{check['test']} does not name one case in {run['id']}")
-            return status, note + seen + "; cite the test as classname::name"
+            found = problem or Outcome("missing", f"{check['test']} does not name one case in {run['id']}", "selector")
+            return Outcome(found.status, f"{found.note}; a case it matches failed in {', '.join(failing)}; "
+                           "cite the test as classname::name", found.cause)
     if case is None and problem:
         return problem
     if case is None:
@@ -1598,8 +1643,8 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
         if found:
             projects = sorted({c["project"] for c in found if c.get("project")})
             hint = f"; prefix the project ({', '.join(projects)})" if projects else "; use classname::name or file::name"
-            return "missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}"
-        return "missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name"
+            return Outcome("missing", f"{check['test']} matches {len(found)} cases in {run['id']}{hint}", "selector")
+        return Outcome("missing", f"{check['test']} is not in {run['id']}'s results; cite it as classname::name", "selector")
     def place(c, r):
         # A relative `file` is relative to where its runner ran, which reporters do not agree on;
         # only runs from the same place in the repository spell the same test file alike. An absolute
@@ -1682,28 +1727,28 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     if problem:
         counted = failure_named_by_selector(check["test"], clean, paths, index)
         if counted:
-            return "failed", f"{check['test']} failed in {', '.join(counted)}"
+            return Outcome("failed", f"{check['test']} failed in {', '.join(counted)}", "test_failed")
     if not problem and case["status"] in HEAD_FAILING:
-        return "failed", f"{check['test']} {case['status']} in {run['id']}"
+        return Outcome("failed", f"{check['test']} {case['status']} in {run['id']}", "test_failed")
     head_runs = clean_head_runs(runs, check["level"], meta)
     # A failure in any clean head run counts first: neither a cited run that cannot count nor a
     # skipped citation hides it.
     flaky = [r["id"] for r in head_runs if r["id"] not in invalid
              and any(c["status"] in HEAD_FAILING for c in may_be_this_test(r))]
     if flaky:
-        return "failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}"
+        return Outcome("failed", f"{check['test']} is flaky: failed in {', '.join(flaky)}", "test_failed")
     if problem:
         return problem
     if case["status"] != "passed":
-        return "weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass"
+        return Outcome("weak", f"{check['test']} was {case['status']} in {run['id']}; skipped is not a pass", "skipped")
 
     found = {r["id"]: same_test(r, anywhere=True) for r in head_runs if r["id"] not in invalid}
     ambiguous = [rid for rid, cases in found.items() if len(cases) > 1]
     if ambiguous:
-        return "weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity"
+        return Outcome("weak", f"{check['test']} is ambiguous in {', '.join(ambiguous)}; use a unique test identity", "selector")
     skipped = [rid for rid, cases in found.items() if cases and cases[0]["status"] != "passed"]
     if skipped:
-        return "weak", f"{check['test']} did not pass in {', '.join(skipped)}; skipped is not a pass"
+        return Outcome("weak", f"{check['test']} did not pass in {', '.join(skipped)}; skipped is not a pass", "skipped")
     statuses = [(r["id"], "passed") for r in head_runs if r["id"] not in invalid
                 and r["id"] not in index.legacy_gaps
                 for cases in [same_test(r)] if len(cases) == 1 and cases[0]["status"] == "passed"]
@@ -1711,16 +1756,16 @@ def _check_status(check, record, runs, invalid, mutated=None, shown=None, paths=
     unusable.extend(index.legacy_gaps[r["id"]] for r in head_runs
                     if r["id"] in index.legacy_gaps and r["id"] not in invalid)
     if unusable:
-        return "weak", "; ".join(unusable)
+        return runs_not_counted(unusable)
     if check["level"] == "e2e" and len(statuses) < MIN_E2E_REPEATS:
-        return "weak", f"{check['test']} passed in {len(statuses)} e2e run(s); {MIN_E2E_REPEATS} are required"
+        return Outcome("weak", f"{check['test']} passed in {len(statuses)} e2e run(s); {MIN_E2E_REPEATS} are required", "e2e_repeats")
     if check.get("proof"):
         if not red:
             why = (f"; mutant {', '.join(tampered)} changed test code, the cited test's file, the runner its command names, a runner's configuration or a submodule commit"
                    if tampered else " (no failing base/mutant run)")
-            return "weak", f"{check['test']} was never shown to fail without the feature{why}"
-        return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}"
-    return "ok", f"passed in {', '.join(rid for rid, _ in statuses)}"
+            return Outcome("weak", f"{check['test']} was never shown to fail without the feature{why}", "no_counterexample")
+        return Outcome("ok", f"passed in {', '.join(rid for rid, _ in statuses)}; failed in {', '.join(red)}")
+    return Outcome("ok", f"passed in {', '.join(rid for rid, _ in statuses)}")
 
 
 def _proof_status(check, criterion, record, runs, invalid, index, status):
@@ -1740,55 +1785,22 @@ def _proof_status(check, criterion, record, runs, invalid, index, status):
     if name not in declared and not any(r.get("proofs") for r in heads):
         return status
     if name not in declared:
-        return "weak", (f"theorem {name} has no declared statement; merge theorems in PLAN, "
-                        "before the first proof run")
+        return Outcome("weak", (f"theorem {name} has no declared statement; merge theorems in PLAN, "
+                                "before the first proof run"), "proof_audit")
     for r in heads:
         theorem = next((t for t in (r.get("proofs") or {}).get("theorems", []) if t["name"] == name), None)
         if not r.get("proofs"):
-            return "weak", f"{r['id']} recorded no proof report for theorem {name}; capture it with --proof-report"
+            return Outcome("weak", f"{r['id']} recorded no proof report for theorem {name}; capture it with --proof-report", "proof_audit")
         if theorem is None:
-            return "weak", f"{r['id']}'s proof report has no theorem {name}"
+            return Outcome("weak", f"{r['id']}'s proof report has no theorem {name}", "proof_audit")
         if not same_proof_statement(declared[name], theorem["statement"], r["proofs"]["checker"]):
-            return "weak", f"theorem {name} in {r['id']} states {theorem['statement']!r}, not the declared statement"
+            return Outcome("weak", f"theorem {name} in {r['id']} states {theorem['statement']!r}, not the declared statement", "proof_audit")
         allowed = PROOF_AXIOMS.get(r["proofs"]["checker"], ())
         extra = [a for a in theorem["axioms"] if a not in allowed]
         if extra:
-            return "weak", (f"theorem {name} in {r['id']} depends on {', '.join(extra)}: not a proof "
-                            f"(allowed for {r['proofs']['checker']}: {', '.join(allowed) or 'none'})")
+            return Outcome("weak", (f"theorem {name} in {r['id']} depends on {', '.join(extra)}: not a proof "
+                                    f"(allowed for {r['proofs']['checker']}: {', '.join(allowed) or 'none'})"), "proof_audit")
     return status
-
-
-# Why a level is not ok, as a code the reports can explain in the reader's language with what to do
-# next. Matched against the notes this module writes, first match wins; "other" when none does.
-NOTE_CAUSES = (
-    ("broken", r"is missing$|no longer matches its captured SHA-256|: corrupt PNG"),
-    ("mismatch", r": observed .*, expected "),
-    ("budget", r"worse than the budget|is past the limit"),
-    ("proof_audit", r"has no declared statement|recorded no proof report|proof report has no theorem|"
-                    r"not the declared statement|: not a proof \(allowed"),
-    ("test_failed", r"is flaky: failed in|\bfailed in RUN-|\b(failed|error) in RUN-"),
-    ("e2e_repeats", r"passed in \d+ e2e run\(s\); \d+ are required"),
-    ("no_counterexample", r"was never shown to fail without the feature"),
-    ("skipped", r"skipped is not a pass"),
-    ("selector", r"is ambiguous in|matches \d+ cases in|does not name one case|is not in \S+ results|cites unknown"),
-    ("not_clean", r"is not a clean run at the pinned head|is not from a clean|has no captured run or manual provenance"),
-    ("wrong_level", r" run, cited as "),
-    ("no_budget", r"no budget declared"),
-    ("perf_base", r"no usable base perf run|the base median is"),
-    ("perf_samples", r"sample\(s\); \d+ are required|different machines|the base varies by"),
-    ("no_before", r"no before \w+ at the pinned base|cited as before, but no base is pinned|not captured at the pinned base"),
-    ("no_after", r"no after \w+ at the pinned head|not captured at the pinned head"),
-    ("unchanged", r"pictures are the same"),
-    ("contact_sheet", r"is a contact sheet"),
-    ("wrong_kind", r"visual evidence is a screenshot|is not a keyframe extracted|is not a file or the console output"),
-    ("not_cited", r"^no evidence cited$"),
-)
-CAUSE_CODES = tuple(code for code, _ in NOTE_CAUSES) + ("other",)
-
-
-def note_cause(note):
-    """The NOTE_CAUSES code of a level's note."""
-    return next((code for code, pattern in NOTE_CAUSES if re.search(pattern, note)), "other")
 
 
 def percent(fraction):
@@ -1863,10 +1875,10 @@ def perf_statistics(head, base):
 
 
 def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
-    """(status, note, detail) for one budgeted metric: the head median against the base median within
+    """(status, note, detail) for one budgeted metric, with `detail["cause"]` when it is not ok: the head median against the base median within
     max_regression, and the worst head sample against an absolute limit. A base too noisy to tell
     the budget apart is weak, never ok. COMPARISON_PROBLEM prevents relative comparison (missing
-    base, different machines or too few samples), never a known absolute limit failure."""
+    base, different machines or too few samples; an Outcome), never a known absolute limit failure."""
     higher = rule.get("direction") == "higher"
     def presented(values):
         # Fractions are internal derived values, not part of the JSON/report API.
@@ -1882,13 +1894,17 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     past_limit = worst is not None and limit is not None and (worst < limit if higher else worst > limit)
     limit_note = (f"{name}: the worst head sample {float(worst):.4g} is past the limit {rule['limit']:g}"
                   if past_limit else "")
+    def short(status, note, cause):
+        detail["cause"] = cause
+        return status, note, detail
     if comparison_problem:
-        return ("failed", limit_note, detail) if past_limit else (*comparison_problem, detail)
+        return (short("failed", limit_note, "budget") if past_limit
+                else short(*comparison_problem, comparison_problem.cause))
     if None in head or None in base:
         if past_limit:
-            return "failed", limit_note, detail
-        return ("weak", no_value or f"{name}: a sample has no value (the command must write it every repetition, "
-                "and a derived one must divide to a finite number)", detail)
+            return short("failed", limit_note, "budget")
+        return short("weak", no_value or f"{name}: a sample has no value (the command must write it every repetition, "
+                     "and a derived one must divide to a finite number)", "perf_value")
     values = perf_statistics(head, base)
     for key, value in values.items():
         # The report can show only finite floats; an out-of-range ratio is still compared exactly
@@ -1900,9 +1916,9 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     mid_head, mid_base = detail["head_median"], detail["base_median"]
     # An absolute limit needs no base: a head past it fails whatever the base measured, zero included.
     if past_limit:
-        return "failed", limit_note, detail
+        return short("failed", limit_note, "budget")
     if values["base_median"] <= 0:
-        return "weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", detail
+        return short("weak", f"{name}: the base median is {mid_base:g}; a change cannot be measured against it", "perf_base")
     change, spread = values["change"], values["spread"]
     budget = Fraction(str(rule["max_regression"]))
     change_note = (f"{detail['change']:+.1%}" if "change" in detail and finite_number(detail["change"] * 100)
@@ -1911,14 +1927,14 @@ def perf_metric(name, rule, head, base, comparison_problem=None, no_value=None):
     worse = -change if higher else change
     # A regression larger than the budget and the base's own spread together is one noise cannot explain.
     if worse > budget + spread:
-        return "failed", f"{summary}: worse than the budget", detail
+        return short("failed", f"{summary}: worse than the budget", "budget")
     if spread > budget:
         spread_note = (percent(detail["spread"]) if "spread" in detail and finite_number(detail["spread"] * 100)
                        else "more than the numeric range")
-        return ("weak", f"{summary}; the base varies by {spread_note} (IQR / median), more than the budget can "
-                "tell apart: raise --repeat or measure on a quieter machine", detail)
+        return short("weak", f"{summary}; the base varies by {spread_note} (IQR / median), more than the budget can "
+                     "tell apart: raise --repeat or measure on a quieter machine", "perf_samples")
     if worse > budget:
-        return "failed", f"{summary}: worse than the budget", detail
+        return short("failed", f"{summary}: worse than the budget", "budget")
     return "ok", summary, detail
 
 
@@ -1946,28 +1962,28 @@ def proven_regression(name, rule, head, base):
 
 
 def _perf_status(check, criterion, record, runs, invalid, details):
-    """(status, note) for one perf check; DETAILS, a list, gets one entry per budgeted metric."""
+    """The Outcome of one perf check; DETAILS, a list, gets one entry per budgeted metric."""
     meta = record["meta"]
     run = runs.get(check["run"])
     if run is None:
-        return "missing", f"cites unknown run {check['run']}"
+        return Outcome("missing", f"cites unknown run {check['run']}", "unknown_citation")
     if run.get("level") != PERF_LEVEL:
-        return "weak", f"{run['id']} is a {run.get('level')} run, cited as perf"
+        return Outcome("weak", f"{run['id']} is a {run.get('level')} run, cited as perf", "wrong_level")
     # Like a unit/e2e check, a cited run that cannot count is reported only after the clean head
     # runs of its probe are compared: citing a dirty or base run must not hide a known failure.
     cited_problem = None
     if run.get("label") != "head" or run.get("commit") != meta["head"] or run.get("dirty"):
-        cited_problem = ("weak", f"{run['id']} is not a clean run at the pinned head")
+        cited_problem = Outcome("weak", f"{run['id']} is not a clean run at the pinned head", "not_clean")
     budget = criterion.get("budget")
     if not budget:
-        return "missing", "no budget declared; merge one in PLAN, before the first perf run"
+        return Outcome("missing", "no budget declared; merge one in PLAN, before the first perf run", "no_budget")
     head = [r for r in clean_head_runs(runs, PERF_LEVEL, meta) if same_probe(run, r)]
     unusable = [invalid[r["id"]] for r in head if r["id"] in invalid]
     # An unusable repetition prevents a pass, but cannot erase a failure the
     # intact runs already prove. Its samples and host do not enter the comparison.
     head = [r for r in head if r["id"] not in invalid]
     if not head:
-        return cited_problem or ("weak", "; ".join(unusable))
+        return cited_problem or runs_not_counted(unusable)
     base = [r for r in runs.values() if r.get("label") == "base" and r.get("level") == PERF_LEVEL
             and r.get("commit") == meta.get("base") and same_probe(run, r) and r["id"] not in invalid]
     hosts = {json.dumps(r.get("host"), sort_keys=True) for r in head + base}
@@ -1977,11 +1993,13 @@ def _perf_status(check, criterion, record, runs, invalid, details):
            if len(samples) < MIN_PERF_SAMPLES]
     comparison_problem = None
     if not base:
-        comparison_problem = ("missing", f"no usable base perf run of {run['id']}'s command at the pinned base to compare with")
+        comparison_problem = Outcome("missing", f"no usable base perf run of {run['id']}'s command at the pinned base "
+                                     "to compare with", "perf_base")
     elif len(hosts) > 1:
-        comparison_problem = ("weak", "head and base were timed on different machines; time both on one")
+        comparison_problem = Outcome("weak", "head and base were timed on different machines; time both on one", "perf_samples")
     elif few:
-        comparison_problem = ("weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side")
+        comparison_problem = Outcome("weak", f"{few[0][1]} {few[0][0]} sample(s); {MIN_PERF_SAMPLES} are required on each side",
+                                     "perf_samples")
     results = []
     for name, rule in budget.items():
         no_value = None
@@ -2006,18 +2024,18 @@ def _perf_status(check, criterion, record, runs, invalid, details):
             status, note = "failed", f"{note} (in {', '.join(r['id'] for r in heads + bases)}, timed on one machine)"
         detail.update(status=status, note=note, head_runs=[r["id"] for r in heads], base_runs=[r["id"] for r in bases])
         details.append(detail)
-        results.append((status, note))
+        results.append(Outcome(status, note, detail.get("cause")))
     for wanted in ("failed", "weak"):
         if wanted == "weak" and cited_problem:
             return cited_problem
         if wanted == "weak" and unusable:
-            return "weak", "; ".join(unusable)
+            return runs_not_counted(unusable)
         if wanted == "weak" and comparison_problem:
             return comparison_problem
-        found = [note for status, note in results if status == wanted]
+        found = [result for result in results if result.status == wanted]
         if found:
-            return wanted, "; ".join(found)
-    return "ok", "; ".join(note for _, note in results)
+            return Outcome(wanted, "; ".join(result.note for result in found), found[0].cause)
+    return Outcome("ok", "; ".join(result.note for result in results))
 
 
 def expectation_key(level, state="after"):
@@ -2032,52 +2050,53 @@ def observation_key(obs):
 def _observation_status(obs, record, arts, broken, runs, invalid):
     art = arts.get(obs["artifact"])
     if art is None:
-        return "missing", f"cites unknown artifact {obs['artifact']}"
+        return Outcome("missing", f"cites unknown artifact {obs['artifact']}", "unknown_citation")
     if art["id"] in broken:
-        return "weak", broken[art["id"]]
+        return not_counted(broken[art["id"]])
     before = obs.get("state") == "before"
     if before and "base" not in record["meta"]:
-        return "weak", f"{art['id']} is cited as before, but no base is pinned"
+        return Outcome("weak", f"{art['id']} is cited as before, but no base is pinned", "no_before")
     # A before picture shows the old code (meta.base), an after picture the change (meta.head).
     commit, label, place = ((record["meta"].get("base"), "base", "pinned base") if before
                             else (record["meta"]["head"], "head", "pinned head"))
+    elsewhere = "no_before" if before else "no_after"
     if art.get("commit") != commit:
-        return "weak", f"{art['id']} was not captured at the {place}"
+        return Outcome("weak", f"{art['id']} was not captured at the {place}", elsewhere)
     if obs["level"] == "visual" and art["kind"] != "screenshot":
-        return "weak", f"{art['id']} is a {art['kind']}; visual evidence is a screenshot"
+        return Outcome("weak", f"{art['id']} is a {art['kind']}; visual evidence is a screenshot", "wrong_kind")
     if obs["level"] == "output":
         # A file the probe wrote, or its console output; never a file typed or copied by hand.
         run = runs.get(art.get("run", ""))
         if art["kind"] not in ("output", "log") or not run or run.get("level") != "output":
-            return "weak", f"{art['id']} is not a file or the console output of an output run"
+            return Outcome("weak", f"{art['id']} is not a file or the console output of an output run", "wrong_kind")
     if obs["level"] == "video":
         source = arts.get(art.get("derived_from", ""))
         if art["kind"] != "keyframe" or not source or source["kind"] != "video":
-            return "weak", f"{art['id']} is not a keyframe extracted from a captured video"
+            return Outcome("weak", f"{art['id']} is not a keyframe extracted from a captured video", "wrong_kind")
         if source["id"] in broken:
-            return "weak", broken[source["id"]]
+            return not_counted(broken[source["id"]])
     origin = source if obs["level"] == "video" else art
     if origin.get("commit") != commit:
-        return "weak", f"{origin['id']} was not captured at the {place}"
+        return Outcome("weak", f"{origin['id']} was not captured at the {place}", elsewhere)
     if origin.get("run"):
         run = runs.get(origin["run"])
         # A base run carries the new tests copied from head, so it is dirty by design; its checkout
         # is checked by run_capture.py and run_evidence_problems instead.
         if (not run or run.get("label") != label or run.get("commit") != commit
                 or (run.get("dirty") and not before)):
-            return "weak", f"{origin['id']} is not from a clean {label} run"
+            return Outcome("weak", f"{origin['id']} is not from a clean {label} run", "not_clean")
         if run["id"] in invalid:
-            return "weak", invalid[run["id"]]
+            return not_counted(invalid[run["id"]])
     elif not origin.get("manual"):
-        return "weak", f"{origin['id']} has no captured run or manual provenance"
+        return Outcome("weak", f"{origin['id']} has no captured run or manual provenance", "not_clean")
     if not obs["matches"]:
-        return "failed", f"{art['id']}: observed {obs['observed']!r}, expected {obs['expected']!r}"
+        return Outcome("failed", f"{art['id']}: observed {obs['observed']!r}, expected {obs['expected']!r}", "mismatch")
     if art.get("sheet"):
         # A downscaled overview may show a mismatch, never a match: the review cites the single
         # frames before, during and after.
-        return "weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows"
-    return "ok", (f"{art['id']}{' (before)' if before else ''} reviewed"
-                  f"{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}")
+        return Outcome("weak", f"{art['id']} is a contact sheet; cite the single keyframes it shows", "contact_sheet")
+    return Outcome("ok", (f"{art['id']}{' (before)' if before else ''} reviewed"
+                          f"{' by ' + obs['reviewer'] if obs.get('reviewer') else ''}"))
 
 
 def same_pixels(out, first, second):
@@ -2128,6 +2147,29 @@ def effective_verdict(criterion, computed):
     return computed
 
 
+def use_case_gap(cid, result):
+    """What the planned use cases hold back from criterion CID, or None: "uncovered" when none names it,
+    "failed" when one shows it failing, "open" when one is not Verified yet. None without use cases."""
+    use_cases = result.get("use_cases")
+    if use_cases is None:
+        return None
+    if not use_cases:
+        return "uncovered"
+    if any(cid in use_case.get("failed_criteria", ()) for use_case in use_cases.values()):
+        return "failed"
+    return "open" if any(use_case["status"] != "Verified" for use_case in use_cases.values()) else None
+
+
+def use_case_shortfalls(cid, result):
+    """`use_case_gap` as the gate and a merge print it. Every level can be ok while a use case still holds
+    the verdict back; their own problems are listed once, per use case, not per criterion."""
+    gap = use_case_gap(cid, result)
+    if gap == "uncovered":
+        return ["no planned use case covers it"]
+    return [f"{uid} is {use_case['status']}" for uid, use_case in result["use_cases"].items()
+            if use_case["status"] != "Verified"] if gap else []
+
+
 def evaluate(out, record):
     """(evaluation, broken): `evaluate_all` without the per-run problems."""
     return evaluate_all(out, record)[:2]
@@ -2148,8 +2190,8 @@ def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True, 
     """Compute each criterion's level statuses and verdict from the evidence alone, hashing and
     parsing the evidence once. Returns (evaluation, broken artifacts, invalid runs).
 
-    Per criterion: `levels` maps a level to its (status, note); `checks` and `observations`
-    hold one (status, note) per cited item, in the criterion's order, for the report. EVIDENCE is an
+    Per criterion: `levels` maps a level to its Outcome; `checks` and `observations`
+    hold one Outcome per cited item, in the criterion's order, for the report. EVIDENCE is an
     `evidence_pass` of this record's runs and artifacts, reused instead of hashing them again."""
     from validation import validate_record
     validate_record(record)
@@ -2182,16 +2224,16 @@ def evaluate_all(out, record, junit_path_problems=None, include_use_cases=True, 
             if any(s == "failed" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] == "failed")
             elif not items:
-                levels[level] = ("missing", "no evidence cited")
+                levels[level] = Outcome("missing", "no evidence cited", "not_cited")
             elif states and "after" not in states:
-                levels[level] = ("missing", f"no after {level} at the pinned head cited")
+                levels[level] = Outcome("missing", f"no after {level} at the pinned head cited", "no_after")
             elif any(s != "ok" for s, _ in items):
                 levels[level] = next(i for i in items if i[0] != "ok")
             elif states and "before" not in states:
                 # A picture of the change alone does not show what changed.
-                levels[level] = ("weak", f"no before {level} at the pinned base to compare with")
+                levels[level] = Outcome("weak", f"no before {level} at the pinned base to compare with", "no_before")
             elif level in MEDIA_LEVELS and (same := unchanged_pictures(out, level, c, arts)):
-                levels[level] = ("weak", same)
+                levels[level] = Outcome("weak", same, "unchanged")
             else:
                 levels[level] = next(i for i, state in zip(items, states or ["after"]) if state == "after")
         # A declared NotApplicable stands for missing evidence, never for evidence of a failure.

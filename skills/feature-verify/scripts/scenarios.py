@@ -787,7 +787,6 @@ def apply_use_case_ceilings(record, evaluation, results):
 def validate_demo_manifest(manifest, plans=None, normalized=False):
     """One continuous recording of every use case's happy path: where each use case and checkpoint
     happens on that recording's timeline. A demo run is presentation, never a use-case attempt."""
-    key = "artifact" if normalized else "path"
     require(isinstance(manifest, dict) and set(manifest) == {"run_token", "video", "use_cases"},
             "demo manifest: expected run_token, video and use_cases")
     text(manifest["run_token"], "demo.run_token")

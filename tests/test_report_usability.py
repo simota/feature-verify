@@ -11,6 +11,7 @@ import test_demo_video as demo_fixtures
 import render
 import summary
 import vrecord
+from vrecord import Outcome
 
 
 class ConclusionStates(unittest.TestCase):
@@ -71,9 +72,9 @@ class SharedReportText(unittest.TestCase):
             ],
         }
         self.evaluation = {
-            "AC-001": {"effective": "Verified", "computed": "Verified", "levels": {"unit": ("ok", "passed")}},
+            "AC-001": {"effective": "Verified", "computed": "Verified", "levels": {"unit": Outcome("ok", "passed")}},
             "AC-002": {"effective": "Partial", "computed": "Partial", "levels": {
-                "unit": ("weak", "cart::currency was never shown to fail without the feature")}},
+                "unit": Outcome("weak", "cart::currency was never shown to fail without the feature", "no_counterexample")}},
             "AC-003": {"effective": "NotApplicable", "computed": "NotApplicable", "levels": {}},
         }
 

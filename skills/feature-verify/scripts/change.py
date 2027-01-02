@@ -25,7 +25,7 @@ from pathlib import Path
 import re
 
 import imagediff
-from pairing import condition_gaps, element_changes, picture_changes, placed, read_layout
+from pairing import condition_gaps, element_changes, picture_changes, placed, read_layout, representative
 from vrecord import EFFECTS, IMAGE_KINDS, MEDIA_LEVELS, STATES, case_matches, finite_number, safe_artifact_path
 
 KEPT = 6                 # so many unchanged parts are named; the rest are counted
@@ -210,11 +210,10 @@ class Panel:
 
     def shown(self, c, level):
         """The before and after artifact each side is represented by, chosen as everywhere else in the reports."""
-        from render import representative
         chosen = {}
         for state in STATES:
             cited = [o for o in c.get("observations", []) if o["level"] == level and o.get("state", "after") == state]
-            obs = representative(cited, lambda o: o["artifact"] in self.arts and o["artifact"] not in self.broken)
+            obs = representative(cited, level, self.arts, self.broken)
             art = self.arts.get(obs["artifact"]) if obs else None
             chosen[state] = art if art and art["id"] not in self.broken else None
         return chosen

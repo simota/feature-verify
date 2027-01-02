@@ -63,7 +63,7 @@ import webbrowser
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (  # noqa: E402
     LOCK, PERF_LEVEL, RecordError, evaluate_all, evidence_pass, failed_evidence, git, git_commit, load, locked,
-    observation_key, one_line, parse_json, save, utc_now, wait_for_own_children,
+    observation_key, one_line, parse_json, save, use_case_shortfalls, utc_now, wait_for_own_children,
 )
 
 import diff_profile  # noqa: E402
@@ -396,10 +396,12 @@ def merge_locked(out, fragments, write=True):
     return record, effect(record, evaluation, after, touched, gate_before, gate_after)
 
 
-def level_summary(result):
-    """Each required level's status, with the note of every one that is not ok."""
-    return " · ".join(f"{level} {status}" + ("" if status == "ok" else f" ({note})")
-                      for level, (status, note) in result["levels"].items()) or "no levels"
+def level_summary(cid, result):
+    """Each required level's status, with the note of every one that is not ok, then the use cases that
+    hold the verdict back."""
+    levels = [f"{level} {status}" + ("" if status == "ok" else f" ({note})")
+              for level, (status, note) in result["levels"].items()] or ["no levels"]
+    return " · ".join(levels + use_case_shortfalls(cid, result))
 
 
 def effect(record, before, after, touched, gate_before, gate_after):
@@ -414,7 +416,7 @@ def effect(record, before, after, touched, gate_before, gate_after):
         if cid not in touched and was == now:
             continue
         moved = (f"(new) {now}" if was is None else f"{was} → {now}" if was != now else f"{now} (unchanged)")
-        lines.append(f"{cid} {moved} · {level_summary(after[cid])}")
+        lines.append(f"{cid} {moved} · {level_summary(cid, after[cid])}")
     added = [v for v in dict.fromkeys(gate_after) if v not in set(gate_before)]
     resolved = [v for v in dict.fromkeys(gate_before) if v not in set(gate_after)]
     total = len(dict.fromkeys(gate_after))

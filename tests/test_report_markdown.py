@@ -4,6 +4,7 @@ import unittest
 import test_pipeline as fixtures  # noqa: F401 -- makes the skill scripts importable
 
 import render
+from vrecord import Outcome
 
 
 class MarkdownText(unittest.TestCase):
@@ -52,7 +53,7 @@ class MarkdownText(unittest.TestCase):
         record = {"meta": {"feature": "Orders", "head": "a" * 40},
                   "criteria": [{"id": "AC-001", "statement": "Persist the order"}]}
         result = {"effective": "Failed", "computed": "Failed",
-                  "levels": {"e2e": ("failed", "journey::order is flaky: failed in RUN-002")},
+                  "levels": {"e2e": Outcome("failed", "journey::order is flaky: failed in RUN-002", "test_failed")},
                   "use_cases": {"UC-001": {"status": "Failed", "problems": ["CP-002: actual mismatch"]}}}
         for lang in ("ja", "en"):
             with self.subTest(lang=lang):
@@ -68,7 +69,7 @@ class MarkdownText(unittest.TestCase):
     def test_cautious_failed_verdict_is_not_presented_as_an_observed_failure(self):
         record = {"meta": {"feature": "Orders", "head": "a" * 40},
                   "criteria": [{"id": "AC-001", "statement": "Persist the order", "rationale": "Await sign-off"}]}
-        result = {"effective": "Failed", "computed": "Verified", "levels": {"unit": ("ok", "passed")}}
+        result = {"effective": "Failed", "computed": "Verified", "levels": {"unit": Outcome("ok", "passed")}}
         for lang in ("ja", "en"):
             with self.subTest(lang=lang):
                 t = render.TEXT[lang]

@@ -88,10 +88,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract_check import FLOW_PAGE, TEST_DOCS, record_violations  # noqa: E402
 import change as change_view  # noqa: E402
 import diff_profile  # noqa: E402
+from pairing import representative  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
 from vrecord import (  # noqa: E402
-    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
-    finite_number, note_cause, one_line, parse_json, percent,
+    AUTOMATED_LEVELS, IMAGE_KINDS, LEVELS, OBSERVED_LEVELS, PERF_LEVEL, PRINTED_CONTROLS, RECORD, STATES, VERDICTS, RecordError, atomic_write, case_selectors, evaluate_all, load, locked, produced_by,
+    finite_number, one_line, parse_json, percent, use_case_gap,
 )
 
 TEXT = {
@@ -167,7 +168,7 @@ TEXT = {
            "prev_changed": "固定時から変わっています", "prev_gone": "前回の記録が見つからないため確認できません",
            "prev_kept": "変化なし: {ids}", "prev_new": "今回の新しい基準: {ids}", "prev_dropped": "前回にあって今回ない基準: {ids}",
            "prev_note": "前回の判定は前回の出力ディレクトリを固定した時点の評価です。前回の証拠は今回の判定に数えていません",
-           "causes": {"broken": ('証拠ファイルが収集時から変更または欠落しています', 'ファイルを収集時の内容に戻すか、新しい出力ディレクトリで集め直します', ''), "mismatch": ('観察が期待と一致しません', '機能を直してコミットし、新しい出力ディレクトリで検証し直します（不一致の観察はこの記録から外せません）', ''), "budget": ('性能が予算を超えています', '改善してコミットし、新しい出力ディレクトリで計測し直します', ''), "test_failed": ('head の実行でテストが失敗しました（不安定な失敗を含む）', '失敗の原因を直してコミットし、新しい出力ディレクトリで検証し直します（失敗した実行はこの記録から消えません）', ''), "e2e_repeats": ('安定した通過が 2 回に届いていません', '同じテストを head でもう一度、リトライなしで実行します', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('機能なしで失敗することが示されていません', '新しいテストを base のワークツリーに重ねて実行するか、機能を壊した mutant で実行します（reference/falsification.md）', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('テストが skip されました。skip は通過ではありません', 'skip の原因を直します。skip のあった head 実行は数え直せないため、新しい出力ディレクトリでやり直します', ''), "selector": ('引用したテストが結果の中で一意に特定できません', 'テストを classname::name のように一意に引用し直し、record.py merge します', ''), "not_clean": ('引用した実行が固定した head のクリーンな実行ではありません', '変更と無視されない未追跡ファイルをなくした head で実行し、その実行を引用します', ''), "wrong_level": ('実行のレベルと引用のレベルが違います', 'その実行のレベルに合う check として引用し直します', ''), "proof_audit": ('証明が、宣言した主張を許可された公理だけで示していません', 'sorry・admit・追加の公理を除いた証明をコミットし直すか、主張が違う場合は新しい出力ディレクトリの PLAN で theorems をマージします（reference/proofs.md）', 'run_capture.py <out> --level unit --label head --junit <junit> --proof-report <report> -- <checker command>'), "no_budget": ('性能予算が宣言されていません', '予算は最初の計測より前に固定するため、新しい出力ディレクトリの PLAN で予算をマージします', ''), "perf_base": ('比較できる base の計測がありません', '同じコマンドを base のワークツリーで計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('計測の回数・環境が比較に足りません', 'head と base を同じ機械で交互に、必要な回数だけ計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('変更前（base）の証拠がありません', 'base のワークツリーで変更前を撮り、state: before の観察として引用します', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('変更後（head）の証拠がありません', '固定した head で撮った証拠を観察として引用します', ''), "unchanged": ('変更前後の画像が同じで、変化が写っていません', '変化が写る画面を撮り直して引用します', ''), "contact_sheet": ('コンタクトシートは一致の証拠になりません', 'シートに写る個々のキーフレームを引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('レベルに合わない種類の証拠です', 'スクショ、動画のキーフレーム、出力ファイルなど、レベルに合う証拠を引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('証拠が引用されていません', 'このレベルの証拠を集め、check か観察として引用します', ''), "other": ('証拠が基準に届いていません', '詳細の注記を確認します', '')},
+           "causes": {"broken": ('証拠ファイルが収集時から変更または欠落しています', 'ファイルを収集時の内容に戻すか、新しい出力ディレクトリで集め直します', ''), "mismatch": ('観察が期待と一致しません', '機能を直してコミットし、新しい出力ディレクトリで検証し直します（不一致の観察はこの記録から外せません）', ''), "budget": ('性能が予算を超えています', '改善してコミットし、新しい出力ディレクトリで計測し直します', ''), "test_failed": ('head の実行でテストが失敗しました（不安定な失敗を含む）', '失敗の原因を直してコミットし、新しい出力ディレクトリで検証し直します（失敗した実行はこの記録から消えません）', ''), "e2e_repeats": ('安定した通過が 2 回に届いていません', '同じテストを head でもう一度、リトライなしで実行します', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('機能なしで失敗することが示されていません', '新しいテストを base のワークツリーに重ねて実行するか、機能を壊した mutant で実行します（reference/falsification.md）', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('テストが skip されました。skip は通過ではありません', 'skip の原因を直します。skip のあった head 実行は数え直せないため、新しい出力ディレクトリでやり直します', ''), "selector": ('引用したテストが結果の中で一意に特定できません', 'テストを classname::name のように一意に引用し直し、record.py merge します', ''), "not_clean": ('引用した実行が固定した head のクリーンな実行ではありません', '変更と無視されない未追跡ファイルをなくした head で実行し、その実行を引用します', ''), "wrong_level": ('実行のレベルと引用のレベルが違います', 'その実行のレベルに合う check として引用し直します', ''), "proof_audit": ('証明が、宣言した主張を許可された公理だけで示していません', 'sorry・admit・追加の公理を除いた証明をコミットし直すか、主張が違う場合は新しい出力ディレクトリの PLAN で theorems をマージします（reference/proofs.md）', 'run_capture.py <out> --level unit --label head --junit <junit> --proof-report <report> -- <checker command>'), "no_budget": ('性能予算が宣言されていません', '予算は最初の計測より前に固定するため、新しい出力ディレクトリの PLAN で予算をマージします', ''), "perf_base": ('比較できる base の計測がありません', '同じコマンドを base のワークツリーで計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('計測の回数・環境が比較に足りません', 'head と base を同じ機械で交互に、必要な回数だけ計測します', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('変更前（base）の証拠がありません', 'base のワークツリーで変更前を撮り、state: before の観察として引用します', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('変更後（head）の証拠がありません', '固定した head で撮った証拠を観察として引用します', ''), "unchanged": ('変更前後の画像が同じで、変化が写っていません', '変化が写る画面を撮り直して引用します', ''), "contact_sheet": ('コンタクトシートは一致の証拠になりません', 'シートに写る個々のキーフレームを引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('レベルに合わない種類の証拠です', 'スクショ、動画のキーフレーム、出力ファイルなど、レベルに合う証拠を引用します', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('証拠が引用されていません', 'このレベルの証拠を集め、check か観察として引用します', ''), "unusable_run": ('中断や結果の食い違いで数えられない実行があります', '注記が示す原因を直して実行し直します。head の実行なら新しい出力ディレクトリでやり直します（数えられない実行もこの記録から消えません）', ''), "unknown_citation": ('引用した実行または成果物がこの記録にありません', 'この記録にある RUN・ART の ID で引用し直し、record.py merge します', ''), "perf_value": ('計測値が得られていない回があります', 'コマンドが毎回その値を書き出すようにし、新しい出力ディレクトリで計測し直します（peak_rss_bytes は記録側より多くのメモリを使うコマンドで計測します）', '')},
            "why_red": "赤になった理由", "why_red_none": "機能なしで失敗した実行（base・mutant）はまだありません",
            "why_error": "エラーで終了しています。期待したアサーションで落ちたのか、インポートや環境の問題かを確認してください",
            "why_tampered": "この mutant はテストや実行設定も変えているため、反証に数えていません",
@@ -260,7 +261,7 @@ TEXT = {
            "prev_changed": "changed since it was pinned", "prev_gone": "cannot be checked: the previous record is not there",
            "prev_kept": "Unchanged: {ids}", "prev_new": "New criteria: {ids}", "prev_dropped": "Criteria no longer present: {ids}",
            "prev_note": "Previous verdicts are as evaluated when the previous output directory was pinned. Its evidence does not count here",
-           "causes": {"broken": ('An evidence file changed or went missing since capture', 'Restore the file as captured, or collect it again in a new output directory', ''), "mismatch": ('An observation does not match what was expected', 'Fix the feature, commit, and verify again in a new output directory (a mismatch stays in this record)', ''), "budget": ('Performance is past its budget', 'Improve it, commit, and measure again in a new output directory', ''), "test_failed": ('A test failed in a head run (flaky failures included)', 'Fix the cause, commit, and verify again in a new output directory (a failed run stays in this record)', ''), "e2e_repeats": ('Fewer than two stable passes', 'Run the same test once more at head, without retries', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('Never shown to fail without the feature', 'Run the new tests overlaid on a base worktree, or in a mutant with the feature broken (reference/falsification.md)', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('The test was skipped; a skip is not a pass', 'Fix why it skipped; a head run with a skip keeps counting, so start over in a new output directory', ''), "selector": ('The cited test does not name one case in the results', 'Cite the test uniquely, as classname::name, and merge again', ''), "not_clean": ('The cited run is not a clean run at the pinned head', 'Run at head with no changes or unignored untracked files, and cite that run', ''), "wrong_level": ("The run's level differs from the cited level", "Cite it as a check of the run's own level", ''), "proof_audit": ('The proof does not show the declared statement on allowed axioms alone', 'Commit a proof without sorry, admit or added axioms, or, if the statement differs, merge theorems in PLAN in a new output directory (reference/proofs.md)', 'run_capture.py <out> --level unit --label head --junit <junit> --proof-report <report> -- <checker command>'), "no_budget": ('No performance budget is declared', 'A budget is fixed before the first timing: merge it in PLAN in a new output directory', ''), "perf_base": ('No base timing to compare with', 'Time the same command in the base worktree', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('Too few samples, or timed on different machines', 'Time head and base alternately on one machine, as often as required', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('No evidence before the change (base)', 'Capture the screen in the base worktree and cite it with state: before', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('No evidence after the change (head)', 'Cite evidence captured at the pinned head', ''), "unchanged": ('The before and after pictures are the same', 'Capture a screen that shows the change and cite it', ''), "contact_sheet": ('A contact sheet is not evidence of a match', 'Cite the single keyframes the sheet shows', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('The evidence is not the kind the level needs', 'Cite a screenshot, a video keyframe or an output file, as the level needs', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('No evidence is cited', 'Collect evidence for this level and cite it as a check or observation', ''), "other": ('The evidence falls short', 'Read the detailed note', '')},
+           "causes": {"broken": ('An evidence file changed or went missing since capture', 'Restore the file as captured, or collect it again in a new output directory', ''), "mismatch": ('An observation does not match what was expected', 'Fix the feature, commit, and verify again in a new output directory (a mismatch stays in this record)', ''), "budget": ('Performance is past its budget', 'Improve it, commit, and measure again in a new output directory', ''), "test_failed": ('A test failed in a head run (flaky failures included)', 'Fix the cause, commit, and verify again in a new output directory (a failed run stays in this record)', ''), "e2e_repeats": ('Fewer than two stable passes', 'Run the same test once more at head, without retries', 'run_capture.py <out> --level e2e --label head --junit <junit> --collect <dir> -- <e2e command>'), "no_counterexample": ('Never shown to fail without the feature', 'Run the new tests overlaid on a base worktree, or in a mutant with the feature broken (reference/falsification.md)', 'run_capture.py <out> --level <level> --label base --cwd <base worktree> --junit <junit> -- <command>'), "skipped": ('The test was skipped; a skip is not a pass', 'Fix why it skipped; a head run with a skip keeps counting, so start over in a new output directory', ''), "selector": ('The cited test does not name one case in the results', 'Cite the test uniquely, as classname::name, and merge again', ''), "not_clean": ('The cited run is not a clean run at the pinned head', 'Run at head with no changes or unignored untracked files, and cite that run', ''), "wrong_level": ("The run's level differs from the cited level", "Cite it as a check of the run's own level", ''), "proof_audit": ('The proof does not show the declared statement on allowed axioms alone', 'Commit a proof without sorry, admit or added axioms, or, if the statement differs, merge theorems in PLAN in a new output directory (reference/proofs.md)', 'run_capture.py <out> --level unit --label head --junit <junit> --proof-report <report> -- <checker command>'), "no_budget": ('No performance budget is declared', 'A budget is fixed before the first timing: merge it in PLAN in a new output directory', ''), "perf_base": ('No base timing to compare with', 'Time the same command in the base worktree', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "perf_samples": ('Too few samples, or timed on different machines', 'Time head and base alternately on one machine, as often as required', 'run_capture.py <out> --level perf --label base|head --repeat <n> -- <command>'), "no_before": ('No evidence before the change (base)', 'Capture the screen in the base worktree and cite it with state: before', 'artifact_capture.py <out> --state before --repo <base worktree> --kind screenshot <file>'), "no_after": ('No evidence after the change (head)', 'Cite evidence captured at the pinned head', ''), "unchanged": ('The before and after pictures are the same', 'Capture a screen that shows the change and cite it', ''), "contact_sheet": ('A contact sheet is not evidence of a match', 'Cite the single keyframes the sheet shows', 'keyframes.py <out> <video ART-id> --scene 0.02'), "wrong_kind": ('The evidence is not the kind the level needs', 'Cite a screenshot, a video keyframe or an output file, as the level needs', 'keyframes.py <out> <video ART-id> --scene 0.02'), "not_cited": ('No evidence is cited', 'Collect evidence for this level and cite it as a check or observation', ''), "unusable_run": ('A run cannot count: it was cut short or its results disagree', 'Fix what the note names and run again; for a head run, in a new output directory (a run that cannot count stays in this record)', ''), "unknown_citation": ('The cited run or artifact is not in this record', 'Cite a RUN or ART ID of this record, and merge again', ''), "perf_value": ('Some samples have no value', 'Have the command write the value every repetition, and measure again in a new output directory (peak_rss_bytes needs a command that uses more memory than the recorder)', '')},
            "why_red": "Why it went red", "why_red_none": "No run without the feature (base or mutant) has failed yet",
            "why_error": "It ended in an error: check whether the expected assertion failed, or an import or the environment",
            "why_tampered": "This mutant also changed tests or runner configuration, so it does not count as a counterexample",
@@ -301,7 +302,7 @@ TEXT["ja"].update({
     "verdict_legend": "Verified：必要な検証を満たしています。Partial：一部が未確認です。Unverified：確認できていません。Failed：失敗があります。NotApplicable：理由を記録して対象外としています。",
     "gate_legend": "基準の判定とゲートは別の確認です。全基準が Verified でも、証拠や出力の不備がある場合はゲートに違反が残ります。",
     "no_rationale": "対象外の理由が記録されていません", "no_levels": "必要な検証レベルがありません",
-    "incomplete_evidence": "証拠が不十分です", "no_use_case": "計画されたユースケースで確認されていません",
+    "no_use_case": "計画されたユースケースで確認されていません",
     "declared_reason": "申告 {effective}（証拠からの判定: {computed}）",
     "review_declaration": "慎重な判定とした理由を確認し、必要な確認や判断を完了します。",
     "review_use_cases": "ユースケースの未達項目と確認用の動画を確認し、不足する検証を完了します。",
@@ -384,7 +385,7 @@ TEXT["en"].update({
     "verdict_legend": "Verified: required verification is satisfied. Partial: some verification remains. Unverified: verification is not established. Failed: a failure was found. NotApplicable: excluded with a recorded rationale.",
     "gate_legend": "Criterion verdicts and the gate are separate checks. Even when every criterion is Verified, evidence or output requirements can leave gate violations.",
     "no_rationale": "no rationale recorded", "no_levels": "no required levels",
-    "incomplete_evidence": "incomplete evidence", "no_use_case": "not covered by a planned use case",
+    "no_use_case": "not covered by a planned use case",
     "declared_reason": "declared {effective} (evidence: {computed})",
     "review_declaration": "Review the reason for the cautious verdict and complete the remaining checks or decisions.",
     "review_use_cases": "Review the unmet use-case checkpoints and review movies, then complete the missing verification.",
@@ -1544,9 +1545,6 @@ def why_red(counter, arts, broken, t):
             f'<p class="note">{esc(t["why_note"])}</p></details></td></tr>')
 
 
-STATES = ("before", "after")
-
-
 def by_level(c, result):
     """The criterion's observations with their results, grouped by level in LEVELS order. Every
     observed level it requires has a group, an empty one included: a pair with nothing cited is
@@ -1771,23 +1769,12 @@ def image_compare(pair_id, cells, pictures, stage, diff, t):
             + (f'<div class="view v-diff">{diff["view"]}</div>' if diff["view"] else "") + f'</div>{diff["viewer"]}')
 
 
-def representative(shown, displayable):
-    """The observation one side of a pair is shown by: a mismatch when the side has one, so a failing
-    side never reads as matched, and one that can be displayed before one that cannot. The dashboard
-    and the client summary choose alike."""
-    return min(shown, key=lambda o: (o["matches"], not displayable(o))) if shown else None
-
-
 def comparison(record, evaluation, arts, broken, t, texts=None, out=None, produced=None):
     """Every criterion's before and after pictures, one pair per level, so the whole change is seen at
     once; each image pair can be switched between 2-up, swipe, onion skin and its pixel difference,
     with the regions that changed boxed and numbered."""
     pairs = []
     differences = _ImageDiffCache()
-
-    def displayable(o):
-        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
-                    and (arts[o["artifact"]]["kind"] in IMAGE_KINDS or o["artifact"] in (texts or {})))
     for c in record["criteria"]:
         result = evaluation[c["id"]]
         for check, (status, _), details in zip(c.get("checks", []), result["checks"], result["perf"]):
@@ -1806,7 +1793,7 @@ def comparison(record, evaluation, arts, broken, t, texts=None, out=None, produc
             chosen, pictures = {}, {}
             for state in STATES:
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                obs = representative(shown, displayable)
+                obs = representative(shown, level, arts, broken)
                 art = arts.get(obs["artifact"]) if obs and obs["artifact"] not in broken else None
                 chosen[state] = (shown, obs, art)
                 if art and art["kind"] in IMAGE_KINDS:
@@ -2647,48 +2634,55 @@ def run_link(run_id, run_ids):
 
 
 def level_gaps(result):
-    """Each required level that is not ok, with its note and that note's cause code. Empty when the
-    declared verdict is the more cautious one: then the rationale is the reason, not the evidence."""
+    """(level, its Outcome) for each required level that is not ok. Empty when the declared verdict is the
+    more cautious one: then the rationale is the reason, not the evidence."""
     if result["effective"] != result["computed"] or result["computed"] == "NotApplicable":
         return []
-    return [(lvl, status, note, note_cause(note)) for lvl, (status, note) in result["levels"].items() if status != "ok"]
+    return [(lvl, outcome) for lvl, outcome in result["levels"].items() if outcome.status != "ok"]
+
+
+def use_case_reasons(c, result, t):
+    """Each use-case problem that holds the criterion back, whatever its own levels say."""
+    gap = use_case_gap(c["id"], result)
+    if gap == "uncovered":
+        return [t["no_use_case"]]
+    return [f"{uid}: {problem}" for uid, use_case in result["use_cases"].items() if use_case["status"] != "Verified"
+            for problem in use_case.get("problems") or [use_case["status"]]] if gap else []
 
 
 def next_moves(c, result, t):
     """The attention list's reason for one criterion: per level that falls short, what is wrong and
     what to do next in the reader's language, then the evaluator's note itself, folded."""
     moves = []
-    for lvl, status, _, code in level_gaps(result):
-        what, step, command = t["causes"][code]
-        moves.append(f'<span class="move"><strong>{esc(lvl)}</strong> {chip(status)} {esc(what)}'
+    for lvl, outcome in level_gaps(result):
+        what, step, command = t["causes"][outcome.cause]
+        moves.append(f'<span class="move"><strong>{esc(lvl)}</strong> {chip(outcome.status)} {esc(what)}'
                      f'<span class="next">{esc(t["next"])}: {esc(step)}'
                      + (f'<code class="cmd">{esc(command)}</code>' if command else "") + "</span></span>")
-    if result["effective"] == result["computed"] and result["computed"] not in ("Verified", "NotApplicable") and (
-            "use_cases" in result and (not result["use_cases"] or
-                                      any(r["status"] != "Verified" for r in result["use_cases"].values()))):
+    if (result["effective"] == result["computed"] and result["computed"] not in ("Verified", "NotApplicable")
+            and use_case_gap(c["id"], result)):
         moves.append(f'<span class="move"><strong>{esc(t["use_cases"])}</strong>'
                      f'<span class="next">{esc(t["next"])}: {esc(t["review_use_cases"])}</span></span>')
     note = verdict_reason(c, result)
     if not moves:
-        steps = criterion_steps(result, t)
+        steps = criterion_steps(c, result, t)
         return (f'<span class="note">{esc(verdict_reason(c, result, t))}</span>'
                 + (f'<span class="next">{esc(t["next"])}: {esc(" ".join(steps))}</span>' if steps else ""))
     return "".join(moves) + (f'<details class="raw"><summary>{esc(t["note_detail"])}</summary>'
                              f'<span class="note">{esc(note)}</span></details>')
 
 
-def criterion_steps(result, t):
+def criterion_steps(c, result, t):
     """Actions implied by the effective verdict, including gaps outside individual levels."""
     if result["effective"] in ("Verified", "NotApplicable"):
         return []
     if result["effective"] != result["computed"]:
         return [t["review_declaration"]]
-    steps = [t["causes"][code][1] for *_, code in level_gaps(result)]
-    if "use_cases" in result and (not result["use_cases"] or
-                                  any(r["status"] != "Verified" for r in result["use_cases"].values())):
+    steps = [t["causes"][outcome.cause][1] for _, outcome in level_gaps(result)]
+    if use_case_gap(c["id"], result):
         steps.append(t["review_use_cases"])
     if not steps:
-        steps.append(t["plan_levels"] if not result["levels"] else t["causes"]["other"][1])
+        steps.append(t["plan_levels"])      # without levels or use cases, nothing has been asked of the evidence
     return list(dict.fromkeys(steps))
 
 
@@ -2703,29 +2697,16 @@ def verdict_reason(c, result, t=None):
                 + (f'; {c["rationale"]}' if c.get("rationale") else ""))
     if result["computed"] == "Verified":
         return ""   # every required level is ok: nothing to explain
-    reasons = [f"{lvl}: {note}" for lvl, (status, note) in result["levels"].items() if status != "ok"]
-    if "use_cases" in result:
-        if not result["use_cases"]:
-            reasons.append(t["no_use_case"])
-        for uid, use_case in result["use_cases"].items():
-            if use_case["status"] != "Verified":
-                reasons.extend(f"{uid}: {problem}" for problem in
-                               (use_case.get("problems") or [use_case["status"]]))
-    return "; ".join(reasons) or (t["incomplete_evidence"] if result["levels"] else t["no_levels"])
+    reasons = [f"{lvl}: {outcome.note}" for lvl, outcome in level_gaps(result)] + use_case_reasons(c, result, t)
+    return "; ".join(reasons) or t["no_levels"]
 
 
 def readable_reason(c, result, t):
     """Localized level causes without dropping independent use-case gaps or cautious verdicts."""
     if result["computed"] in ("Verified", "NotApplicable") or result["effective"] != result["computed"]:
         return verdict_reason(c, result, t) or t["verified_reason"]
-    reasons = [f'{lvl}: {t["causes"][code][0]}' for lvl, _, _, code in level_gaps(result)]
-    if "use_cases" in result:
-        if not result["use_cases"]:
-            reasons.append(t["no_use_case"])
-        for uid, use_case in result["use_cases"].items():
-            if use_case["status"] != "Verified":
-                reasons.extend(f"{uid}: {problem}" for problem in
-                               (use_case.get("problems") or [use_case["status"]]))
+    reasons = ([f'{lvl}: {t["causes"][outcome.cause][0]}' for lvl, outcome in level_gaps(result)]
+               + use_case_reasons(c, result, t))
     return "; ".join(reasons) or verdict_reason(c, result, t)
 
 
@@ -2750,7 +2731,7 @@ def summary_lines(record, evaluation, t=None, broken=None, gate=None):
         result = evaluation[c["id"]]
         if result["effective"] == "Verified":
             continue
-        steps = criterion_steps(result, t)
+        steps = criterion_steps(c, result, t)
         requirement = f'{c["statement"]} — ' if c.get("statement") else ""
         lines.append(one_line(f"{c['id']} {result['effective']}: {requirement}{verdict_reason(c, result, t)}"
                               + (f' → {t["cli_next"]}: {"; ".join(steps)}' if steps else "")))
@@ -3067,7 +3048,7 @@ def pr_markdown(record, evaluation, gate, digest, t, broken=None):
         for c in sorted(record["criteria"], key=lambda c: SEVERITY[evaluation[c["id"]]["effective"]]):
             result = evaluation[c["id"]]
             cells = (c.get("statement", ""), result["effective"], readable_reason(c, result, t),
-                     "; ".join(criterion_steps(result, t)) or "—")
+                     "; ".join(criterion_steps(c, result, t)) or "—")
             # Keep stable IDs searchable in the Markdown source as well as the rendered table.
             cid = md_cell(c["id"]).replace("\\-", "-")
             lines.append(f"| {cid} | " + " | ".join(md_cell(cell) for cell in cells) + " |")

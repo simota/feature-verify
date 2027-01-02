@@ -31,11 +31,12 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render import (ICON, SEVERITY, by_level, change_percent, conclusion, counted, esc, metric_value,  # noqa: E402
-                    percent, representative, verdict_tally)
+                    percent, verdict_tally)
 import change as change_view  # noqa: E402
+from pairing import representative  # noqa: E402
 import diff_profile  # noqa: E402
 from report_style import MASTHEAD  # noqa: E402
-from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path  # noqa: E402
+from vrecord import IMAGE_KINDS, LEVELS, MEDIA_LEVELS, PERF_LEVEL, RECORD, atomic_write, one_line, safe_artifact_path, use_case_gap  # noqa: E402
 
 SUMMARY = "summary.html"
 STATUSES = ("ok", "weak", "failed", "missing")
@@ -278,11 +279,9 @@ def reasons(cid, result, t):
         return [t["declared"]]
     found = [t["reason"].format(level=t["level_names"][lvl], status=t["status_names"][result["levels"][lvl][0]])
              for lvl in LEVELS if lvl in result["levels"] and result["levels"][lvl][0] != "ok"]
-    if any(cid in u.get("failed_criteria", ()) for u in result.get("use_cases", {}).values()):
-        found.append(t["use_case_failed"])
-    elif "use_cases" in result and (not result["use_cases"]
-                                    or any(u["status"] != "Verified" for u in result["use_cases"].values())):
-        found.append(t["use_case_open"])
+    gap = use_case_gap(cid, result)
+    if gap:
+        found.append(t["use_case_failed" if gap == "failed" else "use_case_open"])
     return found or [t["no_evidence"]]
 
 
@@ -306,12 +305,9 @@ def next_actions(cid, result, t):
             actions.append(t["action_level"].format(level=t["level_names"][lvl], action=t["status_actions"][status]))
     if not result["levels"]:
         actions.append(t["action_unplanned"])
-    use_cases = result.get("use_cases")
-    if use_cases is not None:
-        if any(cid in u.get("failed_criteria", ()) for u in use_cases.values()):
-            actions.append(t["action_use_case_failed"])
-        elif not use_cases or any(u["status"] != "Verified" for u in use_cases.values()):
-            actions.append(t["action_use_case_open"])
+    gap = use_case_gap(cid, result)
+    if gap:
+        actions.append(t["action_use_case_failed" if gap == "failed" else "action_use_case_open"])
     return actions or [t["action_evidence"]]
 
 
@@ -401,10 +397,6 @@ def embedded(out, art, broken, t, label=""):
 def comparisons(out, record, evaluation, broken, t):
     """One pair per criterion and picture level: each side the observation the dashboard shows for it."""
     arts = {a["id"]: a for a in record["artifacts"]}
-
-    def displayable(o):
-        return bool(arts.get(o["artifact"]) and o["artifact"] not in broken
-                    and arts[o["artifact"]]["kind"] in IMAGE_KINDS)
     pairs = []
     for c in record["criteria"]:
         result = evaluation[c["id"]]
@@ -414,7 +406,7 @@ def comparisons(out, record, evaluation, broken, t):
             sides = []
             for state in ("before", "after"):
                 shown = [obs for obs, _ in items if obs.get("state", "after") == state]
-                obs = representative(shown, displayable)
+                obs = representative(shown, level, arts, broken)
                 if obs is None:
                     sides.append(f'<figure><span class="side">{esc(t[state])}</span>'
                                  f'<p class="gap">{esc(t["not_captured"])}</p></figure>')

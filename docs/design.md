@@ -51,6 +51,11 @@
 | 何も引用なし、または JUnit にケースがない | missing |
 
 全レベル ok → Verified、一部 ok → Partial、ok なし → Unverified、failed あり → Failed。
+ok でない状態には、判定したその場で原因コード（`vrecord.py` の `CAUSES`）を付ける（`Outcome`）。レポートは原因コードから
+「何が足りないか」と「次の一手」を読み手の言語で書く。注記はテスト名や観察文を引用する人間向けの文なので、そこから原因を
+読み取らない。原因のない ok 以外の判定は作れず、両言語の文面がない原因はテストで失敗する。ユースケースが基準の判定を
+抑えているかは `use_case_gap` だけが決め、ゲート・マージの出力・各ページが同じ答えを使う。
+
 NotApplicable は申告のみで、rationale が必須、failed があれば Failed のまま。
 レポートが数えるのは「実効判定」で、計算値か、それより慎重な申告値（申告 Failed は常に Failed）。
 実効判定が Verified でない基準（NotApplicable を含む）は limitations か decisions に名前を挙げる。

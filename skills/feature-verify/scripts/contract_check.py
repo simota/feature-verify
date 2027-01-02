@@ -52,9 +52,9 @@ from unicodedata import east_asian_width
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vrecord import (AUTOMATED_LEVELS, CHECK_LEVELS, LOCK, MEDIA_LEVELS, PERF_LEVEL, RANK, RECORD,  # noqa: E402
-                     STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path)
+                     STATES, RecordError, evaluate, load, locked, one_line, safe_artifact_path, use_case_shortfalls)
 import diff_profile  # noqa: E402
-from pairing import condition_gaps, one_sided_quotes, read_layout  # noqa: E402
+from pairing import condition_gaps, one_sided_quotes, read_layout, representative  # noqa: E402
 
 PAGES = ("dashboard.html", "summary.html")   # both rendered by render.py, both stamped
 FLOW_PAGE = "screen-transitions.html"       # optional for older output directories; stamped when present
@@ -213,8 +213,8 @@ def record_violations(record, evaluation, broken, use_case_evaluation=None, out=
         if computed == "Failed" and declared != "Failed":
             yield f"{cid} declares {declared} but its evidence shows a failure"
         elif declared in RANK and RANK[declared] > RANK[computed]:
-            reasons = "; ".join(f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
-                                if status != "ok")
+            reasons = "; ".join([f"{lvl}: {note}" for lvl, (status, note) in evaluation[cid]["levels"].items()
+                                 if status != "ok"] + use_case_shortfalls(cid, evaluation[cid])) or "no required levels"
             yield f"{cid} declares {declared} but the evidence supports {computed} ({reasons})"
         # A test never shown to fail without the feature may pass for the wrong reason; Verified
         # without one is allowed only when a human can see that it was not falsified.
@@ -299,9 +299,8 @@ def comparison_problems(record, evaluation, broken, out, named):
         for level in MEDIA_LEVELS:
             pair = []
             for state in STATES:
-                # The pair the reports show: a mismatch first, as render.py's representative chooses.
-                shown = min((o for o in cited[state] if o["level"] == level), key=lambda o: (o["matches"], o["artifact"] in broken), default=None)
-                described = layouts.get(shown["artifact"]) if shown and shown["artifact"] in arts else None
+                shown = representative([o for o in cited[state] if o["level"] == level], level, arts, broken)
+                described = layouts.get(shown["artifact"]) if shown else None
                 pair.append(read_layout(safe_artifact_path(Path(out), described["path"])) if described else None)
             if all(pair) and level == "visual" and change and "video" not in c["levels"]:      # a use case has more screens than this one
                 for quote, state in one_sided_quotes(change.get("kept", ""), *pair):
